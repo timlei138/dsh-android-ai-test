@@ -1166,13 +1166,14 @@ def main() -> None:
     s.add_argument("--id", type=int, default=None, help="指定会话（默认当前）")
 
     _ls = sub.add_parser("list", help="最近的会话（默认 20 条，--limit 0 = 全部）")
-    _ls.add_argument("--limit", type=int, default=20,
-                     help="最多返回几条（默认 20；0 = 全部）。**list 默认只给 20 条**，"
-                          "要按标题/结论查历史必须加 --limit 0 或过滤条件")
+    _ls.add_argument("--limit", type=int, default=None,
+                     help="最多返回几条（0 = 全部）。不给时：无过滤条件默认 20 条；"
+                          "带 --status/--title-contains 则返回全部匹配，不截断。"
+                          "显式传 --limit 时，过滤后的结果也按它截断")
     _ls.add_argument("--status", default=None, choices=list(STATUSES) + ["running"],
                      help="只看某个结论")
     _ls.add_argument("--title-contains", default=None, dest="title_contains",
-                     help="标题含这段文字（在全部记录里筛，不受 20 条限制）")
+                     help="标题含这段文字（在全部记录里筛；没显式传 --limit 时返回全部匹配，不截断）")
     _st = sub.add_parser("stats", help="结果统计（只读）：通过率 / 抖动预期 / 单次开销")
     _st.add_argument("--flaky", action="store_true", help="同一句预期跨轮结论反了的抖动清单")
     _st.add_argument("--min-runs", type=int, default=2, dest="min_runs",
@@ -2467,14 +2468,16 @@ def main() -> None:
     elif args.cmd == "list":
         # 有过滤条件时必须在全量里筛，否则「最近 20 条里没有」会被当成「没跑过」。
         _filtered = bool(args.status or args.title_contains)
-        _lim = 10**9 if (args.limit == 0 or _filtered) else max(1, args.limit)
+        _explicit = args.limit is not None
+        _cap = (args.limit if _explicit else (0 if _filtered else 20))
+        _lim = 10**9 if (_cap == 0 or _filtered) else max(1, _cap)
         _rows = db.list_sessions(_lim)
         if args.status:
             _rows = [r for r in _rows if r.get("status") == args.status]
         if args.title_contains:
             _rows = [r for r in _rows if args.title_contains in str(r.get("title") or "")]
-        if args.limit:
-            _rows = _rows[:max(1, args.limit)]
+        if _cap:
+            _rows = _rows[:max(1, _cap)]
         print(json.dumps(_rows, ensure_ascii=False, indent=2))
     elif args.cmd == "stats":
         from datetime import datetime as _dt
