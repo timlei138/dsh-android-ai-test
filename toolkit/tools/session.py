@@ -420,7 +420,8 @@ def _reversal_context(db, session_id: int) -> dict | None:
             continue
     return {"prev_id": prev["id"], "prev_status": prev.get("status"),
             "prev_version": prev.get("app_version") or "", "prev_findings": fs,
-            "prev_summary": str(prev.get("summary") or "")}
+            "prev_summary": str(prev.get("summary") or ""),
+            "matched_by": prev.get("matched_by")}
 
 
 def _reversal_unknown(ctx: dict | None, target_status: str, why: str) -> str:

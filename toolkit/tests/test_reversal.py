@@ -395,6 +395,21 @@ def _():
         assert rc == 0, (rc, out[-500:], err[-500:])
 
 
+@case("★ P1 _reversal_context 透出 matched_by：case_id 匹配与 title 匹配")
+def _():
+    with _Fx() as fx:
+        fx.prev_fail()
+        new = fx.session()
+        ctx = sess._reversal_context(fx.db, new)
+        assert ctx and ctx["matched_by"] == "case_id", ctx
+    with _Fx() as fx:
+        old = fx.session(title="无编号用例M", case_id=None)
+        _mark(fx, old, "FAIL")
+        new = fx.session(title="无编号用例M", case_id=None)
+        ctx = sess._reversal_context(fx.db, new)
+        assert ctx and ctx["matched_by"] == "title", ctx
+
+
 def main() -> int:
     failed = []
     for name, fn in CASES:
