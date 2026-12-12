@@ -34,7 +34,7 @@ from video_recording import start_video_recording, stop_video_recording
 
 # 只有这几条不写盘。其余一律进门先实测 storage 可写性 ——
 # 否则报错点会漂到后面某个不相干的调用上，根本看不出是 storage 的问题。
-_READ_ONLY_CMDS = frozenset({"list", "current"})
+_READ_ONLY_CMDS = frozenset({"list", "current", "stats"})
 
 # Windows 控制台默认 GBK，中文/特殊符号会炸 → 全部 CLI 输出强制 UTF-8
 try:
@@ -1112,7 +1112,20 @@ def main() -> None:
     s.add_argument("--show", action="store_true", help="只查看当前意图")
     s.add_argument("--id", type=int, default=None, help="指定会话（默认当前）")
 
-    sub.add_parser("list")
+    _ls = sub.add_parser("list", help="最近的会话（默认 20 条，--limit 0 = 全部）")
+    _ls.add_argument("--limit", type=int, default=20,
+                     help="最多返回几条（默认 20；0 = 全部）。**list 默认只给 20 条**，"
+                          "要按标题/结论查历史必须加 --limit 0 或过滤条件")
+    _ls.add_argument("--status", default=None, choices=list(STATUSES) + ["running"],
+                     help="只看某个结论")
+    _ls.add_argument("--title-contains", default=None, dest="title_contains",
+                     help="标题含这段文字（在全部记录里筛，不受 20 条限制）")
+    _st = sub.add_parser("stats", help="结果统计（只读）：通过率 / 抖动预期 / 单次开销")
+    _st.add_argument("--flaky", action="store_true", help="同一句预期跨轮结论反了的抖动清单")
+    _st.add_argument("--min-runs", type=int, default=2, dest="min_runs",
+                     help="配合 --flaky：至少跑过几轮才算（默认 2）")
+    _st.add_argument("--efficiency", type=int, default=None, metavar="SID",
+                     help="某个会话的开销：act / observe / swipe / cp_miss / ratio")
     sub.add_parser("current")
     sub.add_parser("devices", help="列出在线 Android 设备（多设备开工第一步）")
     _doc = sub.add_parser("doctor",
@@ -2416,7 +2429,28 @@ def main() -> None:
                      "会硬拦 start"),
         }, ensure_ascii=False, indent=2))
     elif args.cmd == "list":
-        print(json.dumps(db.list_sessions(20), ensure_ascii=False, indent=2))
+        # 有过滤条件时必须在全量里筛，否则「最近 20 条里没有」会被当成「没跑过」。
+        _filtered = bool(args.status or args.title_contains)
+        _lim = 10**9 if (args.limit == 0 or _filtered) else max(1, args.limit)
+        _rows = db.list_sessions(_lim)
+        if args.status:
+            _rows = [r for r in _rows if r.get("status") == args.status]
+        if args.title_contains:
+            _rows = [r for r in _rows if args.title_contains in str(r.get("title") or "")]
+        if args.limit:
+            _rows = _rows[:max(1, args.limit)]
+        print(json.dumps(_rows, ensure_ascii=False, indent=2))
+    elif args.cmd == "stats":
+        from datetime import datetime as _dt
+        out = {"as_of": _dt.now().isoformat(timespec="seconds"), "db": str(DB_FILE)}
+        if args.efficiency is not None:
+            out["efficiency"] = db.efficiency_stats(args.efficiency)
+        elif args.flaky:
+            out["flaky_expects"] = db.flaky_expects(min_runs=args.min_runs)
+        else:
+            out["session_stats"] = db.session_stats()
+            out["note"] = "通过率分母只算 PASS / FAIL / BLOCKED；diag、abandon/reap 的 ERROR 不进分母"
+        print(json.dumps(out, ensure_ascii=False, indent=2))
     elif args.cmd == "current":
         print(json.dumps({"session_id": current_session()}, ensure_ascii=False))
 

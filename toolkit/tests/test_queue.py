@@ -93,6 +93,21 @@ class TestQueue(unittest.TestCase):
         mine = next(x for x in d["queues"] if x["serial"] == self.serial)
         self.assertEqual(mine["todo"], 2)
 
+    def test_next_hint_says_end_turn_after_dispatch(self):
+        """#38：hint 原来写「不要结束回合」，与 persona「派完必须结束回合」相反，模型会空转查询。"""
+        self._run("build", "--serial", self.serial, "--pkg", "com.demo", "--cases", "89")
+        hint = json.loads(self._run("next", "--serial", self.serial).stdout)["hint"]
+        self.assertNotIn("不要结束回合", hint)
+        self.assertIn("派发之后结束本回合", hint)
+        self.assertIn("不要轮询", hint)
+
+    def test_write_is_atomic_no_tmp_left(self):
+        """#31：队列写盘走 tmp + replace，正常写完不留 .tmp。"""
+        self._run("build", "--serial", self.serial, "--pkg", "com.demo", "--cases", "89,92")
+        self._run("mark", "--serial", self.serial, "89", "doing")
+        left = [p.name for p in qmod.QUEUE_DIR.iterdir() if p.name.endswith(".tmp")]
+        self.assertEqual(left, [])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
