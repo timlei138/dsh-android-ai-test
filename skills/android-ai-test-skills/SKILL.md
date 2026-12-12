@@ -49,6 +49,7 @@ description: Android 真机 GUI 测试。当用户给出测试用例（步骤+�
 ### 判据只有一条：**用例要求了吗**
 
 **跑之前和跑之后，用的是同一条判据 —— 都由用例决定，不由你判断。**
+（「还原」不是这条判据的例外，是它的另一半：见下面「跑完要不要还原」。）
 
 | 用例怎么写的 | 你要做的 |
 |---|---|
@@ -69,19 +70,26 @@ description: Android 真机 GUI 测试。当用户给出测试用例（步骤+�
 > 后续每条都要重走"清数据后的首次启动引导（引导框 + 权限授予）"，既慢又不像真实用户。
 > 只有用例明写「首次使用 / 首次打开 / 升级后首次 / 清理APP数据」时才用。
 
-#### ⚠️ 跑完要不要还原？**只有硬件/系统设置类需要还原**
+#### ⚠ 跑完要不要还原？**只还原「你为这条用例改过的」设备级共享状态**
+
+判据还是上面那一条 —— **用例要求了吗**。落到「还原」上就是：
+
+- 用例**要求你改**了设备级共享状态（用例写「开启飞行模式」「切换系统语言」），那个改动是**你做的**，
+  它会污染下一条用例，所以**跑完要撤回**。
+- 用例**没要求你改**的，你就没动，也就没有什么要还原的 —— 不要为了「恢复原状」去动任何东西。
+- 本 App 私有的业务数据、设置项、登录态、列表内容：跑完什么都不做，原样留着。
 
 ```
-需要还原 —— 设备级共享状态，不还原会污染别人的测试：
+设备级共享状态（用例要求你改了才还原）：
   WiFi / 移动数据 / 蓝牙 / 飞行模式 / 定位 / 亮度 / 音量 / 免打扰 / 旋转锁定
   系统语言 / 时区 / 日期时间 / 系统权限 / 安装卸载 App / 改默认应用
 
-不需要还原 —— 本 App 私有状态，跑完什么都不做：
+本 App 私有状态（不还原）：
   App 内的业务数据、设置项、登录态、列表内容
 ```
 
 > 别把"不还原"理解成"可以乱改"：跑之前仍然**只做用例前提要求的事**。
-> 需要还原的，**在 summary 里写明"已还原 / 还原成什么值"**。
+> 要还原的，**在 summary 里写明"已还原 / 还原成什么值"**。
 
 #### ⚠️ 卸载 / 恢复预装之后：收尾要自检
 
@@ -107,24 +115,70 @@ description: Android 真机 GUI 测试。当用户给出测试用例（步骤+�
 **动设备、看屏幕、读文件，一律走 `android_*` 工具**（参数是结构化 JSON，不走 shell 解析，
 引号/中文/`&`/`%` 都不会出问题）。只有 `session.py` 用 bash 跑。
 
+### 命令怎么写（平台无关）
+
+本文和 persona 里的 `session.py` 命令都是同一个形状：
+
 ```
-① 开会话（磁盘有对应 md 就用 --case；用户直接贴的用例用 --title/--input）
-   bash: & "<toolkit>\.venv\Scripts\python.exe" "<toolkit>\tools\session.py" `
-           start --case <模块_编号> --package <包名> --device <serial>
-                  # 用户直接给的用例（无磁盘 md）：
-           start --title "<标题>" --input "@<用例文件>" --package <包名> --device <serial>
-
-② 执行：android_act 每次自动回传动作后的画面（截图 + dump + nodes）
-   android_act(action="tap", x=<x>, y=<y>, via="rid=<目标 rid>", why="点保存")
-
-③ 勾断言（`check` 一条一条勾，见下文）→ ④ 收尾
-   bash: & "<toolkit>\.venv\Scripts\python.exe" "<toolkit>\tools\session.py" `
-           check --status PASS --expect-id 1 --actual "<这一帧看到什么>"
-   bash: & "<toolkit>\.venv\Scripts\python.exe" "<toolkit>\tools\session.py" `
-           finish --status FAIL --summary "<结论 + 设备当前状态>"
+<py> <tools>/session.py <子命令> ...
 ```
 
-> `<toolkit>` = 工具层根目录（`android_env()` 返回的 `storage_dir` 上一级）；主 Agent 话术里的 `<target>` 是同一个目录，只是写法不同。
+- `<py>` = `android_env()` 返回的 **`python`**（工具层 venv 的解释器；不要用 PATH 里的 `python`，那上面没装依赖）
+- `<tools>` = `android_env()` 返回的 **`tools_dir`**
+- 路径含空格就整条路径加引号；`session.py` 子命令之后的参数不分平台
+- **看 shell 再落笔**：`android_env()` 和 `start` 的返回里都有 shell 类型（`env.shell`）。
+  `bash` / `zsh` 照上面的形状直接写；`powershell` 要加 `&`、续行用反引号等，
+  写法见文末「Windows / PowerShell 写法」。不要把某一个平台的写法当成通用写法 ——
+  zsh 里以 `&` 开头的行是解析错误（`parse error near '&'`），命令根本不会执行。
+- **`start` 的 stdout 不止一行**：先是 `{"record_dir":…}`，再是 `{"sid":N,"handle":"N"}`，
+  **最后一行才是带 `session_id` / `expect_items` / `last_steps` / `cold_start` 的大对象**。
+  句柄从含 `"sid"` 的那行取；只解析一行会取不到，**别因此重开一次 `start`**（会被「已有运行中的会话」拒）。
+
+**中文长文本别放命令行**，先写成 UTF-8 文件再用 `@文件` 传（`--input` / `--summary` / `--actual` 都支持）：
+
+| shell | 写文件 |
+|---|---|
+| `bash` / `zsh` | `cat > <tmp>/case.txt <<'EOF'`，下面贴原文，最后一行单独写 `EOF` |
+| `powershell` | `Set-Content -Path "<tmp>\case.txt" -Value "<原文>" -Encoding utf8` |
+
+`<tmp>` 用 `android_env()` 里的 `tmp_dir`。文件必须先存在，再跑 `start`。
+
+### 步骤
+
+**① 开会话。** 磁盘上有对应 md 就用 `--case`（编号重号时传 `模块_编号`，只传 `03` 会报「有 N 条重号」）：
+
+```
+<py> <tools>/session.py start --case <模块_编号> --package <包名> --device <serial>
+```
+
+用户直接贴了用例原文（磁盘没有，或以用户给的为准）就用 `--title/--input`，不要再传 `--case`：
+
+```
+<py> <tools>/session.py start --title "<标题>" --input "@<用例文件>" --package <包名> --device <serial>
+```
+
+> **`--package` 和 `--device` 都要带。** 不带 `--package`：不冷启动、拿不到 `last_steps`、
+> `app_version` 为空，被测包崩溃还可能被记成「其它进程」。返回里的 `cold_start.done` 会明说这次冷启动了没有。
+
+**② 执行。** `android_act` 每次自动回传动作后的画面（截图 + dump + nodes）：
+
+```
+android_act(action="tap", x=<x>, y=<y>, via="rid=<目标 rid>", why="点保存")
+```
+
+**③ 勾断言**（`check` 一条一条勾，见下文）：
+
+```
+<py> <tools>/session.py check --status PASS --expect-id 1 --actual "<这一帧看到什么>"
+```
+
+**④ 收尾：**
+
+```
+<py> <tools>/session.py finish --status FAIL --summary "<结论 + 设备当前状态>"
+```
+
+> `<toolkit>` = 工具层根目录（`<tools>` 的上一级）；主 Agent 话术里的 `<target>` 是同一个目录，只是写法不同。
 > `session.py` 必须用 bash（开会话、记断言、收尾都是），其余一律走工具。
 
 > `--summary` 里**必须带上设备当前停留的状态**（现存几条数据、停在哪个页面），
@@ -236,9 +290,8 @@ description: Android 真机 GUI 测试。当用户给出测试用例（步骤+�
 
 每条预期走一条 `check`：
 
-```powershell
-& "<toolkit>\.venv\Scripts\python.exe" "<toolkit>\tools\session.py" `
-    check --status PASS --expect-id 3 --actual "activity=XxxActivity；sig 里有 rid=iv_add_hint"
+```
+<py> <tools>/session.py check --status PASS --expect-id 3 --actual "activity=XxxActivity；sig 里有 rid=iv_add_hint"
 ```
 
 - `--expect-id N` 就是 `start` 返回的 `expect_items` 里第 N 条（开会话时清单就给你了，
@@ -272,10 +325,8 @@ description: Android 真机 GUI 测试。当用户给出测试用例（步骤+�
 同一个用例**上次 FAIL、这次 PASS** 时，`check --status PASS` 会被工具**硬拦**，
 必须补 `--reversal-why "<为什么这次过了>"` 才放行。
 
-```powershell
-& "<toolkit>\.venv\Scripts\python.exe" "<toolkit>\tools\session.py" `
-    check --status PASS --expect-id 1 --actual "<这一帧看到什么>" `
-    --reversal-why "<上次为什么 FAIL、这次为什么 PASS，比的是什么版本>"
+```
+<py> <tools>/session.py check --status PASS --expect-id 1 --actual "<这一帧看到什么>" --reversal-why "<上次为什么 FAIL、这次为什么 PASS，比的是什么版本>"
 ```
 
 - 被拦时工具会把**上次那条 FAIL 的 `actual` 原文**摔给你。先读它，再回答：
@@ -442,28 +493,31 @@ android_act(action="tap", x=<x>, y=<y>, via="rid=<按钮>", expect="rid=<落点 
 **落点不用你手写**：每步 `android_act` 带上 `via`（记清点了什么）和 `expect`（记清该到哪），
 `finish` 时会自动把「从哪来 → 点了什么 → 到哪去」导出成 `_steps.yaml`。
 
-### ⚠️ 开场三步：读前提 → 定位 → 决定起点
+### ⚠ 开场：`start` 默认已经冷启动过，先看 `cold_start`
 
-**每条用例开始时，先「定位」，不要条件反射地从首页重来。**
+**`start` 带 `--package` 时，默认会 force-stop 再启动被测 App**（只关进程，**不清数据**），
+起点因此固定在 App 首页。返回里的 `cold_start.done` 明说这次做了没有，`note` 里有落位确认。
+传 `--no-restart` 才跳过，而且**只能在开会话时决定**（冷启动发生在 `start` 里，开完撤不回来）。
+所以**别再自己 `force-stop` + `start` 一次** —— 那是第二次冷启动，白花时间还会丢掉落位信息。
 
 ```
 1. 读用例前提 → 明确"要处于什么状态"
-2. 认当前在哪 → **start 已自动落位检测**（返回里有 activity）：
-   显示「落位确认」→ 直接进步骤1，**不再拍确认帧**；显示「未落位」→ observe 一帧处理弹框/锁屏
-3. 决定起点：
-   ├─ 已在目标状态      → 直接从步骤1开始            （不重走！）
-   ├─ 不在目标状态      → 走最短路径过去              （不从首页冷启动重来）
-   ├─ 无前提声明        → 冷启动后从首页开始
-   └─ 需"干净前台"      → 冷启动：am force-stop + am start
+2. 看 start 返回：
+   · cold_start.done=true 且「落位确认」→ 起点是 App 首页，直接进步骤1，**不再拍确认帧**
+   · 「未落位」→ observe 一帧处理弹框/锁屏
+   · cold_start.done=false → 看 cold_start.reason（没传 --package / 传了 --no-restart / 设备没连）；
+     起点不固定，observe 一帧确认当前在哪
+3. 决定怎么走：
+   ├─ 无前提，或前提 = 首页            → 从步骤1开始
+   ├─ 前提要求别的页面 / 状态          → 从首页走最短路径过去
+   └─ 前提要求「接着上一条的现场」（少见）→ 开会话时就加 --no-restart，之后从步骤1开始
 ```
 
 > 位置确认只花一帧：`start` 的落位信息 + （需要 rid 清单时）一次 observe 就够——
 > 树里已有的文本**不要再 OCR**，两次拍摄之间没执行动作**不要再 full 重拍**（#398 三连白拍 22 秒）。
 
-> ⚠️ **当前状态已满足前提时，直接开始 —— 这是最容易白走的地方。**
-> 上一条用例结束时可能正停在需要的位置，别先「退回主视图 → 再进列表页」白走两步。
-
 **前提 ≠ 从首页开始的理由**，前提只是"要摆好的状态"。摆好后从**步骤1**开始。
+只有传了 `--no-restart`，设备才可能还停在上一条的现场；那时当前状态已满足前提就直接开始，别先「退回主视图 → 再进列表页」白走两步。
 
 ### ⚠️ 状态准备：按前提定向准备，不要用清数据代替
 
@@ -512,30 +566,39 @@ android_read_file(card="<包名>", section=["<小节1>", "<小节2>"])
 
 ### 上次走过的跳转步骤（`last_steps`）
 
-跑过的用例，`finish` 时会自动导出
-`assets/cases/<包名>/<用例md文件名>_steps.yaml`（**与用例 md 同名的 stem + `_steps.yaml`**）。
+**只有 PASS 的会话才会导出**步骤文件（FAIL / BLOCKED / ERROR / `--diag` 都不写，也不会覆盖已有的），
+导出到 `assets/cases/<包名>/<用例md文件名>_steps.yaml`（**与用例 md 同名的 stem + `_steps.yaml`**）。
 下次 `start` 同一条用例，返回里会带 `last_steps`：
 
 ```json
 "last_steps": {
   "file": "assets/cases/<包名>/<用例md文件名>_steps.yaml",
+  "verdict": "PASS",
+  "trusted": true,
+  "last_run": "<上次开始时间>",
   "start_from": "activity=<起点 Activity>",
   "step_count": "8",
   "truncated": false,
   "steps": [
-    {"via": "rid=<入口>", "expect": "rid=<落点>", "in_page": true},
-    {"via": "text=<菜单项>", "expect": "activity=<目标页>"}
-  ]
+    {"n": 1, "why": "<这步为什么存在>", "via": "rid=<入口>", "expect": "rid=<落点>", "in_page": true},
+    {"n": 2, "why": "<…>", "via": "text=<菜单项>", "expect": "activity=<目标页>"}
+  ],
+  "tip": "…"
 }
 ```
 
-**这是「上次怎么走的」，可以照着走省时间** —— 但记住四条：
+给的是**全部步骤**（不再截到前 8 步），每步带 `why`。**这是「上次怎么走的」，不是回放脚本** ——
+`via` 是控件锚点，不含坐标，每一步仍要靠当次返回的 `next` 找到那个控件。照着走前先过这五条：
 
 ```
-① 先看 start_from：不在那儿 → **先自己走到那儿**，再开始照抄。别硬套
-② 它只是**参考**，不是唯一正确路径
-③ 某步点不到 / 落点不符 → **立刻自己接管**，不要硬照抄
-④ 完整内容用 android_read_file 读 file 字段
+① 先看 verdict / trusted：只有上次是 PASS（trusted=true）的路线可参考。
+   trusted=false（上次 FAIL / BLOCKED / ERROR，或没写）= 那条路线可能就是走歪、失败的路径，
+   只当线索，**不要照着走**，每一步都先看清再动
+② 看每步的 why：「前置 / 准备 / 造数 / 基线 / 还原 / 清理 / 取证」类的步骤是为用例铺数据或收尾的，
+   不是用例本身的路径 —— 按这条用例的前提取舍，别当成必走的
+③ 再看 start_from：不在那儿 → **先自己走到那儿**，再开始参考。别硬套
+④ 它只是**参考**，不是唯一正确路径；某步点不到 / 落点不符 → **立刻自己接管**，不要硬照抄
+⑤ 想看完整文件时，才用 android_read_file 读 file 字段
 ```
 
 **`in_page: true` 的步骤不跳页**（开/关弹层、切 tab），验 `expect` 看节点出现没即可。
@@ -554,7 +617,13 @@ android_read_file(card="<包名>", section=["<小节1>", "<小节2>"])
 **当次返回就判掉：有清单就 `check` 勾一条，无清单才记 finding，然后走下一步。**
 
 判的时候问自己一句：**这屏上关于这条用例，我还能看到什么没判的？**
-把能判的一次判完，再动下一个动作。
+把能判的在动下一个动作之前判完。
+
+> ⚠ **同一帧只能勾一条预期。** `check` 要求两次勾选之间有新的带证据事件
+> （见上面「两次勾选之间必须真看一眼」），这是闸门的刻意设计：证据必须是判那一条的那一刻的帧。
+> 所以**同一屏上有 N 条预期，就是：勾一条 → `android_observe()` 再看一帧（它不产生动作）→ 勾下一条，
+> 一共多做 N-1 次 observe**。不要为了凑一次返回去点一下、滑一下做假动作，也不要等到最后连着勾。
+> 这样 observe 次数可能不少于 act，`finish` 的效率自查会提示一句 —— 同屏多预期造成的，不是你做错了。
 
 #### 规则二：要操作才知道的，**当场做掉，别记账走人**
 
@@ -615,7 +684,7 @@ android_act …
 > ② 上一步返回的 `next`/`nodes` 里**找不到**目标（可能需滚动/换页）
 > ③ 纯验证步只需要「看一眼」、又不想留一条假动作时（它不产生动作）
 >
-> **自查**：一条用例跑完，**observe 次数应明显少于 act 次数**（0 也正常）。
+> **自查**：一条用例跑完，**observe 次数一般应明显少于 act 次数**（0 也正常；同屏多条预期要多看几帧，属于例外）。
 >
 > ⚠️ **但这不等于"少看屏幕"**：判断靠的是每次调用返回里的 `nodes`/`next`/截图，
 > 该看清的当次就看清楚（见上面「一次看全，判完就走」）。
@@ -636,7 +705,10 @@ android_act …
 > ⚠️ **说"某元素不存在"之前，先把 `texts` 看一遍** ——
 > `texts` 是本页**不可点**文字（默认就带，最多 20 条），`next`/`nodes` 只有可点控件。
 > `texts_more` 存在 = 还没给全，这时才加 `full=true` 拿全量 nodes；
-> 或 `android_read_file` 的 `grep` 搜 rid/文案。三者都没有再说"不存在"。
+> 仍没有再看截图 / `android_read`（OCR）。都没有才说"不存在"。
+>
+> **`android_read_file(grep=…)` 搜的是知识卡，不是当前屏幕**：搜得到只说明卡里提过这个 rid/文案，
+> 搜不到也不能证明屏上没有。**不能拿它来判「屏幕上有没有某元素」。**
 
 > ⚠️ **验证类步骤看 `texts` + `activity` + `toast` 就够**（默认返回就带），
 > **不需要为断言单独加 `full=true`** —— 只有要 bounds/rid 精确位置、或 `texts_more>0` 时才加。
@@ -718,11 +790,17 @@ android_vision(image="<上一次 act/observe 返回的 evidence.png>",
 - 它返回 `{text, usage, hint}`。**空回答 ≠ 画面里没有**：工具会自己报失败并提示加大 `max_tokens`（默认 2000）或把问题问短，别把空白当成否定证据。
 - 它只是辅助判据，PASS/FAIL 结论仍要结合 nodes / OCR 证据。
 
-> **布局类结论（重叠 / 遮挡 / 截断 / 错位 / 挤压 / 自适应）要双证**：
+> **布局类结论要双证**（重叠 / 遮挡 / 截断 / 错位 / 挤压 / 自适应）：
 > 先 `android_layout_check` 拿坐标事实（谁压谁、压多少、bounds），再用 `android_vision`
 > 核对画面语义。这是「一个结论确认过就不换方法复验」的**唯一例外**。
 > 两者分工：坐标只用来**定位问题在哪里**，判定仍以画面语义（静置后的样子）为准 ——
 > **坐标和分辨率本身不能当证据**（换台设备就全变了，见上面那节）。
+>
+> **`android_layout_check` 报的「双可点 1px 相交」是候选线索，不是判决**（这条口径是布局类的唯一出处）：
+> - 画面语义（静置帧）确认控件**互相盖住 / 点不到 / 视觉上叠在一起** → **FAIL**，actual 写双证
+> - 只是触控区（padding）交叠、画面上并排清楚可辨 → **不判 FAIL**，在 actual 里写明「相交 N 对，画面上并排可辨」
+> - 文字堆叠、装饰性叠加（角标压图标 / 悬浮球 / 遮罩）只作坐标事实，不作 FAIL 依据，排除要写理由
+> - 返回 `tree_blind: true` = 浮窗 / 分屏的树盲区，结果不可信，改看截图
 
 ### 精细系统手势（固定预设）：android_gesture
 
@@ -833,25 +911,20 @@ android_system(action="rotate", to="landscape")   # 切横竖屏，返回切换�
 
 记什么状态，看「验证到哪一步」：
 
-- **试了 2 次都没验证到，观察到了结果**（控件不存在 / 点了没反应 / 内容与预期不符）→ **FAIL**
-  （验证行为发生了，结果是"不符"或"验不到"——这就是测试结果）
-- **根本没走到验证那一步**（前置造不出来 / 入口进不去 / 页面打不开）
-  → **BLOCKED**（验证没发生，这条预期没有结果）
-- **例外：被测/关联包崩溃/ANR 一律 FAIL**（其它进程崩溃不改判定，见「Session 判定规则」的崩溃分级）
+- **试了 2 次都没验证到，观察到了结果** → **FAIL**
+- **根本没走到验证那一步** → **BLOCKED**
+- **入口找不到 / 进不去**两头都有可能，**怎么分见「Session 判定规则」里的「入口找不到」小节**，这里不再另写一套
+- **例外：被测/关联包崩溃/ANR 一律 FAIL**
 
-一句话：**验证过但没通过 = FAIL；连验证的机会都没有 = BLOCKED。**（完整口径见下面「Session 判定规则」节，两处不一致以那节为准。）
+**判 FAIL 还是 BLOCKED，完整口径只在下面「Session 判定规则」节，本节和 persona 都不重复定义；有出入以那节为准。**
 
-```powershell
-# 卡住时这么做（status 按上面三行选；bash 跑，唯一允许用 bash 的就是 session.py）
+```
+# 卡住时这么做（status 按「Session 判定规则」选；bash 跑，唯一允许用 bash 的就是 session.py）
 # 有清单的用例：用 check 勾掉这一条 —— 证据自动绑当帧，不用传 event-id
-& "<toolkit>\.venv\Scripts\python.exe" "<toolkit>\tools\session.py" check `
-  --status FAIL --expect-id <N> `
-  --actual "无法验证：<卡在哪>；已尝试 2 次（<试过什么>）"
+<py> <tools>/session.py check --status FAIL --expect-id <N> --actual "无法验证：<卡在哪>；已尝试 2 次（<试过什么>）"
 
 # 无清单的自由文本会话才用 finding，要自带证据事件 id
-& "<toolkit>\.venv\Scripts\python.exe" "<toolkit>\tools\session.py" finding `
-  --status FAIL --event-id <最后一次证据> `
-  --expect "<这条预期>" --actual "无法验证：<卡在哪>；已尝试 2 次（<试过什么>）"
+<py> <tools>/session.py finding --status FAIL --event-id <最后一次证据> --expect "<这条预期>" --actual "无法验证：<卡在哪>；已尝试 2 次（<试过什么>）"
 ```
 
 **为什么记下来继续走而不是停下来等：**
@@ -868,7 +941,11 @@ android_system(action="rotate", to="landscape")   # 切横竖屏，返回切换�
 > 在 summary 里写明「用户手动停止：…」，**原地保留现场**（不清理、不还原）。
 > 但这不是你的决策 —— 是用户做的。
 
-## Session 判定规则（结论只在 finish 时写）
+## Session 判定规则（会话结论只在 finish 时写）
+
+> **本节是四档结论（PASS / FAIL / BLOCKED / ERROR）的唯一出处。** 主 Agent 和执行者的 persona、
+> 上面「遇阻」「预期一条没验到」等节都**引用这里**，不再各写一份。每条预期的结论在 `check` / `finding`
+> 时就按这里的口径写；**整条用例的会话结论**才在 `finish` 时写。
 
 `running` 是**中间态**，不是结论；结论只有四种：
 
@@ -876,7 +953,7 @@ android_system(action="rotate", to="landscape")   # 切横竖屏，返回切换�
 |---|---|
 | 全部预期都验到且符合 | **PASS** |
 | **验证发生了但没通过**：预期不符 / 预期验不到（试了 2 次、控件不存在、点了没反应）；**会话中被测/关联包崩溃/ANR**（其它进程崩不改结论，见下） | **FAIL** |
-| **验证没发生**：预置条件造不出来 / 入口进不去 / 页面打不开 / 用户手动终止 | **BLOCKED** |
+| **验证没发生**：预置条件造不出来 / 去验证点的路（入口）进不去 / 页面打不开 / 用户手动终止（「入口」判 FAIL 还是 BLOCKED 见下面小节） | **BLOCKED** |
 | 工具层/环境异常导致会话未完成执行（断连等） | **ERROR** |
 
 **崩溃/ANR 分级处置（用户规则：被测/关联包崩 → FAIL；其它进程崩 → 按预期判 + 异常标注）**：
@@ -894,9 +971,20 @@ android_system(action="rotate", to="landscape")   # 切横竖屏，返回切换�
 
 "部分符合"也是 FAIL —— 在 actual 里写清哪条符合、哪条不符即可。
 
+#### 「入口找不到」到底判 FAIL 还是 BLOCKED
+
+先问一句：**这个入口本身是不是某条预期要验的东西？**
+
+| 情况 | 判 | 例子 |
+|---|---|---|
+| 入口**就是**被验对象：预期写着「点 X 进入 Y」「X 入口存在」，试了 2 次找不到 / 点了没反应 | **FAIL** | 预期「设置里有『高级』入口」，设置里没有 |
+| 入口**只是路**：预期验的是后面的东西，到那儿的路试了 2 次走不通、也没有别的路 | **BLOCKED** | 预期「导入页显示 3 张图」，但进导入页的入口点不开，页面没到 |
+| 用例描述的入口在本机不存在（步骤与实际界面不符） | **FAIL** | 并在 actual 写明差异，见下面「语义不明确」 |
+
 **分界线就一条：验证这一步到底发生没有。**
 - 发生了、结果不符或验不到 → **FAIL**（控件不存在、点了没反应都是观察结果，写清实际什么样）
 - **没发生（被预置、进不去挡在门外）→ BLOCKED**；**被测/关联包崩溃/ANR 例外——一律 FAIL**
+- 「入口找不到」两头都可能：入口本身是被验对象 → FAIL；入口只是路 → BLOCKED（见下面小节）
 
 `finish` 会校验断言与证据的一致性，不符合就拒绝提交（会话保留，改完可以再提交）。
 **已提交的会话不能重复 finish。**
@@ -919,16 +1007,15 @@ android_system(action="rotate", to="landscape")   # 切横竖屏，返回切换�
 abandon 不覆盖已写的结论」）—— 所以先 finish 再想作废，来不及了，通过率永久多一条
 假记录。跑完自检、装完机验证这类「不是用例」的会话，正确做法是趁它还是 `running`：
 
-```powershell
-& "<toolkit>\.venv\Scripts\python.exe" "<toolkit>\tools\session.py" abandon `
-    --id N --reason "作废：装机冒烟，不是用例"
+```
+<py> <tools>/session.py abandon --id N --reason "作废：装机冒烟，不是用例"
 ```
 
 ### ★ 归属句柄：`start` 回一个 sid，之后每次设备调用都带上 `handle=`
 
 `session.py start` 除了 `record_dir`，还会回一行 `{"sid":N,"handle":"N"}`。**这个 N 就是本次运行的归属句柄**：
 从 start 之后到 finish 为止，每一次设备调用（`android_act` / `android_observe` / `android_read` /
-`android_state` / `android_gesture` / `android_system`）都带 `handle=N`（命令行工具就是 `--handle N`）。
+`android_state` / `android_gesture` / `android_system`，以及授/撤权限时的 `android_perm`）都带 `handle=N`（命令行工具就是 `--handle N`）。
 
 **为什么非要带**：证据归属只有一个来源 —— **库里的 `sessions.run_id`**。工具拿 sid 回库查两件事：
 **这个会话还开着吗**、**它自己的运行目录是哪个**；任一不成立就地报错 `handle_rejected`，
@@ -952,9 +1039,8 @@ abandon 不覆盖已写的结论」）—— 所以先 finish 再想作废，来
 只要这次跑动**不是用例**（自检工具、验证某个刚改的地方有没有生效、造一份数据
 看看长什么样），开会话时就加 `--diag`：
 
-```powershell
-& "<toolkit>\.venv\Scripts\python.exe" "<toolkit>\tools\session.py" start `
-    --title "验证 xx 是否生效" --input "@<说明文件>" --package <包名> --diag
+```
+<py> <tools>/session.py start --title "验证 xx 是否生效" --input "@<说明文件>" --package <包名> --diag
 ```
 
 加上之后：**不进「测试记录」、不计入仪表盘成功率、不导出 `_steps.yaml`**，
@@ -1017,8 +1103,8 @@ abandon 不覆盖已写的结论」）—— 所以先 finish 再想作废，来
 
 | 情况 | 不能判 | 应判 |
 |---|---|---|
-| 试了但没验到（入口找不到试了 2 次 / 步骤做了没看结果） | ❌ PASS | **FAIL**（如实写"预期X未验证到"） |
-| 根本没走到验证（预置造不出来 / 入口进不去） | ❌ PASS | **BLOCKED** |
+| 试了但没验到（被验的入口 / 控件找不到试了 2 次 / 步骤做了没看结果） | ❌ PASS | **FAIL**（如实写"预期X未验证到"） |
+| 根本没走到验证（预置造不出来 / 只是「路」的入口进不去） | ❌ PASS | **BLOCKED** |
 | 崩的是**被测/关联包**（会话已被工具终止） | ❌ PASS、❌ BLOCKED | **FAIL**（summary 写明崩溃包与 crash.log 路径） |
 | 崩的是**其它进程**（会话未终止） | 不因它改判、也别为它加戏 | **按预期判**（全过=PASS）；崩溃已进 `anomalies` 异常标注，summary 写一行崩溃事实即可 |
 | 用例本身的步骤与实际界面不符（如描述的入口不存在） | ❌ 默默跳过 | **FAIL**，并在报告写明差异 |
@@ -1110,3 +1196,19 @@ finish --status FAIL --summary "……
 **别把 summary 写成流水账** —— summary 主要写这段用例的结论和现场状态，
 卡不符只占末尾一两句，不要挤掉主结论。
 
+## Windows / PowerShell 写法
+
+**只有 `android_env()` / `start` 返回的 shell 是 `powershell` 时才看这一节**；`bash` / `zsh` 用正文里的写法。
+正文的命令形状是 `<py> <tools>/session.py <子命令> ...`，PowerShell 下要改成：
+
+```powershell
+& "<py>" "<tools>\session.py" start --case <模块_编号> --package <包名> --device <serial>
+& "<py>" "<tools>\session.py" check --status PASS --expect-id 1 --actual "<这一帧看到什么>"
+& "<py>" "<tools>\session.py" finish --status PASS --summary "<结论 + 设备当前停留状态>"
+```
+
+- **调 exe 必须带 `&`**，否则被当成字符串，报 `Unexpected token`。`<py>` / `<tools>` 仍取自 `android_env()`（Windows 上是 `...\.venv\Scripts\python.exe` 和 `...\tools`）
+- 续行用反引号 `` ` ``；不认 `&&`，用 `;`
+- 读 UTF-8 文件加 `-Encoding utf8`，写文件见上面「写文件」表
+- 中文里的弯引号 `“ ”` 会被 PowerShell 当成字符串定界符，所以长文本一律走 `@文件`
+- 不写 Linux 命令（`ls` / `cat` / `2>/dev/null` 都不认）；对照表见 `docs/环境与工具.md` 的「shell 是 powershell 时」

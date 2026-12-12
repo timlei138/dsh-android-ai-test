@@ -1,17 +1,13 @@
-# Android 自动化测试 preset（2026-10-27）
+# Android 自动化测试 preset
 
+> 本文描述**现行**方案。2026-10-27 的第一版（执行者用 bash 跑 `act.py` / `observe.py`、主 Agent 没有 bash）
+> 已经被取代，那些说法不要再信。真源是 `preset/cordis.patch.yml`；
+> `tests/test_preset.py` 与 `tests/test_tools_plugin.py` 钉住下面的能力划分。
+>
 > **为什么重建**：旧方案（`android-runner-preset`，历史参考）给子 Agent 只挂
 > `android_case` 一个工具，然后用 18851 行 Python 补回被剥夺的能力。
-> 实测两周后结论：**那 18851 行大部分在防 AI 出错，而 AI 本来不会犯那些错。**
->
-> 新方案：**放开工具的权限，把纪律写进 SKILL。**
->
-> | | 旧 | 新 |
-> |---|---|---|
-> | 子 Agent 的工具面 | `android_case` 一个 | **bash + 读文件 + skill** |
-> | 纪律靠什么 | 代码里的 7 个 ``保护 N`` | **SKILL.md** |
-> | 每步谁决定 | 代码路由 | **AI 自己** |
-> | 代码量 | 18851 行 | 6114 行（工具层）|
+> 结论：**那 18851 行大部分在防 AI 出错，而 AI 本来不会犯那些错。**
+> 新方案：放开工具的权限，把纪律写进 SKILL，**把真正不能靠自觉的闸门放进工具层代码**。
 
 ---
 
@@ -19,90 +15,82 @@
 
 ### `android-tester`（主 Agent，order 50）
 
-职责只有四件，**不碰设备**：
+职责三块：**用例分发**（含准入判定、队列落盘、占用裁决）、**工具检查**、**结果统计**。
+**不碰屏幕、不执行用例、不判定执行结果**（判 PASS / FAIL / BLOCKED 是执行者的事）。
 
-1. case 相关问题回答（查库，不 glob 文件）
-2. 用户聊天
-3. 状态恢复（子 Agent PAUSED 时把问题转给用户）
-4. **质量检查**（派发前用 check skill 判断用例够不够格）
+| 能力 | 有没有 | 用来干什么 |
+|---|---|---|
+| `subagent`（只能派 `android-executor`，`maxDepth: 1`） | ✅ | 派发，一条用例一个执行者 |
+| `bash` | ✅（可后台） | 只跑：`session.py doctor / devices / list / stats / reap --dry-run`、`case_queue.py`、起 `webui.py`。**不 `start` / `finish`** |
+| 只读文件（read / glob / grep） | ✅ | 读用例 md、SKILL、看运行产物；`write` / `edit` 关闭 |
+| skill | ✅ | 先加载 `android-case-check` 再派发 |
+| `android_*` 工具 | **只有 `android_env`、`android_read_file`** | 工具检查、读用例原文。其余 9 个（act / observe / state / gesture / system / read / vision / layout_check / perm）**按名字关掉**（`android-tools` 的 `enabledTools`） |
 
-工具面：`subagent` + 只读文件 + skill。**没有 bash。**
+最后一行是关键：`handle` 是可选参数，不传就退回会话指针，主 Agent 要是能调 `android_act`，
+它的点击会记进仍在 `running` 的执行者会话。所以不靠 persona「请不要」，而是不注册。
 
 ### `android-executor`（执行子 Agent，order 51）
 
-**这是和旧方案最大的区别**：它不是一个"只能调一个工具"的壳，
-而是一个**有完整动手能力的执行者**：
+**按用例执行、如实记录**，不派发、不判占用、不碰队列。
 
-| 工具 | 用来干什么 |
-|---|---|
-| **bash** | 跑 `python tools/act.py` / `observe.py` / `session.py` |
-| read / glob / grep | 读 SKILL.md、读 dump.xml 找控件坐标 |
-| read_image | 看图（视觉判定） |
-| skill | 按 SKILL.md 的工作流执行 |
-| ~~write / edit~~ | **关掉** —— 不许改工具层代码 |
+| 能力 | 有没有 | 说明 |
+|---|---|---|
+| `android_*` 全部 11 个 | ✅ | **动设备、看屏幕一律走它们**（参数是结构化 JSON，不走 shell） |
+| `bash` | ✅ | **只用来跑 `session.py`**（开会话 / 勾断言 / 收尾）。**不要**用 bash 调 `act.py` / `observe.py` —— 那会绕过 `handle` 归属保护 |
+| 只读文件 | ✅ | 读 SKILL.md、知识卡、用例 md；`write` / `edit` 关闭 —— 跑不通如实报，不许改工具层 |
+| `readImage` | ❌ | **看图只走 `android_vision`**；让模型直接读截图会把整张图喂进上下文（全流程最贵的一步） |
+| `subagent` | ❌ | 不能再往下派 |
 
-**为什么给 bash**：实测两次跑下来，AI 被卡住的地方全是
-"工具没给这个原语"，而它的绕道方案都需要 shell：
-
-```
-卡点1  点不到 clickable=false 的 checkbox
-       -> 它 grep dump.xml 拿 bounds 手算坐标 (176,391)
-       如果没 bash，这一步做不到，只能报"工具不支持"
-
-卡点3  判断"屏幕有没有加号"（视觉通道 401）
-       -> 它用 Pillow 逐格统计像素，20 格非背景像素=0
-       如果没 bash，它只能猜
-```
-
-**为什么仍然关 write/edit**：用户明确要求过
-「怎么还有自己改代码的情况。这个不允许。」
-shell 里跑 python **不等于**能改源码 —— 后者会让它在跑不通时去改工具层，
-掩盖真问题。
+> 为什么仍然关 write / edit：用户明确要求过「不允许自己改代码」。
+> 让它能跑 `session.py` 不等于能改源码；后者会在跑不通时去改工具层，掩盖真问题。
 
 ---
 
-## 和旧方案的能力对照
+## 谁说了算（防重复）
 
-| | 旧 `android-worker` | 新 `android-executor` |
-|---|---|---|
-| bash | ❌ | ✅ |
-| grep dump.xml | ❌ | ✅ |
-| read_image | ✅（但模型不支持图片输入） | ✅ |
-| python | ❌ | ✅ |
-| 改源码 | ❌ | ❌ |
-| 派发 | ❌ | ❌ |
+同一条规则只写在一处，其余地方引用：
+
+| 规则 | 唯一出处 |
+|---|---|
+| 四档结论（PASS / FAIL / BLOCKED / ERROR）怎么分 | `skills/android-ai-test-skills/SKILL.md`「Session 判定规则」 |
+| 用例够不够格派（六类准入） | `skills/android-case-check/SKILL.md` |
+| 派发话术、队列、占用裁决 | `preset/cordis.patch.yml` 的 tester persona |
+| 设备互斥、会话闸门、翻转闸门 | 工具层代码（`toolkit/tools/guard.py` / `session.py`），persona 只说「撞了怎么办」 |
 
 ---
 
 ## 部署
 
-```powershell
+```
 # 1. 同步到 DSH 真实加载位置（<包根> = 本仓库根目录）
-Copy-Item <包根>\plugins\android-auto-test-preset\preset\cordis.patch.yml `
-          <plugins目录>\android-auto-test-preset\cordis.patch.yml
+cp <包根>/plugins/android-auto-test-preset/preset/cordis.patch.yml  <plugins目录>/android-auto-test-preset/cordis.patch.yml
+# Windows PowerShell:
+#   Copy-Item <包根>\plugins\android-auto-test-preset\preset\cordis.patch.yml <plugins目录>\android-auto-test-preset\cordis.patch.yml
 
 # 2. 在 profile 的 package.json 里挂上这个 bundle
 #    ~/.dsh/profiles/<profile>/package.json（Windows: C:\Users\<你>\.dsh\profiles\...）
 #    "dsh": { "profile": { "bundles": [ ..., "@local/dsh-android-auto-test-preset" ] } }
 
-# 3. 重启 DSH（preset 是启动时加载的）
+# 3. 把 config.target 指到本机 toolkit：python3 install.py --wire
+#    （preset 里默认留空；留空时工具返回「config.target 未配置」，不会静默乱猜路径）
+
+# 4. 重启 DSH（preset 与 config.target 都是启动时加载的）
 ```
 
----
+## 测试
 
-## 待办（按优先级）
+```
+python3.10+ plugins/android-auto-test-preset/tests/run_all.py
+```
 
-| # | 事项 | 来源 |
-|---|---|---|
-| 1 | **视觉通道**：`vision.py` 返回 401，缺 API key | 176 实测 |
-| 2 | **`tap --rid` 原语**：现在点 `clickable=false` 的控件要手算坐标 | 168/176 两次都提 |
-| 3 | **SKILL 加"原地打转"约束**：477 在 EditCourseActivity 里点了 11 次循环 | 本轮实测 |
-| 4 | 减 `timing`/`sig` 体积：占工具返回 53%，AI 用不上 | token 分析 |
+默认读**仓库里的** `skills/`；想验已安装到 `~/.agents/skills/` 的那份，设环境变量
+`ANDROID_TEST_SKILLS_DIR`。
 
 ---
 
 ## 相关文件
 
 - 工具层与 SKILL：本包 `toolkit/` 与 `skills/`
+- 工具层的详细参数 / 排障：`toolkit/docs/环境与工具.md`、`toolkit/docs/执行参考.md`
 - 旧方案（历史参考，不随包）：`langgraph-poc`、`android-runner-preset`
-- 用例原文 / 知识卡与路径图：本包 `toolkit/assets/cases/`、`toolkit/assets/knowledge/`
+- 用例原文 / 知识卡：本包 `toolkit/assets/cases/`、`toolkit/assets/knowledge/`
