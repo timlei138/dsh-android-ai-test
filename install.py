@@ -44,8 +44,11 @@ HERE = Path(__file__).resolve().parent
 IS_WIN = os.name == "nt"
 DEFAULT_NAME = "dsh-ai-auto-test"
 DOC_FILES = ("安装说明.md", "README.md", "install.py")
-TOOLKIT_SKIP = {".venv", "storage", "__pycache__", ".git", "node_modules",
-                "webui", "docs"}          # webui/docs 是源码树里的附属，装机不需要
+# ★ 清单 #7：这里原来还跳过 "webui" 和 "docs"，注释写「源码树里的附属」。
+#   实际 `toolkit/webui/` 就是 webui.py 要服务的前端（index.html / app.js），
+#   装出来的测试台首页恒 404；`toolkit/docs/` 是 SKILL 开头「碰到再读」的那几份
+#   文档，装机后读不到。两个都必须装。
+TOOLKIT_SKIP = {".venv", "storage", "__pycache__", ".git", "node_modules"}
 TOP_DIRS = ("plugins", "skills", "scripts")
 # copy_tree 的 skip 按**文件名**匹配、且对整棵子树生效，所以加在这里 = 装机的任何角落都不会
 # 把别人的 JIRA 明文密码拷进新层（skill 自带 jira_config.example.json 作模板）。

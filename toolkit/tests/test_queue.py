@@ -28,7 +28,7 @@ class TestQueue(unittest.TestCase):
         qmod.DB = self.root / "test.db"
         # 预建带 sessions 表的库，让 mark done 的 verify 走「会话号不在库中」路径
         con = sqlite3.connect(qmod.DB)
-        con.execute("CREATE TABLE sessions (id INTEGER, device TEXT, title TEXT)")
+        con.execute("CREATE TABLE sessions (id INTEGER, device TEXT, title TEXT, status TEXT)")
         con.commit()
         con.close()
         self.cases_dir = self.root / "assets" / "cases" / "com.demo"
@@ -77,7 +77,7 @@ class TestQueue(unittest.TestCase):
 
     def test_verify_device_mismatch(self):
         con = sqlite3.connect(qmod.DB)
-        con.execute("INSERT INTO sessions VALUES (1, 'OTHER', 'x')")
+        con.execute("INSERT INTO sessions VALUES (1, 'OTHER', 'x', 'PASS')")
         con.commit()
         con.close()
         self._run("build", "--serial", self.serial, "--pkg", "com.demo",
@@ -86,12 +86,67 @@ class TestQueue(unittest.TestCase):
         v = json.loads(self._run("verify", "--serial", self.serial).stdout)
         self.assertIn("≠", v["mismatch"][0]["why"])
 
+    def _verify_with_session(self, db_status, queue_status, sid=1):
+        con = sqlite3.connect(qmod.DB)
+        con.execute("INSERT INTO sessions VALUES (?, ?, 'x', ?)", (sid, self.serial, db_status))
+        con.commit()
+        con.close()
+        self._run("build", "--serial", self.serial, "--pkg", "com.demo", "--cases", "89")
+        self._run("mark", "--serial", self.serial, "89", "done", queue_status, f"#{sid}")
+        return json.loads(self._run("verify", "--serial", self.serial).stdout)
+
+    def test_verify_status_match(self):
+        """#39：队列结论与 sessions.status 一致 → 无 mismatch（大小写不敏感）。"""
+        v = self._verify_with_session("PASS", "pass")
+        self.assertEqual(v["mismatch"], [])
+        self.assertEqual(v["checked"], 1)
+
+    def test_verify_status_mismatch(self):
+        """#39：库里是 FAIL，队列却标 PASS → 必须报出来。"""
+        v = self._verify_with_session("FAIL", "PASS")
+        self.assertEqual(len(v["mismatch"]), 1)
+        self.assertIn("结论不一致", v["mismatch"][0]["why"])
+        self.assertIn("FAIL", v["mismatch"][0]["why"])
+
+    def test_verify_default_unknown_status_mismatch(self):
+        """#39：mark done 不带结论（默认 UNKNOWN）与库里的 PASS 不一致。"""
+        v = self._verify_with_session("PASS", "UNKNOWN")
+        self.assertEqual(len(v["mismatch"]), 1)
+
+    def test_verify_no_status_column(self):
+        """#39：库里没有 status 列时如实报无法核对，不静默放过。"""
+        con = sqlite3.connect(qmod.DB)
+        con.execute("DROP TABLE sessions")
+        con.execute("CREATE TABLE sessions (id INTEGER, device TEXT, title TEXT)")
+        con.execute("INSERT INTO sessions VALUES (1, ?, 'x')", (self.serial,))
+        con.commit()
+        con.close()
+        self._run("build", "--serial", self.serial, "--pkg", "com.demo", "--cases", "89")
+        self._run("mark", "--serial", self.serial, "89", "done", "PASS", "#1")
+        v = json.loads(self._run("verify", "--serial", self.serial).stdout)
+        self.assertIn("无法核对结论", v["mismatch"][0]["why"])
+
     def test_devices_count(self):
         self._run("build", "--serial", self.serial, "--pkg", "com.demo",
                   "--cases", "89,92")
         d = json.loads(self._run("devices").stdout)
         mine = next(x for x in d["queues"] if x["serial"] == self.serial)
         self.assertEqual(mine["todo"], 2)
+
+    def test_next_hint_says_end_turn_after_dispatch(self):
+        """#38：hint 原来写「不要结束回合」，与 persona「派完必须结束回合」相反，模型会空转查询。"""
+        self._run("build", "--serial", self.serial, "--pkg", "com.demo", "--cases", "89")
+        hint = json.loads(self._run("next", "--serial", self.serial).stdout)["hint"]
+        self.assertNotIn("不要结束回合", hint)
+        self.assertIn("派发之后结束本回合", hint)
+        self.assertIn("不要轮询", hint)
+
+    def test_write_is_atomic_no_tmp_left(self):
+        """#31：队列写盘走 tmp + replace，正常写完不留 .tmp。"""
+        self._run("build", "--serial", self.serial, "--pkg", "com.demo", "--cases", "89,92")
+        self._run("mark", "--serial", self.serial, "89", "doing")
+        left = [p.name for p in qmod.QUEUE_DIR.iterdir() if p.name.endswith(".tmp")]
+        self.assertEqual(left, [])
 
 
 if __name__ == "__main__":

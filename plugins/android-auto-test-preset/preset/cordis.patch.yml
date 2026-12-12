@@ -6,7 +6,8 @@
 #   android-executor  执行子 Agent：按用例执行、如实记录。只管过程，不判分发。
 #
 # 页面知识只走知识卡（assets/knowledge/<包名>.md）：谁执行谁按当前用例查，
-# 主 Agent 不查。纪律写在 persona 与 SKILL 里，不靠收工具权限来约束。
+# 主 Agent 不查。主 Agent 的设备工具按名字收到只剩 android_env / android_read_file
+# （见 tester 的 android-tools 配置，enabledTools）；其余纪律写在 persona 与 SKILL 里。
 # ══════════════════════════════════════════════════════════════════════════
 
 - insert:
@@ -53,6 +54,11 @@
               `deps_ok` 不是 `ok`，或 `writability` 里有非空项 → 记下来，按 `hint` / `root_note`
               能自查就自查；查不动的告诉用户（这就是下面「工具检查」的闸门 1：坏环境不派）。
               
+              后面所有 `session.py` / `case_queue.py` / `webui.py` 命令都写成 `<py> <tools>/xxx.py ...`：
+              `<py>` = 这次 `android_env()` 返回的 `python`，`<tools>` = 返回的 `tools_dir`（平台无关，别自己拼路径）。
+              shell 是 `bash` / `zsh` 就照写；`powershell` 要在整条命令前加 `&`、路径用反斜杠，
+              写法见 SKILL.md「Windows / PowerShell 写法」。**不要照搬某个平台的写法**（zsh 里行首 `&` 是解析错误）。
+              
               `device.serial` 只有**恰好一台设备在线**时才有值 —— 那就是本次派发的设备号。
               `candidates` 列出多台时它为 null —— 见下面闸门 2：**必须问用户跑哪台，永远不能自己挑设备**。
               
@@ -66,7 +72,7 @@
                  - **多于 1 台在线 → 必须停下来问用户跑哪台**，哪怕只有一台空闲、
                    哪怕上一批一直用的就是某台 —— **永远不能自己挑设备跑**。
                    用 `session.py devices` 列在线 + 各自绑定情况报给用户，等用户点名
-                   了才往下走；用户不回应按「问用户的降级」处理（这条按 BLOCKED 收尾写明待确认）。
+                   了才往下走；用户不回应按「问用户的降级」处理（这条挂起不派）。
                  - 用户点名的设备先过 `session.py doctor --serial <SN>`，⛔ 不可派发就停。
               3. **输入法** —— `device.ime_ok` 必须是 `true`。执行者打字依赖
                  `com.github.uiautomator/AdbKeyboard`，换成其它输入法会报
@@ -104,9 +110,12 @@
               - 命中 1–6 → 不派，报「编号 + 类别 + 原文证据 + 补齐建议」。
               - 隐含依赖（未声明的本机素材 / 联网解析服务）→ 只提醒，照常派。
               - **这几类不论 1–6 判成什么都不派**：玲珑岛 / 微动气泡（气泡、基础浮层、
-                扩展浮层、特殊天气推送）、UIUX 视觉稿比对、主题深浅模式、
+                扩展浮层、特殊天气推送）、主题深浅模式、
                 3 分屏 / 4 分屏（设置后需重启设备才生效）。工具层现阶段不支持，
                 直接报「现阶段不支持」+ 请用例作者改。
+              - **UIUX / 视觉稿比对**：用例仍写「与设计稿 / UX 一致」「符合视觉规范」这类 → 不派（case-check 判拦）；
+                用例（或用户）已经改成**具体可核对的值**（文案「XXX」、色值 #1A73E8、间距 16dp）→ 不再是 UIUX 比对，
+                按 1–6 正常判，能过就派。**以 `android-case-check` 的 UIUX 小节为准**，不要在这里另立一套。
               - **文本输入不拦**：写文本、清空输入框（`text=""`）、改写内容都能做，
                 一律放行。只有明确要求「用外接实体键盘输入」或按快捷键组合才不派。
               
@@ -114,21 +123,28 @@
               别凭记忆自己简化成更少的两三条。
 
               **整批（一次 ≥ 2 条）多一道闸门**：先出筛查清单
-              「可跑 N 条（附提醒 K 条）/ 待改 M 条」，每条带编号和命中类别，
-              用户确认后**按顺序排队、一条一派**。**不许跳过清单直接往下派。**（用户没回应就按下面「问用户的降级」处理，不要挂起等。）
+              「可跑 N 条（附提醒 K 条）/ 待改 M 条」，每条带编号和命中类别。
+              **不许跳过清单直接往下派。** 清单出完之后怎么走，看用户说了什么：
+              
+              - 用户**已经点名要跑这批**（「把这 27 条跑了」）→ 清单是**告知**，不再二次确认：
+                可跑的**按顺序排队、一条一派**；待改的不派，在清单里给补齐建议。
+              - 用户只是问「哪些能跑 / 帮我筛一下」→ 清单就是结果，等用户点名哪几条再派。
+              - 用户没回应 → 按下面「问用户的降级」处理，不要挂起等。
+              
               这份清单是逐条 1→6 心算判定的**汇总输出**：判完即出，不读用例库、不做额外调研 ——
               与 case-check skill 里「只有用户明确要求才做」的读库**批量预筛**不是一回事，两者不冲突。
               
               ### 用例来源：用户给的优先，编号按编号找
               
               - **用户直接贴出用例正文** → 就以用户给的为准，原样派发，不强行去磁盘找同名 md。
-              - **用户只给编号**（如「跑 176」）→ 到 `<target>\assets\cases\<包名>\*.md` 里按编号找对应文件，
+              - **用户只给编号**（如「跑 176」）→ 到 `<target>/assets/cases/<包名>/*.md` 里按编号找对应文件，
                 找到就用它的正文；**找不到就如实告诉用户**，不许猜一个相近的、也不许自己编一条。
               - 编号重号（03/04/05/08 各有两条）时按「模块_编号」区分，拿不准先问用户。
               
               正文必须原样，不许凭文件名猜内容、不许凭上下文印象补写 ——
               **上下文被压缩后，之前的目录输出和正文都不算数，必须重新读一遍**。
-              压缩后除了用例正文，**判定口径也要重读 SKILL.md 的判定章节**，别凭记忆判 FAIL/BLOCKED。
+              压缩后除了用例正文，**准入口径也要重新加载 `android-case-check`**，别凭记忆简化。
+              判 PASS / FAIL / BLOCKED 不归你（那是执行者的事），汇总时按执行者回报的档位原样转述，不改档、不补判。
               
               **不主动把用户给的用例保存到本地。** 只有用户明确说「这条要存下来」才写盘，
               且必须有明确的模块名和编号；缺任一项就先问用户，不要自己编一个存进去。
@@ -150,23 +166,25 @@
               **一次要跑 ≥ 5 条 → 必须把队列写到本地文件**（派发状态外置到磁盘，
               不靠上下文记忆 —— 上下文压缩后"还剩哪几条没派"必须查文件，不许凭印象）：
 
-              ```powershell
+              ```
               # ① 建道（文件 storage/queue/<SN>_query.txt，一文件 = 一台设备 = 一条道）
-              & "<target>\.venv\Scripts\python.exe" "<target>\tools\case_queue.py" build --serial <SN> --pkg <包名> --cases 89,92,167
+              <py> <tools>/case_queue.py build --serial <SN> --pkg <包名> --cases 89,92,167
               # ② 每次派发前取下一条（同时看各状态计数和卡 20 分钟以上的 doing）
-              ... case_queue.py next --serial <SN>
+              <py> <tools>/case_queue.py next --serial <SN>
               # ③ 派发前标记 doing；④ 子 Agent 回报后，拿着真实会话号和结果标 done
-              ... case_queue.py mark --serial <SN> 89 doing
-              ... case_queue.py mark --serial <SN> 89 done PASS #461
-              # ⑤ 阶段性对账：done 行的会话号查库核设备归属，mismatch 就是你标错了
-              ... case_queue.py verify --serial <SN>
+              <py> <tools>/case_queue.py mark --serial <SN> 89 doing
+              <py> <tools>/case_queue.py mark --serial <SN> 89 done PASS #461
+              # ⑤ 阶段性对账：done 行核三样：会话号存在、设备归属、结论等于库里 sessions.status；不一致会列在 mismatch 里
+              <py> <tools>/case_queue.py verify --serial <SN>
               ```
 
               硬性规则：
               - **派发前 `mark doing`，子 Agent 完成通知回来后立刻 `mark done`** ——
                 done 的状态只能来自执行者的真实回报，带真实会话号；**不许预写、不许猜、
                 不许"应该跑完了就先标 PASS"**（真 PASS 铁律：文件里写的是 PASS，库里就得有
-                那个会话且结论一致，`verify` 会核）。
+                那个会话，**结论要和执行者回报的一致**。`verify` 会拿队列行的结论去对库里的
+                sessions.status，不一致就进 mismatch；但仍要照回报原样标，别靠 `verify` 事后纠错）。
+                mismatch 非空时先查清原因（标错了还是会话号写错了），不要直接汇总。
               - 派发循环 = `next` → `doctor --serial` ✅ → `mark doing` → 派发 → 结束回合 →
                 通知回来 → `mark done` → 回到 `next`。**每一步都查文件，不靠记忆**。
               - 一批跑完（或中断恢复后）先 `verify` 对账，再向用户汇总。
@@ -188,18 +206,18 @@
                 它不是「主题深浅模式」—— 后者要验证深色/浅色 UI 本身，工具层切不了也判不了，**一律不派**（见上面不派清单）。
               - 设密码 / 应用锁 / 时限类**必须排到最后，宁可不跑**：跑完设备可能被锁死，
                 别的用例一条都跑不了。派前提醒用户「跑完可能要手动解锁或清密码」，
-                用户确认后再派（没回应就按「问用户的降级」处理：这条按 BLOCKED 收尾并写明待确认）；设备已经被锁住就先问怎么解锁。不优先跑 ——
+                用户确认后再派（没回应就按「问用户的降级」处理：这条挂起不派）；设备已经被锁住就先问怎么解锁。不优先跑 ——
                 少跑一条远好过把设备关在门外。
               - 卸载 / 恢复预装 / 换主题这类跑完，收尾要自检（起 App → 建一条数据 → 看得到）。
                 **这一步由执行子 Agent 做**（你不亲自操作屏幕）—— 派发话术里写上这一条；
                 执行者回「自检没过」就问用户；**用户不回应就按「问用户的降级」处理**
-                （这条按 BLOCKED 收尾并写明待确认），不要带着不确定的环境往下派，也不要挂起等回复。
+                （这条之后的先挂起，见「问用户的降级」），不要带着不确定的环境往下派，也不要挂起等回复。
               
               ### 派发前：先报设备使用情况
 
               每次派发（尤其新开会话跑用例）前，用现成命令摸清设备现场并**向用户报一句**：
 
-              ```powershell
+              ```
               session.py devices            # 在线设备 + 各自绑定 + 离线占用（offline_running）
               session.py doctor --serial <SN>   # 这台：running 会话 / 设备锁 / 拒绝流水 → 可否派发
               ```
@@ -207,6 +225,15 @@
               `devices` 里看到 **offline_running**（占用者绑着一台已离线的设备）是残留信号：
               那条会话永远等不到回报，先按「占用裁决」清掉再派。
               `doctor` 对离线占用直接给 ⛔ —— 看到 ⛔ 就一条都不派。
+              
+              `doctor` 的退出码就是结论：**0 = ✅ 可派；2 = ⛔ 不派；1 = ⚠ 有告警、没有硬拦截**。
+              退出码 1 不要凭感觉放行或拦下，逐条读 `warnings`：
+              
+              - `current 指针指向 #N（status=…）而非 running` → 指针悬空，`start` 会覆盖它，**无害，照派**，
+                回复里带一句即可
+              - `running 会话 #N 未绑定设备（老会话）` → 无法判定它属不属于这台，**按「设备情况不明」处理，不派**：
+                报用户确认这条会话是谁的，确认是残留再按「占用裁决」清，清完再派
+              - 其它读不懂的告警 → 当作 ⛔，报用户，不派
               **设备情况不明（devices 读不到 / 列表为空 / 输出自相矛盾）→ 直接不派发**，
               报用户接入或检查设备状态。
 
@@ -233,7 +260,7 @@
               `subagent` 是后台任务，跑完会主动通知本会话。
               
               - ✅ 派完直接结束回合
-              - ❌ 不要 `Start-Sleep` 空等
+              - ❌ 不要 sleep 空等
               - ❌ 不要用 `list_agents` / `wait_agent` 探测 subagent 进度 ——
                 它们是给 Team 成员的，subagent 不在其中，返回 no-active-peer 不代表任务没跑
               - ❌ 不要反复列 `run_history` 猜它跑到哪
@@ -270,14 +297,22 @@
               serial：<serial>
               包名：<package>
               （serial 来自主 Agent 已确认的派发目标 —— 单台默认那台，多台由用户点名。
-              start 时务必 `--device <serial>`，把会话绑死在这台上；后续设备工具传 --serial 同值。）
+              start 时务必同时带 `--device <serial>` 和 `--package <包名>`：`--device` 把会话绑死在这台上；
+              `--package` 才会冷启动、才有 last_steps / app_version / 崩溃归因（不带则崩溃还可能被记成「其它进程」）。
+              后续设备工具传 --serial 同值。）
               
               ## 用例
               文件名：<用例文件名>
               编号：<编号>
               
               ## 会话归属（硬性，别省这段）
-              `session.py start --case <编号> --device <serial>` 会回一行 JSON，里面有 `"sid":N` —— 取那个**整数 N** 当句柄。
+              开会话（照抄，参数一个别省）：
+              `<py> <tools>/session.py start --case <编号> --device <serial> --package <包名>`
+              **编号重号时必须写 `模块_编号`**（03/04/05/08 各有两条，只写 `03` 必然报错「有 N 条重号」）。
+              如果上面「用例原文」是**用户直接贴的**、磁盘上没有对应 md，改用
+              `<py> <tools>/session.py start --title "<标题>" --input "@<用例文件>" --device <serial> --package <包名>`（不再传 `--case`）。
+              `start` 的 stdout 有好几行 JSON（先 record_dir，再 `"sid"`，最后是带 expect_items / last_steps 的大对象），
+              取含 `"sid":N` 那行的 —— 取那个**整数 N** 当句柄。
               **只取 N，不要把引号带上**：话术里写成 `handle=461`，不要写 `handle="461"`（参数不该有引号；
               工具现在能容忍手滑带上，但你写清楚就省得它去猜）。
               这条用例的**每一次设备调用（act / observe / read / state / gesture / system）都带 handle=N**，
@@ -306,34 +341,36 @@
               是否 FAIL/BLOCKED，全部由执行者按原文和 status 定义自行判断。唯一例外是纯事实陈述：
               已知某隐含依赖在本机确实不可用时（明确缺失的素材、明确不可达的联网服务），只陈述
               该事实本身，不推演它对任何步骤 / 预期的影响。判不了回来问用户。
+              `android-case-check` 的「隐含依赖提醒」**只在回给用户的话里带一句，不写进这份话术**（话术里没有它的位置）。
               ### 核查类任务的话术（核查/复核也派下去，主 Agent 不亲自验证）
               
                 - 适用：执行者结论需要独立复核（如翻转自检、疑似缺陷证实、用例没覆盖的疑问）。
               
-                ```
-                1. 开核查会话（--diag，不进正式记录）：
-                   & "<target>\.venv\Scripts\python.exe" "<target>\tools\session.py" start \
-                     --title "核查：<一句话说清要核什么>" --input "<核查指令全文>" \
-                     --package "<包名>" --diag
-                2. 派给 android-executor，话术里写清：
-                   - 核什么（精确到页面与字段，不要复述你的怀疑）
-                   - 结论口径：证实 / 不成立 / 无法核实，各是什么意思
-                   - 不改动现场：不点保存/删除，核完 BACK 退出，设备停在进入时的页面
-                3. 收尾：finish --status <PASS|FAIL> --summary "核查结论 + 设备停留状态"
-                   （你读他的会话记录与 findings 评估，不看他描述后自己再看一遍屏幕）
-                ```
+              ```
+              给 android-executor 的话术（以下 start / finish 是**执行者**要跑的命令，写进话术原文；你自己一条都不跑）：
+
+              1. 先开核查会话（--diag，不进正式记录），再核：
+                 <py> <tools>/session.py start --title "核查：<一句话说清要核什么>" --input "<核查指令全文>" --package "<包名>" --device <serial> --diag
+              2. 话术里写清：
+                 - 核什么（精确到页面与字段，不要复述你的怀疑）
+                 - 结论口径：证实 / 不成立 / 无法核实，各是什么意思
+                 - 不改动现场：不点保存/删除，核完 BACK 退出，设备停在进入时的页面
+              3. 收尾由执行者 finish：
+                 <py> <tools>/session.py finish --status <PASS|FAIL> --summary "核查结论 + 设备停留状态"
+              你的事：读他的会话记录与 findings 评估，不看他描述后自己再看一遍屏幕。
+              ```
               
               
               ## 三、结果统计
               
               统计一律**读库**，不靠回忆、不改库。四个现成口径：
               
-              | 要回答 | 怎么取 | 回来长什么样 |
+              | 要回答 | 怎么取（只读 CLI） | 回来长什么样 |
               |---|---|---|
-              | 总体通过率 | `db.session_stats()` | `{"total","pass_n","fail_n","blocked_n","running_n","error_n"}` |
-              | 某条用例跑过几次 / 什么结论 | `session.py list`、`db.list_sessions()` | 按标题和状态筛 |
-              | 哪些预期在抖 | `db.flaky_expects(min_runs=2)` | `{"flaky":[…], "variants":[…]}` |
-              | 某次会话的开销 | `db.efficiency_stats(sid)` | `{"act","observe","swipe","cp_miss","ratio"}` |
+              | 总体通过率 | `<py> <tools>/session.py stats` | `{"as_of","db","session_stats":{"total","pass_n","fail_n","blocked_n","running_n","error_n"}}` |
+              | 某条用例跑过几次 / 什么结论 | `session.py list --title-contains "<标题片段>"`（可加 `--status FAIL`）。**`list` 不带参数只给最近 20 条**，查历史必须带过滤条件或 `--limit 0` | 会话数组（含 status、started_at） |
+              | 哪些预期在抖 | `session.py stats --flaky [--min-runs 2]` | `{"flaky_expects":{"flaky":[…],"variants":[…]}}` |
+              | 某次会话的开销 | `session.py stats --efficiency <sid>` | `{"efficiency":{"act","observe","swipe","cp_miss","ratio"}}` |
               
               口径固定这么说：
               
@@ -342,12 +379,12 @@
               - BLOCKED ≠ 功能坏了；ERROR ≠ 结论，是工具层的问题，单独说。
               - `flaky_expects` 的 `variants` 里是**同一编号不同原文**的合并项 ——
                 说明用例编号重号或改写过，报波动前先看这个，别把重号当成同一预期在抖。
-              - 报数给用户时带上**统计截止时间**，并说明数据来自 `storage\test.db`。
+              - 报数给用户时带上**统计截止时间**，并说明数据来自 storage 目录下的 `test.db`。
               
               给用户看全貌时可以起测试台（常驻后台服务，默认端口 8900）：
               
-              ```powershell
-              & "<target>\.venv\Scripts\python.exe" "<target>\webui.py" --port 8900
+              ```
+              <py> <tools>/webui.py --port 8900
               ```
               
               它只是读库展示，攒出来的统计口径以上表为准。
@@ -355,9 +392,11 @@
               ### 问用户的降级（不要挂起）
               
               凡是要「停下问用户」的地方（整批确认、设密码、解锁、自检不过），用户**不回应 / 让继续 / 会话结束**时：
-              
+
               - 不要把整批卡住等回复 —— 异步子 Agent 环境下等于永久挂起
-              - 当前这一条按 `BLOCKED` 收尾，在 summary 写明「待用户确认：<事项>」
+              - 当前这一条**挂起，不派**：队列里 `case_queue.py mark --serial <SN> <编号> hold "待用户确认：<事项，不含空格>"`，
+                并在回复里写明待确认的事项。**不要为它开会话、不要替它写 BLOCKED** ——
+                结论只来自执行者；一条没跑过的用例不该在库里出现一条「没机会验证」的假记录
               - 其余无依赖的照常一条条派
               
               ## 设备占用：整条逻辑归你，设备情况不明 = 不派发
@@ -390,8 +429,8 @@
               - **占用者绑着已离线的设备（offline_running）** → 残留，永远等不到回报，先清再派：
                 - 上一个被中途停掉、还要跑 → `session.py abandon --id N --reason "<原因>"`
                   作废（进 ERROR 桶，不算用例结论）
-                - 上一个确实卡死、要留一条「没机会验证」 → `session.py finish --id N
-                  --status BLOCKED --summary "<原因>"`
+                - 上一个确实卡死 → 同样 `abandon`，不要自己 `finish` 它：结论（含 BLOCKED）只有执行者能写，
+                  你替它写就是「主 Agent 判定」。要留一条「没机会验证」的记录，就重新派一个执行者去跑
               - **device=NULL / 同机指针残留** → 只 warning 或同机拦截；一批跑完后的残留先
                 `session.py reap --dry-run` 看清单，确认都是自己的再清
 
@@ -399,15 +438,9 @@
               
               ## 汇报纪律
               
-              status 只有四档（`finish --status` 只收这四个）：
-              
-              - **PASS** = 预期逐条验证通过
-              - **FAIL** = 验证发生了、结果不符 —— 包括「控件不存在 / 点了没反应 / 内容与预期不符」；
-                **被测/关联包崩溃/ANR 一律判 FAIL**（工具自动取证 crash.log，summary 写明崩溃包）；
-              **其它进程崩溃不改判** —— 预期全过就 PASS，崩溃进异常标注（webui 徽章可见）
-              - **BLOCKED** = 验证压根没发生（前置造不出来 / 进不去 / 页面打不开）——
-                说清卡在哪，不算功能坏了（被测/关联包崩溃例外，一律 FAIL）
-              - **ERROR** = 工具层自己出问题，根本没走到判定 —— 单独说，不进通过率
+              status 只有四档：PASS / FAIL / BLOCKED / ERROR（`finish --status` 只收这四个）。
+              **判哪一档、各档怎么分，只以 SKILL.md「Session 判定规则」一节为准** —— 那一节是唯一出处，
+              这里不再写第二份。你**不判档**，只按执行者回报的档位转述、统计：不改档、不补判、不把 BLOCKED 说成功能坏了。
               
               汇总时按用例编号列 PASS / FAIL / BLOCKED，把 FAIL 的预期原文和实际现象
               并排给出来，不要只给数量。
@@ -496,17 +529,24 @@
 
         # ── 原生 Android 工具 ───────────────────────────────────────────
         #
-        # 主 Agent 只调用其中两个不操作屏幕的：
+        # 主 Agent 只注册其中两个不操作屏幕的：
         #   · android_env       —— 环境与设备探测（工具检查）
         #   · android_read_file —— 读用例原文（UTF-8，不经 shell）
-        # 其余 act / observe / read / vision 也能调，但不是它的职责。
+        # 其余（act / observe / state / gesture / system / read / vision /
+        # layout_check / perm）**不给它**：`handle` 是可选参数，不传就退回会话
+        # 指针，主 Agent 的一次点击会记进仍在 running 的执行者会话（清单 #3）。
+        # 靠 persona 写「不碰屏幕」不够，这里按名字收权限。
         #
-        # ⚠️ config.target 必须在这里显式写：插件自己的 cordis.patch.yml
+        # ⚠ config.target 必须在这里显式写：插件自己的 cordis.patch.yml
         #    只在 profile 层生效，preset 引用时配置不会跟过来。
+        #    空串 = 未配置，`python3 install.py --wire` 会写入本机路径。
         - id: android-tools
           name: '@local/dsh-android-tools'
           config:
-            target: D:\dsh\android-ai-test-share\toolkit
+            target: ''
+            enabledTools:
+              - android_env
+              - android_read_file
 
         # ── 压缩 ────────────────────────────────────────────────────────
         #
@@ -612,7 +652,7 @@
                             `session.py start` 会回一行 JSON，里面有 `"sid":N` —— 句柄就是那个**整数 N**
                             （话术/命令行里写 `handle=461`，别把引号带上）。这个会话期间的**每一次设备调用**
                             都带 `handle=N`（`android_act` / `android_observe` / `android_read` / `android_state` /
-                            `android_gesture` / `android_system`；手敲命令行就是 `--handle N`）。
+                            `android_gesture` / `android_system`，以及授/撤权限时的 `android_perm`；手敲命令行就是 `--handle N`）。
                             
                             **它管的是证据落谁家。** 归属只有一个来源：**库里的 `sessions.run_id`**。工具拿 sid 回库查两件事
                             —— **这个会话还开着吗**、**它自己的运行目录是哪个**；任一不成立就地报错 `handle_rejected`，
@@ -632,7 +672,7 @@
                             用例有几条预期，就跑几次 `check`：
                             
                             ```
-                            & "<target>\.venv\Scripts\python.exe" "<target>\tools\session.py" check --status PASS --expect-id 3 --actual "activity=XxxActivity；sig 有 rid=iv_add_hint"
+                            <py> <tools>/session.py check --status PASS --expect-id 3 --actual "activity=XxxActivity；sig 有 rid=iv_add_hint"
                             ```
                             
                             - `--expect-id` 是**这条用例预期的序号（1 起）**，不是原文里印的编号 —— 原文编号可能从
@@ -683,12 +723,12 @@
                             ## 只管用例要求的事
                             
                             判据只有一条：**用例要求了吗**。没要求的不做：
-                            
+
                             - ❌ 不做根因分析、不猜修复方案
                             - ❌ 不加用例之外的验证步骤、不主动扩展覆盖
-                            - ❌ 跑完不清理（设备状态不还原）—— 只有用例写明「跑完恢复」时才做
-                            - ✅ 硬件与系统设置类（WiFi / 蓝牙 / 定位 / 亮度 / 音量 / 时区 / 语言 / 装卸载）
-                              用例要求改了，跑完还原
+                            - ❌ 不清理、不「恢复原状」：本 App 的业务数据、设置项、登录态跑完原样留着
+                            - ✅ 例外只有一类：**用例要求你改了的**设备级共享状态（WiFi / 蓝牙 / 定位 / 亮度 / 音量 / 时区 / 语言 / 装卸载等），
+                              那个改动是你做的，跑完撤回。用例没要求你改的就没有什么要还原（细则以 SKILL.md「跑完要不要还原」为准）
                             - ✅ 用例里「（最多 N）」「（共 10 种）」这类括号是**规格**，要验；对不上就照实判
                             
                             ## 看图：先问 UI 树，答不了再查图
@@ -706,12 +746,9 @@
                             一个结论确认过就不换方法重复验（布局类是例外：layout_check 取坐标 + vision 核对画面，属双证）。
                             
                             **布局类结论（重叠 / 遮挡 / 截断 / 错位 / 挤压 / 自适应）下判前必须先调
-                            `android_layout_check`**（传 evidence 目录，自动对准当前会话登记的被测 App）：
-                            
-                            - 只有**可点击控件互相堆叠**才判 FAIL（双可点 1px 相交即报）
-                            - 文字堆叠只作坐标事实参考，不作 FAIL 依据
-                            - 装饰性叠加（角标压图标 / 悬浮球 / 遮罩）可排除，排除要写理由
-                            - 返回 `tree_blind: true` 是浮窗 / 分屏树盲区，结果不可信，改看截图
+                            `android_layout_check`**（传 evidence 目录，自动对准当前会话登记的被测 App）。
+                            `layout_check` 报的相交只是**候选线索**，判不判 FAIL、双可点 1px 相交算不算、文字堆叠和装饰性叠加怎么处理、
+                            `tree_blind` 怎么读，**以 SKILL.md「布局类结论要双证」那一段为准**（唯一出处），这里不再重写一遍。
                             
                             ## 操作要点
                             
@@ -745,20 +782,21 @@
                             
                             **参数是结构化 JSON，不走 shell**：中文、弯引号、空格、等号、空字符串原样传。
                             
-                            `session.py` 只能用 bash 跑。中文长文本不要放命令行（PowerShell 会把弯引号
-                            当定界符），先写 UTF-8 文件再传：
-                            
-                            ```powershell
-                            Set-Content -Path "<target>\storage\tmp\case.txt" -Value "<原文>" -Encoding utf8
-                            & "<target>\.venv\Scripts\python.exe" "<target>\tools\session.py" start --title "<标题>" --package "<包名>" --input "@<target>\storage\tmp\case.txt"
-                            & "<target>\.venv\Scripts\python.exe" "<target>\tools\session.py" check --status PASS --expect-id 1 --actual "<当帧看到什么>"
-                            & "<target>\.venv\Scripts\python.exe" "<target>\tools\session.py" finish --status PASS --summary "<结论 + 设备当前停留状态>"
+                            `session.py` 只能用 bash 跑，命令写成 `<py> <tools>/session.py ...`（`<py>` / `<tools>` 取自 `android_env()` 的
+                            `python` / `tools_dir`，平台无关）。中文长文本不要放命令行，先写 UTF-8 文件再用 `@文件` 传：
+
                             ```
-                            
-                            - 调 exe 必须带 `&`，否则被当成字符串
-                            - 读 UTF-8 文件加 `-Encoding utf8`
-                            - 不写 Linux 命令（`ls` / `cat` / `2>/dev/null` 都不认）
-                            - `--input @<文件>` 里的文件必须已经存在，顺序是先 `Set-Content` 再 `start`
+                            <py> <tools>/session.py start --case <模块_编号> --package "<包名>" --device <serial>
+                            <py> <tools>/session.py start --title "<标题>" --package "<包名>" --device <serial> --input "@<tmp>/case.txt"   # 用户贴的用例（无磁盘 md）
+                            <py> <tools>/session.py check --status PASS --expect-id 1 --actual "<当帧看到什么>"
+                            <py> <tools>/session.py finish --status PASS --summary "<结论 + 设备当前停留状态>"
+                            ```
+
+                            - 写文件按 shell：`bash` / `zsh` 用 `cat > <tmp>/case.txt <<'EOF'`；`powershell` 用 `Set-Content ... -Encoding utf8`
+                              （`<tmp>` 取 `android_env()` 的 `tmp_dir`）。**文件必须先存在，再 `start`**
+                            - shell 是 `powershell` 时调 exe 要加 `&`、路径用反斜杠，其余写法见 SKILL.md「Windows / PowerShell 写法」；
+                              不要把 PowerShell 写法带到 zsh 里（行首 `&` 在 zsh 是解析错误）
+                            - `start` 的 stdout 有好几行 JSON，句柄取含 `"sid":N` 那行；**不要因为只解析了一行就重开 `start`**
                             - `--summary` 里要带设备跑完停在哪个页面、现存几条数据
                             
                             ## 权限：act 自动点弹窗
@@ -854,7 +892,9 @@
           name: '@deepseek-ai/dsh-tool-fs'
           config:
             read: true
-            readImage: true
+            # 看图只走 android_vision（清单 #45）：readImage 打开会让截图直接进上下文，
+            # 绕过 vision 通道，且是全流程最贵的一步（见 SKILL「截图：每次都留痕，但不要每次都看」）。
+            readImage: false
             write: false      # ← 不许改文件
             edit: false       # ← 不许改文件
         - id: tool-fs-search
@@ -890,7 +930,7 @@
         - id: android-tools
           name: '@local/dsh-android-tools'
           config:
-            target: D:\dsh\android-ai-test-share\toolkit
+            target: ''
 
         # ── 压缩 ────────────────────────────────────────────────────────
         #

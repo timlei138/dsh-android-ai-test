@@ -189,6 +189,39 @@ def case_yaml_baseline_preferred():
     print("yaml_baseline_preferred ok")
 
 
+def case_yaml_pass_is_stale_when_db_newer_not_pass():
+    """清单 #1 之后 yaml 只记最近一次 PASS：库里更新的一轮是 FAIL 时，翻转基准以库为准。"""
+    sess = _sess_mod()
+    orig = sess._steps_yaml_verdict
+    sess._steps_yaml_verdict = lambda db, sid: ("PASS", "1.0")
+    try:
+        fx = _Fx()
+        try:
+            prev = fx.db.start_session("同一条用例", "i", None)
+            _mk_finding(fx, prev, "FAIL")
+            fx.db.finish_session(prev, "FAIL", "上一轮失败（没写步骤文件）")
+            cur = fx.db.start_session("同一条用例", "i", None)
+            an = sess._compute_anomalies(fx.db, cur, "PASS", 0, False)
+            f = _pick(an, "verdict_flip")
+            assert f and f["from"] == "FAIL" and f["to"] == "PASS" and f["baseline"] == "db", an
+            # 库里上一轮也是 PASS：yaml 的 PASS 仍用 yaml，不记翻转
+            fx2 = _Fx()
+            try:
+                p2 = fx2.db.start_session("同一条用例", "i", None)
+                _mk_finding(fx2, p2, "PASS")
+                fx2.db.finish_session(p2, "PASS", "ok")
+                c2 = fx2.db.start_session("同一条用例", "i", None)
+                an2 = sess._compute_anomalies(fx2.db, c2, "PASS", 0, False)
+                assert _pick(an2, "verdict_flip") is None, an2
+            finally:
+                fx2.__exit__()
+        finally:
+            fx.__exit__()
+    finally:
+        sess._steps_yaml_verdict = orig
+    print("yaml_pass_is_stale_when_db_newer_not_pass ok")
+
+
 def case_stats_layers():
     fx = _Fx()
     try:
@@ -229,6 +262,7 @@ def case_stats_layers():
 CASES = [case_emit_logs_tool_fail,
          case_finish_aggregates_crash_llm_and_flip,
          case_yaml_baseline_preferred,
+         case_yaml_pass_is_stale_when_db_newer_not_pass,
          case_stats_layers]
 
 if __name__ == "__main__":

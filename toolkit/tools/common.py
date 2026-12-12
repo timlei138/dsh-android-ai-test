@@ -840,11 +840,30 @@ def split_case_expectations(text: str) -> list[dict]:
     return out
 
 
-def case_expectations(case_md_text: str | None) -> list[dict]:
-    """`split_case_expectations` 的宽容包装：异常/空输入都返回 `[]`。"""
+class ExpectationParseError(ValueError):
+    """预期清单解析**失败**（不是「用例没写预期」）。
+
+    清单 #27：宽容包装把异常吞成 `[]`，而 `[]` 同时也表示「这条用例没有预期段」，
+    `finish` 看到空清单就整条跳过对账，等于解析一出错 PASS 闸门就消失。
+    这个异常是 ValueError 子类，`session.py` 的入口会把它当成被拒的输入报出来。
+    """
+
+
+def case_expectations(case_md_text: str | None, *, strict: bool = False) -> list[dict]:
+    """`split_case_expectations` 的包装。
+
+    默认宽容：异常/空输入都返回 `[]`（只用于「尽量给个编号」的场景）。
+    `strict=True`：解析**抛错**时抛 `ExpectationParseError`；空输入/没有预期段
+    仍返回 `[]`。需要对账的闸门（`session._checklist`）必须用 strict。
+    """
     try:
         return split_case_expectations(case_md_text or "")
-    except (re.error, TypeError, ValueError):
+    except (re.error, TypeError, ValueError) as error:
+        if strict:
+            raise ExpectationParseError(
+                f"用例预期清单解析失败（{type(error).__name__}: {error}）。"
+                "无法对账，不能继续；先把这条报错原样报给主 Agent，"
+                "并检查用例 md 的「预期结果」段格式。") from error
         return []
 
 
@@ -1135,39 +1154,65 @@ def steps_hint(package: str | None, title: str | None,
             continue
         if cur is not None and ":" in s:
             k, v = s.split(":", 1)
-            cur[k.strip()] = v.strip()
+            cur[k.strip()] = _unquote_yaml_scalar(v.strip())
             continue
         if ":" in s:
             k, v = s.split(":", 1)
-            meta[k.strip()] = v.strip()
+            meta[k.strip()] = _unquote_yaml_scalar(v.strip())
     if cur:
         steps.append(cur)
     if not steps:
         return None
 
-    # 只给前 8 步 —— 够看清路线，又不挤占上下文
+    # 给全部步骤，并带上 why（清单 #10）。原来只给前 8 步且丢掉 why：
+    # 21 份文件超过 8 步；`编辑事件_38` 前 8 步全是造基线，真正「点已有事件」在第 9 步，
+    # 执行者既看不到也看不出哪些是准备、哪些是用例本身。
     brief = []
-    for st in steps[:8]:
-        item = {"via": st.get("via"), "expect": st.get("expect")}
+    for st in steps:
+        item = {"n": st.get("n"), "why": st.get("why") or "",
+                "via": st.get("via"), "expect": st.get("expect")}
         if st.get("in_page", "").lower() == "true":
             item["in_page"] = True
         brief.append(item)
 
+    verdict = meta.get("verdict")
+    trusted = (verdict == "PASS")
+    tip = ("这是**上一次**的实测跳转路径，可照着走能省找控件的时间。"
+           "但它不是唯一正确路径：**先看 start_from，当前不在那个页面就先自己走到那儿**；"
+           "版本变化某步也可能失效。照着点失败就自己接管，不要硬走。"
+           "每步的 why 说明这步为什么存在（为用例铺数据的步骤别当成用例本身）。")
+    if not trusted:
+        tip = (f"⚠ 这条路线上次的结论是 {verdict or '未知'}，**不是 PASS**："
+               "它可能是走歪、失败或被拦住的路径。只当线索，不要照着走；"
+               "每一步都先 observe 确认控件在。") + tip
     return {
         "file": f"assets/cases/{package}/{f.name}",
         "last_run": meta.get("last_run"),
-        "verdict": meta.get("verdict"),
+        "verdict": verdict,
+        "trusted": trusted,
         "step_count": meta.get("step_count") or len(steps),
-        # 起点条件：第 1 步之前得在哪个页面。不给这个字段，AI 拿到 8 步
-        # 却不知道"这 8 步要求你先在日历首页"，起点不对时可能点错地方还不自知。
+        # 起点条件：第 1 步之前得在哪个页面。不给这个字段，AI 拿到步骤
+        # 却不知道"这些步骤要求你先在日历首页"，起点不对时可能点错地方还不自知。
         "start_from": meta.get("start_from"),
         "steps": brief,
-        "truncated": len(steps) > 8,
-        "tip": ("这是**上一次**的实测跳转路径，可照着走能省找控件的时间。"
-                "但它不是唯一正确路径：**先看 start_from，当前不在那个页面就先自己走到那儿**；"
-                "版本变化某步也可能失效。照着点失败就自己接管，不要硬走。"
-                "完整内容用 android_read_file 读 file。"),
+        "truncated": False,
+        "tip": tip,
     }
+
+
+def _unquote_yaml_scalar(v: str) -> str:
+    """`export_steps` 用 JSON 引号写的值（why / app_version 等）还原成原文。
+
+    没有引号（旧文件）原样返回。引号不配对 / 不是合法 JSON 也原样返回，不抛。
+    """
+    if len(v) >= 2 and v.startswith('"') and v.endswith('"'):
+        try:
+            out = json.loads(v)
+            if isinstance(out, str):
+                return out
+        except ValueError:
+            pass
+    return v
 
 
 def auto_name() -> str:
@@ -1270,9 +1315,30 @@ def evidence_paths(base_dir: str | None, name: str | None) -> tuple[Path, Path, 
             except Exception:  # noqa: BLE001
                 sid = None
             d = DEFAULT_EVIDENCE_DIR / (str(sid) if sid else "nosession")
-    d = d / name
-    d.mkdir(parents=True, exist_ok=True)
+    d = _fresh_evidence_dir(d, name)
     return d / "shot.png", d / "dump.xml", d / "meta.json"
+
+
+def _fresh_evidence_dir(base: Path, name: str) -> Path:
+    """`base/name` 已经存着证据就换个不撞的名字，**绝不覆盖**（清单 #30）。
+
+    原来 `mkdir(exist_ok=True)` 之后直接复用：重复传同一个 `--name`
+    （`final_state`、`setup` 这类顺手起的名字最容易重）会把上一张
+    截图 / 视图树 / meta 原地盖掉，而事件库里还指着这个路径 —— 证据被
+    换成了另一帧，没有任何报错。现在撞名就追加 `_2`、`_3`…，并用独占
+    mkdir 抢目录，并发调用也不会拿到同一个。
+    """
+    n = 1
+    while True:
+        cand = base / (name if n == 1 else f"{name}_{n}")
+        try:
+            cand.mkdir(parents=True, exist_ok=False)
+            return cand
+        except FileExistsError:
+            has = any((cand / f).exists() for f in ("shot.png", "dump.xml", "meta.json"))
+            if not has:
+                return cand        # 空目录（别处预建的）可以直接用
+            n += 1
 
 
 def log_crash_event(crash: dict | None, verdict: dict | None, info: dict,
@@ -1555,8 +1621,8 @@ def capture(d: "u2.Device", png: Path, xml: Path, meta: Path,
     info["call_id"] = CALL_ID
     info["timing"] = timing_snapshot()
     # ★ N-38：meta.json 是证据目录里唯一长期留存的「这一步怎么来的」记录。
-    #   `execution_state`（executed / may_have_executed / unknown）原来只写进
-    #   `storage/calls/<sid>/<call_id>.json` 那个账本 —— 事后单看某个 step 的
+    #   `execution_state`（executed / may_have_executed / unknown）原来没有落盘
+    #   —— 事后单看某个 step 的
     #   证据目录，没法判断这一帧是「动作做完之后拍的」还是「不确定做没做」。
     #   真库 6245 份 meta.json 里 0 份有这个字段。
     info["execution_state"] = runtime.EXECUTION_STATE
@@ -2197,8 +2263,9 @@ def guard_terminated(tool: str) -> None:
         dbase = get_db()
         reason = dbase.get_termination(sid)
         status = _session_status(dbase, sid)
-    except (OSError, ValueError, sqlite3.Error) as error:
-        fail(f"Cannot verify session guard: {error}")
+    except (OSError, ValueError, sqlite3.Error, AttributeError) as error:
+        # fail-closed：读不到会话状态 = 不知道它收尾没有，拒绝（清单 #25）
+        fail(f"Cannot verify session guard: {error}", rejected=True)
     if reason:
         emit(False, {
             "terminated": True,
@@ -2233,12 +2300,15 @@ def _session_status(dbase, sid: int) -> str | None:
     而 `guard_terminated` 是**每次工具调用**都要走的入口，
     为了确认一个状态把上千条事件拖进内存不值当。
     """
-    try:
-        row = dbase._conn().execute(
-            "SELECT status FROM sessions WHERE id=?", (sid,)).fetchone()
-    except (sqlite3.Error, AttributeError):
-        return None
-    return row["status"] if row else None
+    # ★ 清单 #25：读不到就抛，**不返回 None**。原来 sqlite 出错时返回 None，
+    #   调用方 `if status and status != "running"` 把它当成「没收尾」放行——
+    #   库一出问题，已收尾的会话照样能继续写事件。现在异常交给
+    #   `guard_terminated` 的 except 分支拒绝。
+    row = dbase._conn().execute(
+        "SELECT status FROM sessions WHERE id=?", (sid,)).fetchone()
+    if row is None:
+        raise ValueError(f"Session {sid} does not exist")
+    return row["status"]
 
 
 def settle(sec: float = 0.6) -> None:

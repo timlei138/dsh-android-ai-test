@@ -74,10 +74,10 @@ class _Fx:
         self._tmp.cleanup()
         return False
 
-    def session(self, status="running", version="", case_id=176):
-        sid = self.db.start_session(title=STEM, user_input=self.text,
+    def session(self, status="running", version="", case_id=176, title=STEM):
+        sid = self.db.start_session(title=title, user_input=self.text,
                                     device="fake", case_id=case_id,
-                                    run_id=f"run-rev-{status}-{case_id}")
+                                    run_id=f"run-rev-{status}-{case_id}-{title}")
         self.db.set_package(sid, PKG)
         if version:
             self.db.set_app_version(sid, version)
@@ -314,6 +314,152 @@ def _():
             assert "reversal_note:" in yaml_text, yaml_text[:600]
             assert "app_version:" in yaml_text, yaml_text[:600]
             assert "【翻转自检】" in yaml_text, yaml_text[:600]
+
+# ───────────────────────── 清单 #6 / #26
+
+def _mark(fx, sid, status, summary=""):
+    c = fx.db._conn()
+    c.execute("UPDATE sessions SET status=?, summary=? WHERE id=?", (status, summary, sid))
+    c.commit()
+
+
+@case("★ #6 FAIL → abandon(ERROR) → 再跑：基线仍是 FAIL，不被 ERROR 顶掉")
+def _():
+    with _Fx() as fx:
+        fail_id = fx.prev_fail(actual="第一节没有加号")
+        ab = fx.session()
+        _mark(fx, ab, "ERROR", "作废：重开")
+        new = fx.session()
+        prev = fx.db.previous_case_run(new)
+        assert prev and prev["id"] == fail_id and prev["status"] == "FAIL", prev
+
+
+@case("★ #6 CLI：FAIL → abandon → PASS 不带 --reversal-why 仍被拒")
+def _():
+    with _Fx() as fx:
+        fx.prev_fail(actual="第一节没有加号")
+        ab = fx.session()
+        _mark(fx, ab, "ERROR", "作废：重开")
+        new = fx.session()
+        fx.frame(new, "new01")
+        rc, data, out, err = fx.cli("check", "--status", "PASS", "--expect-id", "1",
+                                    "--actual", "有加号了", sid=new)
+        assert rc != 0 and "第一节没有加号" in (out + err), (rc, out[-500:], err[-500:])
+
+
+@case("★ #26 _reversal_context 查询抛错 → 返回带 error 的上下文（不是 None）")
+def _():
+    with _Fx() as fx:
+        new = fx.session()
+
+        class Boom:
+            def previous_case_run(self, sid):
+                raise RuntimeError("db locked")
+        ctx = sess._reversal_context(Boom(), new)
+        assert ctx and "db locked" in ctx["error"], ctx
+        assert sess._reversal_unknown(ctx, "PASS", ""), "PASS 无理由应被拒"
+        assert not sess._reversal_unknown(ctx, "PASS", "首次跑已核对"), "给了理由应放行"
+        assert not sess._reversal_unknown(ctx, "FAIL", ""), "FAIL 不拦"
+        assert not sess._reversal_unknown(None, "PASS", ""), "首次跑(None)不拦"
+
+
+@case("★ #26 finding 路径：无清单用例上次 FAIL、这次 finding PASS 无理由 → 拒绝；带理由放行并记标记")
+def _():
+    with _Fx() as fx:
+        fx.text = "自由文本用例，随便点点看能不能用"
+        old = fx.session(status="running", title="自由文本用例X", case_id=None)
+        ev = fx.frame(old, "old01")
+        fx.db.add_finding(old, "FAIL", "整体应能用", "打不开", "", event_ids=[ev])
+        _mark(fx, old, "FAIL")
+        new = fx.session(title="自由文本用例X", case_id=None)
+        ev2 = fx.frame(new, "new01")
+        rc, data, out, err = fx.cli("finding", "--status", "PASS", "--expect", "整体应能用",
+                                    "--actual", "能打开了", "--event-id", str(ev2), sid=new)
+        assert rc != 0 and "翻转" in (out + err), (rc, out[-500:], err[-500:])
+        rc, data, out, err = fx.cli("finding", "--status", "PASS", "--expect", "整体应能用",
+                                    "--actual", "能打开了", "--event-id", str(ev2),
+                                    "--reversal-why", "研发修了", sid=new)
+        assert rc == 0, (rc, out[-500:], err[-500:])
+        note = fx.db.findings_of(new)[0]["note"] or ""
+        assert "【翻转自检】" in note and "研发修了" in note, note
+
+
+@case("#26 finding 路径：首次跑（无历史）PASS 不被误拦")
+def _():
+    with _Fx() as fx:
+        fx.text = "自由文本用例，随便点点看能不能用"
+        new = fx.session(title="自由文本用例Y", case_id=None)
+        ev = fx.frame(new, "new01")
+        rc, data, out, err = fx.cli("finding", "--status", "PASS", "--expect", "x",
+                                    "--actual", "ok", "--event-id", str(ev), sid=new)
+        assert rc == 0, (rc, out[-500:], err[-500:])
+
+
+@case("★ P1 _reversal_context 透出 matched_by：case_id 匹配与 title 匹配")
+def _():
+    with _Fx() as fx:
+        fx.prev_fail()
+        new = fx.session()
+        ctx = sess._reversal_context(fx.db, new)
+        assert ctx and ctx["matched_by"] == "case_id", ctx
+    with _Fx() as fx:
+        old = fx.session(title="无编号用例M", case_id=None)
+        _mark(fx, old, "FAIL")
+        new = fx.session(title="无编号用例M", case_id=None)
+        ctx = sess._reversal_context(fx.db, new)
+        assert ctx and ctx["matched_by"] == "title", ctx
+
+
+def _batch_file(fx, status, expect="整体应能用", ev=None):
+    f = fx.root / "batch.json"
+    f.write_text(json.dumps([{"status": status, "expect": expect,
+                              "actual": "能打开了",
+                              "event_id": [ev] if ev else []}], ensure_ascii=False),
+                 encoding="utf-8")
+    return str(f)
+
+
+def _free_case_prev_fail(fx):
+    old = fx.session(status="running", title="自由文本用例B", case_id=None)
+    ev = fx.frame(old, "old01")
+    fx.db.add_finding(old, "FAIL", "整体应能用", "打不开", "", event_ids=[ev])
+    _mark(fx, old, "FAIL")
+    return fx.session(title="自由文本用例B", case_id=None)
+
+
+@case("★ P2 findings-batch：上次 FAIL、这次 PASS、没给 why → 拒绝且不写入")
+def _():
+    with _Fx() as fx:
+        fx.text = "自由文本用例，随便点点看能不能用"
+        new = _free_case_prev_fail(fx)
+        rc, data, out, err = fx.cli("findings-batch", "--file",
+                                    _batch_file(fx, "PASS"), sid=new)
+        assert rc != 0 and "翻转" in (out + err), (rc, out[-500:], err[-500:])
+        assert not fx.db.findings_of(new), "被拒后不应写入任何 finding"
+
+
+@case("★ P2 findings-batch：给了 --reversal-why → 放行并记翻转标记")
+def _():
+    with _Fx() as fx:
+        fx.text = "自由文本用例，随便点点看能不能用"
+        new = _free_case_prev_fail(fx)
+        ev = fx.frame(new, "new01")
+        rc, data, out, err = fx.cli("findings-batch", "--file",
+                                    _batch_file(fx, "PASS", ev=ev),
+                                    "--reversal-why", "研发修了", sid=new)
+        assert rc == 0, (rc, out[-500:], err[-500:])
+        note = fx.db.findings_of(new)[0]["note"] or ""
+        assert "【翻转自检】" in note and "研发修了" in note, note
+
+
+@case("P2 findings-batch：有预期清单时含 PASS 被拒")
+def _():
+    with _Fx() as fx:
+        new = fx.session()
+        assert sess._checklist(fx.db, new), "夹具用例应有预期清单"
+        rc, data, out, err = fx.cli("findings-batch", "--file",
+                                    _batch_file(fx, "PASS"), sid=new)
+        assert rc != 0 and "清单" in (out + err), (rc, out[-500:], err[-500:])
 
 
 def main() -> int:

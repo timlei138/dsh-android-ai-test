@@ -50,6 +50,7 @@ from pathlib import Path
 # 放这里做同一份实现，别在 main() 里再抄一遍 —— 抄出来的那份必然只支持
 # 一种写法，而 AI 猜不到该用哪种。
 from common import payload_to_argv
+import runtime
 
 # ── UTF-8 兜底 ────────────────────────────────────────────────────
 for _s in (sys.stdout, sys.stderr):
@@ -238,11 +239,39 @@ def _grep(lines: list[str], needle: str,
     return out
 
 
+class PathOutsideRoot(ValueError):
+    """`--path` 指到了允许根目录之外。"""
+
+
+def _allowed_roots() -> list[Path]:
+    """只放行用例/知识卡（assets/）和文档（docs/）。
+
+    不放行整个 toolkit（里面有 .venv/、tools/ 源码）和 storage（里面有
+    vision.json，存着视觉模型的 API key）。查证过：没有调用方用 --path 读
+    storage 下的文件（证据由 observe/evidence 工具直接返回），所以不开例外。
+    """
+    return [(ROOT / "assets").resolve(), (ROOT / "docs").resolve()]
+
+
 def _resolve(path_arg: str) -> Path:
+    """把 `--path` 解成绝对路径，并且**必须落在 assets/ 或 docs/ 里**（清单 #32）。
+
+    原来相对路径拼 ROOT、绝对路径原样放行，`..` 也不管；后来放行了整个
+    toolkit + storage，仍能读到 `storage/vision.json`（API key）和 `.venv/`。
+    先 `resolve()` 再比较，所以 `..` 和指向外面的符号链接都会被拦下。
+    """
     p = Path(path_arg)
     if not p.is_absolute():
         p = ROOT / path_arg
-    return p
+    rp = p.resolve()
+    for root in _allowed_roots():
+        try:
+            rp.relative_to(root)
+            return rp
+        except ValueError:
+            continue
+    raise PathOutsideRoot(
+        f"--path 只能读 toolkit/assets/ 和 toolkit/docs/ 下的文件：{path_arg}")
 
 
 # ══════════════════════════════════════════════════════════════════
@@ -691,7 +720,12 @@ def _main() -> int:
         }, ensure_ascii=False))
         return 2
 
-    fp = _resolve(args.path)
+    try:
+        fp = _resolve(args.path)
+    except PathOutsideRoot as e:
+        print(json.dumps({"ok": False, "error": str(e), "rejected": True},
+                         ensure_ascii=False))
+        return 2
 
     # ★ 支持列目录 —— 2026-10-28 踩过：
     #   AI 调 `--path assets/cases/com.zui.calendar` 想看有哪些用例，

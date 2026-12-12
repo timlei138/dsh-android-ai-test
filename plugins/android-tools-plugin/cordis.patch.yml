@@ -4,4 +4,6 @@
       config:
         # 工具层根目录（含 .venv / tools / assets / storage）。
         # 留空时工具会在调用时报「未配置」，不会静默乱猜路径。
-        target: D:\dsh\android-ai-test-share\toolkit
+        # 不要写死某台机器的路径：`python3 install.py --wire` 会把它改成实际落点
+        # （macOS / Linux / Windows 通用）。
+        target: ''

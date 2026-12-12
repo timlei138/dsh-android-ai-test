@@ -17,7 +17,7 @@ import re
 import sys
 from pathlib import Path
 
-from common import (case_expectations, emit, find_case_file_by_ref,
+from common import (ExpectationParseError, case_expectations, emit, find_case_file_by_ref,
                     knowledge_hint, knowledge_hint_key, match_expect_id, resolve_case_stem,
                     steps_hint)
 import sqlite3
@@ -34,7 +34,7 @@ from video_recording import start_video_recording, stop_video_recording
 
 # 只有这几条不写盘。其余一律进门先实测 storage 可写性 ——
 # 否则报错点会漂到后面某个不相干的调用上，根本看不出是 storage 的问题。
-_READ_ONLY_CMDS = frozenset({"list", "current"})
+_READ_ONLY_CMDS = frozenset({"list", "current", "stats"})
 
 # Windows 控制台默认 GBK，中文/特殊符号会炸 → 全部 CLI 输出强制 UTF-8
 try:
@@ -326,7 +326,9 @@ def _checklist(db, session_id: int) -> list[dict]:
     原文里解析不出预期段时返回 `[]`（调用方按「无可对账清单」处理）。
     """
     row = db.get_session(session_id) or {}
-    exps = case_expectations(row.get("user_input"))
+    # strict：解析抛错要抛出来（清单 #27），不能和「没有预期段」都变成空清单、
+    # 让 finish 的对账整条跳过。
+    exps = case_expectations(row.get("user_input"), strict=True)
     if not exps:
         return []
     hits = {f.get("expect_id"): f for f in db.findings_of(session_id)
@@ -397,11 +399,17 @@ def _check_gate(db, session_id: int) -> tuple[dict | None, str]:
 # 塞进 status 会让全链都要回答"WARN 算不算通过"。翻转做成 PASS 上的标记。
 
 def _reversal_context(db, session_id: int) -> dict | None:
-    """同用例上一次有结论的会话 + 每条预期上次的判定。查不到返回 None。"""
+    """同用例上一次有结论的会话 + 每条预期上次的判定。
+
+    没有上一次返回 None（首次跑，不拦）。**查询本身抛错不能当成「没有上一次」**
+    （清单 #26：原来返回 None，翻转闸门在库异常时整个失效）—— 返回带 `error`
+    的上下文，闸门据此拒绝 PASS（见 `_reversal_unknown`）。
+    """
     try:
         prev = db.previous_case_run(session_id)
-    except Exception:  # noqa: BLE001
-        return None
+    except Exception as e:  # noqa: BLE001
+        return {"error": f"{type(e).__name__}: {e}", "prev_id": None,
+                "prev_status": None, "prev_version": "", "prev_findings": {}}
     if not prev:
         return None
     fs = {}
@@ -411,7 +419,64 @@ def _reversal_context(db, session_id: int) -> dict | None:
         except (KeyError, TypeError, ValueError):
             continue
     return {"prev_id": prev["id"], "prev_status": prev.get("status"),
-            "prev_version": prev.get("app_version") or "", "prev_findings": fs}
+            "prev_version": prev.get("app_version") or "", "prev_findings": fs,
+            "prev_summary": str(prev.get("summary") or ""),
+            "matched_by": prev.get("matched_by")}
+
+
+def _reversal_unknown(ctx: dict | None, target_status: str, why: str) -> str:
+    """查不到上次结论（库异常）时，PASS 没有自检理由就不放行。
+
+    返回拒绝文案；放行返回空串。只管 PASS：FAIL/BLOCKED 不会制造假 PASS，不拦。
+    """
+    if not ctx or not ctx.get("error") or target_status != "PASS":
+        return ""
+    if why.strip():
+        return ""
+    return ("查不到上次结论（%s）——翻转闸门无法确认这条用例上次是不是 FAIL，"
+            "不能放行 PASS。\n"
+            "  先把这条报错原样报给主 Agent；或确认这是首次跑后用 "
+            "--reversal-why \"首次跑，已核对库里没有该用例的历史\" 写明理由。"
+            % ctx["error"])
+
+
+def _case_level_reversal_gate(db, sid: int, status: str, eid, why: str) -> str:
+    """finding / findings-batch 共用的用例级翻转闸门。
+
+    放行返回翻转标记文本（无翻转返回空串）；该拒绝时直接 SystemExit。
+    """
+    if status != "PASS":
+        return ""
+    _fwhy = (why or "").strip()
+    _frc = _reversal_context(db, sid)
+    _unk = _reversal_unknown(_frc, status, _fwhy)
+    if _unk:
+        raise SystemExit(_unk)
+    _fprev = None
+    _fkind = None
+    if _frc and _frc.get("prev_id"):
+        if eid is not None:
+            _isrev, _fprev, _fkind = _reversal_of(_frc, eid, "PASS")
+            if not _isrev:
+                _fprev = None
+        elif _frc.get("prev_status") in ("FAIL", "BLOCKED"):
+            _fkind = _frc["prev_status"]
+            _fprev = {"actual": next(
+                (v.get("actual") for v in _frc["prev_findings"].values()
+                 if v.get("status") in ("FAIL", "BLOCKED")), "") or
+                (_frc.get("prev_summary") or "")}
+    if _fprev is None:
+        return ""
+    if _fkind == "FAIL" and not _fwhy:
+        raise SystemExit(
+            "这条用例上次判 FAIL，这次要写 PASS —— 必须先自检为什么翻转。\n"
+            "  上次 FAIL 的实际现象：%s\n"
+            "  用 --reversal-why \"本次版本 x→y，复现步骤已失效\" 写结论；"
+            "理由会永久记进 finding note。"
+            % ((_fprev.get("actual") or "")[:300]))
+    return (f"【翻转自检】上次(#{_frc['prev_id']}·{_fkind})"
+            f"：{(_fprev.get('actual') or '')[:120]}"
+            f"；本次判 PASS 的理由：{_fwhy or '（未写理由，BLOCKED→PASS 为软提醒）'}")
 
 
 def _reversal_of(ctx: dict | None, expect_id: int, target_status: str):
@@ -426,6 +491,88 @@ def _reversal_of(ctx: dict | None, expect_id: int, target_status: str):
     if st in ("FAIL", "BLOCKED"):
         return True, pf, st
     return False, None, ""
+
+
+def _abort_started_session(db, sid: int, err: BaseException) -> None:
+    """start 建好会话之后中途失败：把它按 ERROR 作废并摘掉指针（清单 #28）。
+
+    尽力而为，自己不许再抛：这是在错误路径上，真正的异常要原样往外抛。
+    """
+    try:
+        db.finish_session(sid, "ERROR",
+                          f"start 中途失败，自动作废：{type(err).__name__}: {err}"[:500])
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        drop_pointer_value(sid)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _running_on_device(db, device: str | None) -> tuple[int | None, dict | None]:
+    """本设备上还在 running 的会话：先看指针，再扫库里的 running 占用表。
+
+    只看指针会漏：指针被清/没写，而库里仍有 running 行（并发 start、进程被杀）。
+    返回 (会话号, 会话行)；没有返回 (None, None)。
+    """
+    cur = current_session(device)
+    if cur:
+        try:
+            row = db.get_session(cur)
+        except Exception:  # noqa: BLE001
+            row = None
+        if row and str(row.get("status")) == "running":
+            return cur, row
+    # ★ 清单 #5 残余：device=None（没指定设备）时不扫占用表。库里 device=NULL 的
+    #   running 行是老会话/残留，按 None == None 去匹配会把任何没指定设备的新
+    #   start 都挡掉。没指定设备的并发冲突由上面的机器级指针兜住；指定了设备的
+    #   start 仍按 serial 精确匹配。NULL 行留给 doctor / reap 处理。
+    if device is None:
+        return None, None
+    try:
+        occ = db.running_occupancy()
+    except Exception:  # noqa: BLE001
+        occ = []
+    for o in occ:
+        if o.get("device") == device:
+            try:
+                row = db.get_session(o["id"])
+            except Exception:  # noqa: BLE001
+                row = None
+            if row and str(row.get("status")) == "running":
+                return o["id"], row
+    return None, None
+
+
+def _guard_no_running_session(db, device: str | None) -> None:
+    """本设备已有 running 会话就拒绝 start。
+
+    报错正文**只描述事实并让执行者停下报回主 Agent**，不教执行者 reap/abandon/
+    finish：占用裁决归主 Agent（persona 铁律「报错原样报回」），执行者读到
+    解法就会自己动手（清单 #15）。
+    """
+    cur, s = _running_on_device(db, device)
+    if not cur:
+        return
+    nev = len(s.get("events") or [])
+    age = str(s.get("started_at") or "")[:19]
+    last = (s.get("events") or [{}])[-1].get("created_at") or age
+    idle = ""
+    try:
+        from datetime import datetime as _dt
+        m = (_dt.now() - _dt.fromisoformat(str(last)[:19])).total_seconds() / 60
+        if m >= 10:
+            idle = f"\n  最后活动 {str(last)[:19]}（已有 {m:.0f} 分钟没有新事件）"
+    except (ValueError, TypeError):
+        pass
+    raise SystemExit(
+        f"已有运行中的会话 #{cur}「{s.get('title') or ''}」\n"
+        f"  开始 {age}    已记 {nev} 个事件{idle}\n"
+        f"\n"
+        f"  你该做的：停下，不要再 start，不要自己收尾别人的会话，"
+        f"把这条报错原样报给主 Agent。\n"
+        f"  主 Agent 该做的：session.py doctor 看这条会话是谁的、是否还在跑，"
+        f"再决定等待还是清理（reap / abandon 由主 Agent 裁决）。")
 
 
 # ── 异常标注（2026-12-04 用户提案）：status 四档不动，finish 时聚合成 sessions.anomalies ──
@@ -492,12 +639,16 @@ def _compute_anomalies(db, session_id: int, status: str, crash_n: int,
     if status in ("PASS", "FAIL", "BLOCKED", "ERROR"):
         from_v, from_ver, baseline = "", "", "steps_yaml"
         from_v, from_ver = _steps_yaml_verdict(db, session_id)
-        if not from_v:
+        # ★ 清单 #1 之后步骤文件只在 PASS 时写，它的 verdict 只会是「最近一次 PASS」。
+        #   上一轮若是 FAIL / BLOCKED（没写文件），yaml 还停在更早的 PASS，拿它当基准
+        #   会漏掉「FAIL → PASS」这类翻转标注。所以 yaml 说 PASS 而库里更新的一轮
+        #   不是 PASS 时，以库为准；yaml 不是 PASS（旧版本留下的）或库里没有，保持原样。
+        if not from_v or from_v == "PASS":
             try:
                 prev = db.previous_case_run(session_id)
             except Exception:  # noqa: BLE001
                 prev = None
-            if prev and prev.get("status"):
+            if prev and prev.get("status") and (not from_v or prev["status"] != "PASS"):
                 baseline = "db"
                 from_v = prev["status"]
                 from_ver = prev.get("app_version") or ""
@@ -539,6 +690,45 @@ def _anom_text(a: dict) -> str:
     return str(a)
 
 
+# 这些词出现在 `why` 里的步骤不是「用例本身的路径」，不进步骤文件（清单 #1）：
+# 前置/准备/造数/造基线/基线 = 为用例铺的数据；还原/清理 = 收尾；取证 = 为拍证据绕的路。
+# 原来只过滤前三个，收尾「还原」步照样被写成路线（每周起始日_68 的 6 步里 5 步是还原）。
+_NON_ROUTE_WORDS = ("前置", "准备", "prep", "还原", "取证", "基线", "造数", "清理")
+
+
+def _is_non_route_why(why: str) -> bool:
+    w = (why or "").lower()
+    return any(k in w for k in _NON_ROUTE_WORDS)
+
+
+def _one_line(text: str) -> str:
+    """压成单行：yaml 是按行解析的，值里的换行会把下一个字段挂错。"""
+    return re.sub(r"\s+", " ", str(text or "")).strip()
+
+
+def _old_steps_trust(old_text: str) -> tuple[bool, int]:
+    """旧步骤文件是否「仍可信」+ 它的步数。
+
+    可信 = 旧 verdict 是 PASS，且里面没有按新规则该被丢掉的步骤（那种文件
+    本身就被还原步污染了，不值得保护，允许被更干净的新结果覆盖）。
+    """
+    om = re.search(r"^step_count:\s*(\d+)", old_text, re.M)
+    old_n = int(om.group(1)) if om else 0
+    vm = re.search(r"^verdict:\s*(\S+)", old_text, re.M)
+    if not vm or vm.group(1).strip().strip('"') != "PASS":
+        return False, old_n
+    for m in re.finditer(r"^\s+why:\s*(.*)$", old_text, re.M):
+        v = m.group(1).strip()
+        if v.startswith('"'):
+            try:
+                v = str(json.loads(v))
+            except ValueError:
+                pass
+        if _is_non_route_why(v):
+            return False, old_n
+    return True, old_n
+
+
 def export_steps(db, session_id: int) -> tuple[str | None, str]:
     """把本轮「能复用的跳转步骤」导成 `<md文件名>_steps.yaml`。
 
@@ -571,9 +761,14 @@ def export_steps(db, session_id: int) -> tuple[str | None, str]:
     **只收「activity 变了」的**：没变说明是本页内动作（开/关弹窗），
     不是跳转，自动点的意义不大。
 
+    ## 什么时候写（清单 #1）
+
+    **只有 PASS 会话写文件**。FAIL / BLOCKED / ERROR / diag 都不动已有文件
+    （失败路径写盘 = 下次 `start` 把一条失败路线当参考喂给执行者）。
+
     ## 不存什么
 
-    1. **前置准备** —— `why` 里含「前置 / 准备」字样的。
+    1. **前置准备** —— `why` 里含「前置 / 准备 / 还原 / 取证 / 基线 / 造数 / 清理」字样的。
        同一份用例每次前置可能完全不同（这轮要删课表、下轮不用）。
     2. **带坐标的 via** —— 换机型就废，且这种多半要 AI 现场判断。
     3. **非 tap**（input / swipe 需要额外参数）。
@@ -587,6 +782,10 @@ def export_steps(db, session_id: int) -> tuple[str | None, str]:
     pkg = (row.get("package") or "").strip()
     if not pkg:
         return None, "会话没有记录被测包名，不知道该写进哪个用例目录"
+    _st = str(row.get("status") or "")
+    if _st != "PASS":
+        return None, (f"本会话结论是 {_st or '未知'}，只有 PASS 才写步骤文件"
+                      "（已有的步骤文件保持原样，不被失败路径覆盖）")
 
     rows = db.list_events(session_id) or []
     steps: list[dict] = []
@@ -633,7 +832,7 @@ def export_steps(db, session_id: int) -> tuple[str | None, str]:
         after_sig = set(data.get("sig") or [])
 
         # ① 前置不要（用例原文里没写、AI 自己补的准备工作）
-        if any(k in why for k in ("前置", "准备", "prep")):
+        if _is_non_route_why(why):
             prev_activity = after or prev_activity
             prev_sig = after_sig or prev_sig
             continue
@@ -703,22 +902,20 @@ def export_steps(db, session_id: int) -> tuple[str | None, str]:
                       "（AI 没写 --expect，且点击前后 activity 没变）"
                       "—— 不是出错，是这次没什么可复用的")
 
-    # ★ 去重：同一对 (via, expect) 只留**最后**一次。
+    # ★ 去重：同一对 (via, expect) 只留一次，留的是「幸存者里最后一次」。
     #
-    #   为什么会有重复：AI 可能为了做前置先走一遍、正式执行再走一遍。
-    #   实测（2026-10-28 20:44 那轮）：
-    #     seq3  why=步骤1：菜单里选择课程表        ← 其实是为了删课表
-    #     seq12 why=步骤1：选择课程表，预期1 ...   ← 这才是正式的
-    #   两步的 (via, expect) 完全一样。
-    #
-    #   保留最后一次：后面的那次是"正式执行"，前面的多半是踩点/前置。
+    #   为什么会有重复：AI 可能为了做前置先走一遍、正式执行再走一遍；
+    #   收尾「还原」又会把同一个入口再点一次。
+    #   前置/还原步在上面已经按 `why` 丢掉了，不会进到这里争「最后一次」——
+    #   所以留下的不会是收尾步（清单 #1：原来默认留最后一次，收尾步一旦
+    #   没被过滤词命中，就把正式那次顶掉）。
     seen: dict[tuple[str, str], int] = {}
-    for i, s in enumerate(steps):
-        seen[(s["via"], s["expect"])] = i
-    steps = [s for i, s in enumerate(steps)
-             if seen[(s["via"], s["expect"])] == i]
-    for i, s in enumerate(steps, 1):
-        s["n"] = i
+    for i, s_ in enumerate(steps):
+        seen[(s_["via"], s_["expect"])] = i
+    steps = [s_ for i, s_ in enumerate(steps)
+             if seen[(s_["via"], s_["expect"])] == i]
+    for i, s_ in enumerate(steps, 1):
+        s_["n"] = i
 
     # 起点校验：第一步点击前在哪。
     #
@@ -746,26 +943,28 @@ def export_steps(db, session_id: int) -> tuple[str | None, str]:
     out_dir.mkdir(parents=True, exist_ok=True)
     out = out_dir / f"{stem}_steps.yaml"
 
-    # 步数变少时**照样覆盖**，只在返回里告警。
+    # 步数变少 + 旧文件仍可信：不覆盖（清单 #1，需求 §8.4）。
     #
-    #   「旧步数多就不覆盖」看着稳妥，实际分不清「旧的坏」和「旧的好」，
-    #   一旦写坏就永久锁死：过滤 bug 时期导出过 17 步的脏文件（混了坐标、
-    #   通用 rid、验证绕路），后来正确只剩 5 步，5 < 17 被拒，坏文件一直留着，
-    #   每轮 start 都把它当上次路径喂给 AI（含改设备数据的步骤）。
-    #
-    #   坏文件的害处（AI 照错路径走、改坏设备数据）远大于一次覆盖错；
-    #   而且文件里带 source_run，随时能追回是哪一轮写的。
+    #   历史上这里是「照样覆盖」，理由是旧文件可能是脏的、不覆盖会永久锁死
+    #   （17 步脏文件 vs 正确的 5 步）。现在脏的来源已经堵上了：只有 PASS 写盘，
+    #   还原/造数步被过滤。所以「旧文件仍可信」= 旧 verdict 是 PASS 且里面没有
+    #   按新规则该丢的步骤；这种文件被更短的新结果覆盖，多半是这次没走全。
+    #   不可信的旧文件（FAIL 时期写的、或混了还原步的）仍允许覆盖，不会锁死。
     drop_note = ""
     if out.is_file():
         try:
             old = out.read_text(encoding="utf-8")
-            om = re.search(r"^step_count:\s*(\d+)", old, re.M)
-            old_n = int(om.group(1)) if om else 0
+            trusted, old_n = _old_steps_trust(old)
         except (OSError, ValueError):
-            old_n = 0
+            trusted, old_n = False, 0
         if old_n > len(steps):
-            drop_note = (f"（已覆盖：步数 {old_n} → {len(steps)}，比上次少 "
-                         f"{old_n - len(steps)} 步。如果不是路径变短，"
+            if trusted:
+                return None, (f"新步数 {len(steps)} 比已有可信文件的 {old_n} 少，"
+                              f"未覆盖 {out.name}（旧文件是 PASS 且干净）。"
+                              "如果路径确实变短了，人工删掉旧文件后下次 PASS 会重新导出；"
+                              "否则回看这轮是否没走全")
+            drop_note = (f"（已覆盖：步数 {old_n} → {len(steps)}，旧文件不可信"
+                         f"（非 PASS 或含还原/造数步）。如果不是路径变短，"
                          f"回看这轮是否没走全）")
 
     lines = [
@@ -774,8 +973,9 @@ def export_steps(db, session_id: int) -> tuple[str | None, str]:
         "# 只含「锚点明确 + 落点可验 + 非前置」的 tap。",
         "# 前置条件、造数据、判定都不在这里 —— 那些每次都不一样。",
         "#",
-        "# 用法：照着点即可。每步点之前验 expect，不命中就停、交回 AI。",
-        "# 注意：这是**上一次**的实测路径，不是唯一正确路径。",
+        "# 用法：这是给执行者看的**参考路线**，不是自动回放脚本（via 是控件锚点，",
+        "# 不含坐标，仍要靠当次界面树找到控件）。每步点完对照 expect，不符就自己接管。",
+        "# 只有 verdict=PASS 的路线可信；注意它是**上一次**的实测路径，不是唯一正确路径。",
         f"case: {stem}",
         # ★ 2026-11-26：这里原来是 `Path(str(db.path)).parent.name`，
         #   db.path 是 `storage/test.db` → 恒等于 "storage"。57/57 个
@@ -814,9 +1014,11 @@ def export_steps(db, session_id: int) -> tuple[str | None, str]:
     for s in steps:
         lines += [
             f"  - n: {s['n']}",
-            f"    why: {s['why']}",
-            f"    via: {s['via']}",
-            f"    expect: {s['expect']}",
+            # why 用 JSON 引号写（清单 #10）：yaml 是按行解析的，值里有换行/冒号
+            # 会把下一个字段挂错。via / expect 也压成单行。
+            f"    why: {json.dumps(_one_line(s['why']), ensure_ascii=False)}",
+            f"    via: {_one_line(s['via'])}",
+            f"    expect: {_one_line(s['expect'])}",
         ]
         if s.get("in_page"):
             # 不跳页的动作（开/关弹层、切 tab）。expect 验「新节点出现了没」，
@@ -868,6 +1070,9 @@ def main() -> None:
                    help="这条断言对应用例原文的第几条预期（1 起）。**通常不用传**："
                         "不给就会拿 expect 文本自动去对用例原文；"
                         "只有自动对不上、而你确定是第几条时才手填")
+    s.add_argument("--reversal-why", default="", dest="reversal_why",
+                   help="上次 FAIL 这次判 PASS 时必填：为什么翻转的真 PASS 自检理由"
+                        "（无清单用例走 finding，同样过翻转闸门）")
     s.add_argument("--id", type=int, default=None,
                    help="记录到指定会话（不给就记到当前会话）")
     s.add_argument("--handle", type=int, default=None,
@@ -916,6 +1121,9 @@ def main() -> None:
     s.add_argument("--file", required=True,
                    help="JSON 文件：数组，每项 {status, expect, actual, "
                         "event_id:[..], note}")
+    s.add_argument("--reversal-why", default="", dest="reversal_why",
+                   help="上次 FAIL 这次含 PASS 时必填：为什么翻转的真 PASS 自检理由"
+                        "（与 finding 同一套用例级翻转闸门）")
     s.add_argument("--id", type=int, default=None, help="指定会话（默认当前）")
     s.add_argument("--handle", type=int, default=None,
                    help="派发话术里的会话句柄（handle=N）：与本次实际写入的会话"
@@ -957,7 +1165,21 @@ def main() -> None:
     s.add_argument("--show", action="store_true", help="只查看当前意图")
     s.add_argument("--id", type=int, default=None, help="指定会话（默认当前）")
 
-    sub.add_parser("list")
+    _ls = sub.add_parser("list", help="最近的会话（默认 20 条，--limit 0 = 全部）")
+    _ls.add_argument("--limit", type=int, default=None,
+                     help="最多返回几条（0 = 全部）。不给时：无过滤条件默认 20 条；"
+                          "带 --status/--title-contains 则返回全部匹配，不截断。"
+                          "显式传 --limit 时，过滤后的结果也按它截断")
+    _ls.add_argument("--status", default=None, choices=list(STATUSES) + ["running"],
+                     help="只看某个结论")
+    _ls.add_argument("--title-contains", default=None, dest="title_contains",
+                     help="标题含这段文字（在全部记录里筛；没显式传 --limit 时返回全部匹配，不截断）")
+    _st = sub.add_parser("stats", help="结果统计（只读）：通过率 / 抖动预期 / 单次开销")
+    _st.add_argument("--flaky", action="store_true", help="同一句预期跨轮结论反了的抖动清单")
+    _st.add_argument("--min-runs", type=int, default=2, dest="min_runs",
+                     help="配合 --flaky：至少跑过几轮才算（默认 2）")
+    _st.add_argument("--efficiency", type=int, default=None, metavar="SID",
+                     help="某个会话的开销：act / observe / swipe / cp_miss / ratio")
     sub.add_parser("current")
     sub.add_parser("devices", help="列出在线 Android 设备（多设备开工第一步）")
     _doc = sub.add_parser("doctor",
@@ -1026,44 +1248,7 @@ def main() -> None:
         #
         #    处置：发现还有 running 会话就停下，并给两条明确出路 ——
         #    不要静默新建，也不要硬拦（AI 可能确实需要重开）。
-        _cur = current_session(args.device)
-        if _cur:
-            try:
-                _s = db.get_session(_cur)
-            except Exception:  # noqa: BLE001
-                _s = None
-            if _s and str(_s.get("status")) == "running":
-                _nev = len(_s.get("events") or [])
-                _age = str(_s.get("started_at") or "")[:19]
-                _last = (_s.get("events") or [{}])[-1].get("created_at") or _age
-                _idle = ""
-                try:
-                    from datetime import datetime as _dt
-                    _m = (_dt.now() - _dt.fromisoformat(str(_last)[:19])).total_seconds() / 60
-                    if _m >= 10:
-                        _idle = f"\n  最后活动 {str(_last)[:19]}（已有 {_m:.0f} 分钟没有新事件）"
-                except (ValueError, TypeError):
-                    pass
-                raise SystemExit(
-                    f"已有运行中的会话 #{_cur}「{_s.get('title') or ''}」\n"
-                    f"  开始 {_age}    已记 {_nev} 个事件{_idle}\n"
-                    f"\n"
-                    f"  继续跑 → 直接用现有会话，不要再 start\n"
-                    f"\n"
-                    f"  这条其实已经没人管了（子 Agent 被停止 / 进程被杀会这样）：\n"
-                    f"    session.py reap --dry-run\n"
-                    f"        （列出所有 running 但长时间无新事件的会话，不动库）\n"
-                    f"    session.py reap\n"
-                    f"        （按 ERROR 收尾回收，阈值默认 60 分钟；不算用例结论）\n"
-                    f"\n"
-                    f"  确实要重来（title 写错等），挑一条收尾再 start：\n"
-                    f"    session.py abandon --id {_cur} --reason \"重开\"\n"
-                    f"        （作废：进 ERROR 桶，不算用例结论 —— 跑错了用这条）\n"
-                    f"    session.py finish --status BLOCKED --summary \"重开\"\n"
-                    f"        （算一条「没机会验证」的结论 —— 用例真跑不动用这条）\n"
-                    f"\n"
-                    f"  （2026-12-03 用户裁决：不提供 --force 绕过；"
-                    f"清理残留的唯一正路 = reap / abandon / finish --id）")
+        _guard_no_running_session(db, args.device)
 
         # ── 定位这条用例是哪份 md 文件 ──────────────────────────────
         #
@@ -1095,6 +1280,10 @@ def main() -> None:
         #   正在设备上 → 在**建会话、建目录之前**就中止，被拒的 start 不留任何残留。
         import guard
         guard.acquire_device_lock("session.start", serial=args.device)
+        # ★ 拿到锁之后必须再查一次（清单 #5）：上面那次检查在锁之外，两个并发
+        #   start 都能通过它；先拿到锁的那个建完会话退出、释放锁，后拿到的这个
+        #   若不重查，就会在同一台设备上开出第二个 running。
+        _guard_no_running_session(db, args.device)
 
         # ★ 多设备（2026-12-09）：在线数 != 1 台时必传 --device，绝不猜。
         #   单设备路径不变（args.device 可省）。
@@ -1140,12 +1329,13 @@ def main() -> None:
                 + "\n".join(_lines)
                 + "\n\n"
                 "  设备都不在线了会话还在 running —— 不是真有人在跑，是没人收尾。\n"
-                "  请人工确认后清掉残留（先 reap --dry-run 看清单）：\n"
+                "  你该做的：停下，不要自己清理，把这条报错原样报给主 Agent。\n"
+                "  主 Agent 该做的：人工确认后清掉残留（先 reap --dry-run 看清单）：\n"
                 "    session.py reap                # 按 ERROR 收尾回收，不算用例结论\n"
                 "    session.py abandon --id <N> --reason \"设备已离线，残留清理\"\n"
                 "\n"
                 "  （2026-12-03 用户裁决：不提供 --force 绕过；"
-                "清理残留的唯一正路 = reap / abandon / finish --id）")
+                "清理残留的唯一正路 = reap / abandon / finish --id，由主 Agent 裁决）")
 
         # 只有通过重复会话检查和参数校验后才建运行目录。
         _rec = new_record_dir()
@@ -1168,206 +1358,232 @@ def main() -> None:
         print(json.dumps({"sid": sid, "handle": str(sid),
                           "note": "每次设备调用带 handle=这个sid；会话收尾后句柄即失效"},
                          ensure_ascii=False))
-        if args.package:
-            # 显式声明优先：首个 observe 的 backfill 不会覆盖已有值
-            db.set_package(sid, args.package)
-        related = [x.strip() for x in args.related.split(",") if x.strip()]
-        if related:
-            db.set_related(sid, related)
-        # 扩 logcat 缓冲区防冲（-G 5M）+ 清 crash 缓冲区归因；设备不在也不影响建会话
-        from common import try_connect
-        d = try_connect(args.device)
-        if d is not None:
-            notes = []
-            for cmd, okmsg in (("logcat -G 5M", "logcat 缓冲区已扩到 5M"),
-                               ("logcat -b crash -c", "crash 缓冲区已清空")):
+        # ★ 清单 #28：会话已经建好、指针已写，此后任何一步抛异常都会留下
+        #   一个没人收尾的 running 会话 + 一条指向它的僵尸指针（并且占着设备）。
+        #   这里兜住：异常时把会话按 ERROR 作废、摘掉指针，再原样抛出。
+        try:
+            if args.package:
+                # 显式声明优先：首个 observe 的 backfill 不会覆盖已有值
+                db.set_package(sid, args.package)
+            related = [x.strip() for x in args.related.split(",") if x.strip()]
+            if related:
+                db.set_related(sid, related)
+            # 扩 logcat 缓冲区防冲（-G 5M）+ 清 crash 缓冲区归因；设备不在也不影响建会话
+            from common import try_connect
+            d = try_connect(args.device)
+            if d is not None:
+                notes = []
+                for cmd, okmsg in (("logcat -G 5M", "logcat 缓冲区已扩到 5M"),
+                                   ("logcat -b crash -c", "crash 缓冲区已清空")):
+                    try:
+                        d.shell(cmd)
+                        notes.append(okmsg)
+                    except Exception:
+                        notes.append(f"{cmd} 失败（可手动 logcat.py setup / clear）")
+
+                # ★ 翻转检测：记录被测 App 版本 —— 上次 FAIL 这次 PASS 时，
+                #   "版本变没变"是判断真修好还是假 PASS 的客观锚点（不靠 AI 记忆）。
                 try:
-                    d.shell(cmd)
-                    notes.append(okmsg)
-                except Exception:
-                    notes.append(f"{cmd} 失败（可手动 logcat.py setup / clear）")
+                    # ★ review：u2 的 shell() 返回 ShellResponse 对象（truthy），不是 str ——
+                    #   直接把它给 re.search 会 TypeError 然后被 except 吞掉，版本锚点静默失效。
+                    #   取 .output（与 common.capture 前景、state._perm_granted 同口径）。
+                    _ver_txt = (d.shell(f"dumpsys package {args.package}").output or "") if args.package else ""
+                    _vm = re.search(r"versionName=([^\s]+)", _ver_txt or "")
+                    if _vm:
+                        db.set_app_version(sid, _vm.group(1))
+                        notes.append(f"被测版本 {_vm.group(1)}")
+                except Exception as _ver_err:  # noqa: BLE001
+                    notes.append(f"被测版本读取失败：{_ver_err}")
 
-            # ★ 翻转检测：记录被测 App 版本 —— 上次 FAIL 这次 PASS 时，
-            #   "版本变没变"是判断真修好还是假 PASS 的客观锚点（不靠 AI 记忆）。
-            try:
-                # ★ review：u2 的 shell() 返回 ShellResponse 对象（truthy），不是 str ——
-                #   直接把它给 re.search 会 TypeError 然后被 except 吞掉，版本锚点静默失效。
-                #   取 .output（与 common.capture 前景、state._perm_granted 同口径）。
-                _ver_txt = (d.shell(f"dumpsys package {args.package}").output or "") if args.package else ""
-                _vm = re.search(r"versionName=([^\s]+)", _ver_txt or "")
-                if _vm:
-                    db.set_app_version(sid, _vm.group(1))
-                    notes.append(f"被测版本 {_vm.group(1)}")
-            except Exception as _ver_err:  # noqa: BLE001
-                notes.append(f"被测版本读取失败：{_ver_err}")
-
-            # ── 屏幕常亮：测试过程中不许灭屏 ────────────────────────────
-            # 灭屏的代价不是「白等」那么简单：屏幕一黑，UI 树和截图都拿不到，
-            # AI 会判成「控件找不到」，然后按 2 次上限记 BLOCKED —— 一条用例
-            # 就这么废了，而真实原因只是设备省电。
-            #
-            # `svc power stayon true` 对应「充电时不锁屏」，插着 USB 就一直亮。
-            # **开了不还原**（用户 2026-11-06 的裁决：「只开不管，一直保持常亮」）：
-            # 还原反而会在收尾和下一轮开工之间留一个灭屏窗口。
-            # 失败不阻断开工 —— 屏幕设置不成功也该把用例跑完，只在 note 里写明。
-            try:
-                d.shell("svc power stayon true")
-                notes.append("屏幕常亮已开启（stayon true）")
-            except Exception as e:  # noqa: BLE001
-                notes.append(f"屏幕常亮设置失败：{e}（跑的过程中可能灭屏）")
-
-            # ── u2 输入法：换成 AdbKeyboard 并设为默认 ──────────────────
-            # 为什么在开场做（2026-11-05）：换新设备、做过 OTA、或用户手动切回
-            # 搜狗之后，`send_keys(clear=True)` 会直接抛
-            #   AdbBroadcastError: ADB_KEYBOARD_CLEAR_TEXT failed: Attempt to read
-            #   from field 'ExtractedText.text' on a null object reference
-            # 这个报错出现在 act 的输出里，AI 很容易误判成「控件坏了」，
-            # 然后按「同一目标最多试 2 次」记 BLOCKED —— 实际是环境没准备。
-            #
-            # 用 u2 自带能力（_input.py:49 set_input_ime）：没装就先装
-            # （内置 assets/app-uiautomator.apk），装了就 ime enable/set +
-            # settings put secure default_input_method。已就绪时只花 ~145ms。
-            # 不自己在 connect() 里做 —— 那是每次工具调用都付的代价。
-            try:
-                d.set_input_ime(True)
-                notes.append(f"输入法已就绪（{d.current_ime()}）")
-            except Exception as e:  # noqa: BLE001
-                notes.append(f"输入法设置失败：{e}（会打不了字，先手动确认设备输入法）")
-            device_note = "；".join(notes)
-        else:
-            device_note = "设备未连接（连上后手动跑 logcat.py setup + logcat.py clear）"
-        if _device_offline_note:
-            device_note = device_note + "；" + _device_offline_note
-
-        # ── 冷启动复位：把起点钉死在「App 冷启动后的首页」────────────────
-        # 为什么默认做（2026-10-15 定）：起点如果取决于「上一次停在哪个界面」，
-        # 那么用例 YAML 的步骤顺序就没法直接用 —— 复跑时设备可能停在链路中间，
-        # 判据对不上，只能靠人去「迁就设备现在在哪」（这正是「融合」要解决的问题）。
-        # 冷启动把这个问题从根上消掉：**不管上次停在哪，冷启动后一定在首页**，
-        # 于是「从首页按固定路径走到 s1」成为可能，YAML 顺序即可直接执行。
-        #
-        # ⚠️ 只 force-stop（关进程），**不清数据**。
-        # 「清数据」（pm clear / pm revoke）是**用例明确要求**时才做的事
-        # （如「首次使用」「清除日历的数据」「测首次授权」）——见 SKILL「清理的范围跟着用例走」。
-        # 拿 pm clear 当默认复位＝拿大锤砸一切：会清掉本用例要用的前置数据。
-        restart_note = None
-        pkg = args.package
-        if d is not None and pkg and not args.no_restart:
-            try:
-                d.app_stop(pkg)
-                d.app_start(pkg)
-                restart_note = f"已冷启动复位 {pkg}（起点固定为 App 首页）"
-                # ★ 落位自动确认（2026-12-04 裁决：这是工具行为，不归知识卡管）。
-                #   start 自己看清"落到哪了"并把 activity 落 note 事件——
-                #   steps.yaml 的「起始页面」从这里锚定（export_steps 取首条带
-                #   activity 的事件），执行者不再需要为"确认在哪"补拍一帧。
-                #   未落位（隐私弹框/锁屏/启动慢）才由它明确指示"先 observe 一帧"。
+                # ── 屏幕常亮：测试过程中不许灭屏 ────────────────────────────
+                # 灭屏的代价不是「白等」那么简单：屏幕一黑，UI 树和截图都拿不到，
+                # AI 会判成「控件找不到」，然后按 2 次上限记 BLOCKED —— 一条用例
+                # 就这么废了，而真实原因只是设备省电。
+                #
+                # `svc power stayon true` 对应「充电时不锁屏」，插着 USB 就一直亮。
+                # **开了不还原**（用户 2026-11-06 的裁决：「只开不管，一直保持常亮」）：
+                # 还原反而会在收尾和下一轮开工之间留一个灭屏窗口。
+                # 失败不阻断开工 —— 屏幕设置不成功也该把用例跑完，只在 note 里写明。
                 try:
-                    import time as _t
-                    _t.sleep(1.2)
-                    cur = d.app_current() or {}
-                    fa = f"{cur.get('package') or '?'}/{cur.get('activity') or '?'}"
-                    db.log_event(sid, "note", "session", f"冷启动落位 {fa}",
-                                 {"activity": fa, "package": cur.get("package")})
-                    if cur.get("package") == pkg:
-                        restart_note = (f"已冷启动复位 {pkg}，落位确认 {fa}"
-                                        "——start 已代查，无需再拍帧确认在哪；"
-                                        "要当前页 rid 清单才 observe，且只拍一次")
-                    else:
-                        restart_note = (f"已冷启动复位 {pkg}，但**未落位**：前台是 {fa}"
-                                        "（隐私弹框/锁屏/启动慢都可能）——"
-                                        "先 observe 一帧处理，再开始用例")
-                except Exception:  # noqa: BLE001  探测失败不拖垮 start
-                    pass
-            except Exception as e:  # noqa: BLE001
-                restart_note = f"冷启动复位失败：{e}（起点未固定，需自行确认当前界面）"
-        elif args.no_restart:
-            restart_note = "已跳过冷启动复位（--no-restart），**起点不固定**，需自行确认当前界面"
-        if restart_note:
-            device_note = f"{device_note}；{restart_note}"
+                    d.shell("svc power stayon true")
+                    notes.append("屏幕常亮已开启（stayon true）")
+                except Exception as e:  # noqa: BLE001
+                    notes.append(f"屏幕常亮设置失败：{e}（跑的过程中可能灭屏）")
 
-        # 录屏在 App 冷启动后开始，落入本次唯一 run_history 目录。
-        # 录屏是辅助证据；环境不支持时只提示，不阻断测试用例。
-        video_note = "录屏未启动（设备未连接）"
-        if d is not None:
+                # ── u2 输入法：换成 AdbKeyboard 并设为默认 ──────────────────
+                # 为什么在开场做（2026-11-05）：换新设备、做过 OTA、或用户手动切回
+                # 搜狗之后，`send_keys(clear=True)` 会直接抛
+                #   AdbBroadcastError: ADB_KEYBOARD_CLEAR_TEXT failed: Attempt to read
+                #   from field 'ExtractedText.text' on a null object reference
+                # 这个报错出现在 act 的输出里，AI 很容易误判成「控件坏了」，
+                # 然后按「同一目标最多试 2 次」记 BLOCKED —— 实际是环境没准备。
+                #
+                # 用 u2 自带能力（_input.py:49 set_input_ime）：没装就先装
+                # （内置 assets/app-uiautomator.apk），装了就 ime enable/set +
+                # settings put secure default_input_method。已就绪时只花 ~145ms。
+                # 不自己在 connect() 里做 —— 那是每次工具调用都付的代价。
+                try:
+                    d.set_input_ime(True)
+                    notes.append(f"输入法已就绪（{d.current_ime()}）")
+                except Exception as e:  # noqa: BLE001
+                    notes.append(f"输入法设置失败：{e}（会打不了字，先手动确认设备输入法）")
+                device_note = "；".join(notes)
+            else:
+                device_note = "设备未连接（连上后手动跑 logcat.py setup + logcat.py clear）"
+            if _device_offline_note:
+                device_note = device_note + "；" + _device_offline_note
+
+            # ── 冷启动复位：把起点钉死在「App 冷启动后的首页」────────────────
+            # 为什么默认做（2026-10-15 定）：起点如果取决于「上一次停在哪个界面」，
+            # 那么用例 YAML 的步骤顺序就没法直接用 —— 复跑时设备可能停在链路中间，
+            # 判据对不上，只能靠人去「迁就设备现在在哪」（这正是「融合」要解决的问题）。
+            # 冷启动把这个问题从根上消掉：**不管上次停在哪，冷启动后一定在首页**，
+            # 于是「从首页按固定路径走到 s1」成为可能，YAML 顺序即可直接执行。
+            #
+            # ⚠️ 只 force-stop（关进程），**不清数据**。
+            # 「清数据」（pm clear / pm revoke）是**用例明确要求**时才做的事
+            # （如「首次使用」「清除日历的数据」「测首次授权」）——见 SKILL「清理的范围跟着用例走」。
+            # 拿 pm clear 当默认复位＝拿大锤砸一切：会清掉本用例要用的前置数据。
+            restart_note = None
+            pkg = args.package
+            # ★ 结构化回报「这次有没有冷启动」（清单 #11）：原来只混在 note 长句里，
+            #   而且只有传了 --package 才会冷启动——执行者看不到「没冷启动」这件事，
+            #   以为设备还停在原页面。
+            cold_start = {"done": False, "reason": ""}
+            if args.no_restart:
+                cold_start["reason"] = "传了 --no-restart，已跳过冷启动，起点不固定"
+            elif not pkg:
+                cold_start["reason"] = ("没传 --package，未冷启动（同时拿不到 last_steps、"
+                                        "app_version 为空、崩溃归因可能记成其它进程）")
+            elif d is None:
+                cold_start["reason"] = "设备未连接，未冷启动"
+            if d is not None and pkg and not args.no_restart:
+                try:
+                    d.app_stop(pkg)
+                    d.app_start(pkg)
+                    cold_start = {"done": True, "reason": f"已 force-stop + 启动 {pkg}（不清数据）"}
+                    restart_note = f"已冷启动复位 {pkg}（起点固定为 App 首页）"
+                    # ★ 落位自动确认（2026-12-04 裁决：这是工具行为，不归知识卡管）。
+                    #   start 自己看清"落到哪了"并把 activity 落 note 事件——
+                    #   steps.yaml 的「起始页面」从这里锚定（export_steps 取首条带
+                    #   activity 的事件），执行者不再需要为"确认在哪"补拍一帧。
+                    #   未落位（隐私弹框/锁屏/启动慢）才由它明确指示"先 observe 一帧"。
+                    try:
+                        import time as _t
+                        _t.sleep(1.2)
+                        cur = d.app_current() or {}
+                        fa = f"{cur.get('package') or '?'}/{cur.get('activity') or '?'}"
+                        db.log_event(sid, "note", "session", f"冷启动落位 {fa}",
+                                     {"activity": fa, "package": cur.get("package")})
+                        if cur.get("package") == pkg:
+                            restart_note = (f"已冷启动复位 {pkg}，落位确认 {fa}"
+                                            "——start 已代查，无需再拍帧确认在哪；"
+                                            "要当前页 rid 清单才 observe，且只拍一次")
+                        else:
+                            restart_note = (f"已冷启动复位 {pkg}，但**未落位**：前台是 {fa}"
+                                            "（隐私弹框/锁屏/启动慢都可能）——"
+                                            "先 observe 一帧处理，再开始用例")
+                    except Exception:  # noqa: BLE001  探测失败不拖垮 start
+                        pass
+                except Exception as e:  # noqa: BLE001
+                    cold_start = {"done": False, "reason": f"冷启动失败：{e}"}
+                    restart_note = f"冷启动复位失败：{e}（起点未固定，需自行确认当前界面）"
+            elif args.no_restart:
+                restart_note = "已跳过冷启动复位（--no-restart），**起点不固定**，需自行确认当前界面"
+            if restart_note:
+                device_note = f"{device_note}；{restart_note}"
+
+            # 录屏在 App 冷启动后开始，落入本次唯一 run_history 目录。
+            # 录屏是辅助证据；环境不支持时只提示，不阻断测试用例。
+            video_note = "录屏未启动（设备未连接）"
+            if d is not None:
+                try:
+                    _serial = args.device or getattr(d, "serial", None)
+                    _size = d.window_size()
+                    _video = start_video_recording(_serial, current_record_dir(), _size)
+                    video_note = ("录屏已启动"
+                                  if _video.get("started")
+                                  else f"录屏未启动：{_video.get('reason') or '未知原因'}")
+                except Exception as _video_error:
+                    video_note = f"录屏未启动：{_video_error}"
+            device_note = f"{device_note}；{video_note}"
+
+            (STORAGE_DIR / f".crash_seen_{sid}").unlink(missing_ok=True)
+            out = {"ok": True, "session_id": sid, "related": related,
+                   "cold_start": cold_start,
+                   "note": f"后续 observe/act/read 自动记入本会话；{device_note}"}
+            if not args.package:
+                out.setdefault("warnings", []).append(
+                    "start 没带 --package：不冷启动、拿不到 last_steps、app_version 为空，"
+                    "被测包崩溃还可能被记成其它进程。派发话术应带 --package 和 --device")
+
+            # ★ 环境探测：告诉 AI 这台机器上该用什么 shell 语法。
+            #
+            #   用户要求：「skills 应该能够根据当前用户的设备情况。
+            #             自动调整命令的格式和写法。而不是我们强制限定死。」
+            #
+            #   所以不是让 AI 自己猜、也不是在 SKILL 里写死"Windows 用 PS"，
+            #   而是在开场把探测结果直接给它。
+            out["env"] = detect_shell()
+            # 知识卡浮现：有卡就提示路径 + 小节索引（按卡键去重，见 common.knowledge_hint_key）
+            #
+            # ★ N-05：去重键从「会话级布尔」改成「按卡」。这里 args.package 可能为空
+            #   （start 时还没看到设备），那就 key="" 不提示、不落标记，
+            #   留给第一个 observe 补 —— 与原来的行为一致。
+            _kkey = knowledge_hint_key(args.package)
+            hint = (knowledge_hint(args.package, shown_keys=db.knowledge_hint_keys(sid))
+                    if _kkey else None)
+            if hint:
+                out["knowledge_hint"] = hint
+                # 只要发出了 hint 就落标记（无卡包也有 system_card 提示，同样别重复发）
+                db.mark_knowledge_hint(sid, _kkey)
+            # 上次走过的跳转步骤：纯参考，不自动执行。
+            # 每次跑同一条用例，AI 都要重新摸「更多按钮在哪、菜单里哪个是课程表」——
+            # 这些是机械跳转，finish 时已经导出到 steps.yaml，开场给它看。
+            # ★ 预期清单随 start 返回：执行时清单就在手边，不必再专门跑命令查。
+            #   勾到哪了由每次 check 的返回（remaining / remaining_ids / hint）顺带给出。
+            #   整条链路只有「check 顺手记一条」这一个判定动作，没有「专门检查」。
             try:
-                _serial = args.device or getattr(d, "serial", None)
-                _size = d.window_size()
-                _video = start_video_recording(_serial, current_record_dir(), _size)
-                video_note = ("录屏已启动"
-                              if _video.get("started")
-                              else f"录屏未启动：{_video.get('reason') or '未知原因'}")
-            except Exception as _video_error:
-                video_note = f"录屏未启动：{_video_error}"
-        device_note = f"{device_note}；{video_note}"
-
-        (STORAGE_DIR / f".crash_seen_{sid}").unlink(missing_ok=True)
-        out = {"ok": True, "session_id": sid, "related": related,
-               "note": f"后续 observe/act/read 自动记入本会话；{device_note}"}
-
-        # ★ 环境探测：告诉 AI 这台机器上该用什么 shell 语法。
-        #
-        #   用户要求：「skills 应该能够根据当前用户的设备情况。
-        #             自动调整命令的格式和写法。而不是我们强制限定死。」
-        #
-        #   所以不是让 AI 自己猜、也不是在 SKILL 里写死"Windows 用 PS"，
-        #   而是在开场把探测结果直接给它。
-        out["env"] = detect_shell()
-        # 知识卡浮现：有卡就提示路径 + 小节索引（按卡键去重，见 common.knowledge_hint_key）
-        #
-        # ★ N-05：去重键从「会话级布尔」改成「按卡」。这里 args.package 可能为空
-        #   （start 时还没看到设备），那就 key="" 不提示、不落标记，
-        #   留给第一个 observe 补 —— 与原来的行为一致。
-        _kkey = knowledge_hint_key(args.package)
-        hint = (knowledge_hint(args.package, shown_keys=db.knowledge_hint_keys(sid))
-                if _kkey else None)
-        if hint:
-            out["knowledge_hint"] = hint
-            # 只要发出了 hint 就落标记（无卡包也有 system_card 提示，同样别重复发）
-            db.mark_knowledge_hint(sid, _kkey)
-        # 上次走过的跳转步骤：纯参考，不自动执行。
-        # 每次跑同一条用例，AI 都要重新摸「更多按钮在哪、菜单里哪个是课程表」——
-        # 这些是机械跳转，finish 时已经导出到 steps.yaml，开场给它看。
-        # ★ 预期清单随 start 返回：执行时清单就在手边，不必再专门跑命令查。
-        #   勾到哪了由每次 check 的返回（remaining / remaining_ids / hint）顺带给出。
-        #   整条链路只有「check 顺手记一条」这一个判定动作，没有「专门检查」。
-        try:
-            _items = _checklist(db, sid)
-            if _items:
-                out["expect_items"] = [
-                    {"id": it["id"], "label": it["label"], "text": it["text"]}
-                    for it in _items
-                ]
-        except Exception:  # noqa: BLE001
-            pass
-        try:
-            steps = steps_hint(args.package, title, user_input)
-            if steps:
-                out["last_steps"] = steps
-        except Exception as e:  # noqa: BLE001
-            out.setdefault("warnings", []).append(f"步骤提示读取失败：{e}")
-        # ★ 翻转检测：同用例上次若 FAIL/BLOCKED，开场就把"上次为什么没过"摔给 Agent。
-        #   上次 FAIL → 本次判 PASS 时 check 会硬要求自检理由；BLOCKED → 只提醒。
-        try:
-            _rc = _reversal_context(db, sid)
-            if _rc and _rc.get("prev_status") in ("FAIL", "BLOCKED"):
-                _fails = [{"expect_id": k, "actual": (v.get("actual") or "")[:300]}
-                          for k, v in _rc["prev_findings"].items()
-                          if v.get("status") in ("FAIL", "BLOCKED")]
-                out["reversal_watch"] = {
-                    "prev_run": _rc["prev_id"],
-                    "prev_verdict": _rc["prev_status"],
-                    "prev_version": _rc["prev_version"],
-                    # ★ 复审缺口1：title 兜底命中的基准可信度有信号了 ——
-                    #   用例改名后 title 匹配会失配，Agent/WebUI 据此提示
-                    "matched_by": _rc.get("matched_by"),
-                    "prev_failures": _fails,
-                    "rule": ("本次若把上次 FAIL 的预期判 PASS，check 会要求 --reversal-why 自检，"
-                             "理由永久写进 finding note"),
-                }
-        except Exception:  # noqa: BLE001
-            pass
-        print(json.dumps(out, ensure_ascii=False))
+                _items = _checklist(db, sid)
+                if _items:
+                    out["expect_items"] = [
+                        {"id": it["id"], "label": it["label"], "text": it["text"]}
+                        for it in _items
+                    ]
+            except Exception as e:  # noqa: BLE001
+                out.setdefault("warnings", []).append(
+                    f"预期清单读取失败（{e}）——check / finish 会因同一原因被拒，先报给主 Agent")
+            try:
+                steps = steps_hint(args.package, title, user_input)
+                if steps:
+                    out["last_steps"] = steps
+            except Exception as e:  # noqa: BLE001
+                out.setdefault("warnings", []).append(f"步骤提示读取失败：{e}")
+            # ★ 翻转检测：同用例上次若 FAIL/BLOCKED，开场就把"上次为什么没过"摔给 Agent。
+            #   上次 FAIL → 本次判 PASS 时 check 会硬要求自检理由；BLOCKED → 只提醒。
+            try:
+                _rc = _reversal_context(db, sid)
+                if _rc and _rc.get("prev_status") in ("FAIL", "BLOCKED"):
+                    _fails = [{"expect_id": k, "actual": (v.get("actual") or "")[:300]}
+                              for k, v in _rc["prev_findings"].items()
+                              if v.get("status") in ("FAIL", "BLOCKED")]
+                    out["reversal_watch"] = {
+                        "prev_run": _rc["prev_id"],
+                        "prev_verdict": _rc["prev_status"],
+                        "prev_version": _rc["prev_version"],
+                        # ★ 复审缺口1：title 兜底命中的基准可信度有信号了 ——
+                        #   用例改名后 title 匹配会失配，Agent/WebUI 据此提示
+                        "matched_by": _rc.get("matched_by"),
+                        "prev_failures": _fails,
+                        "rule": ("本次若把上次 FAIL 的预期判 PASS，check 会要求 --reversal-why 自检，"
+                                 "理由永久写进 finding note"),
+                    }
+            except Exception:  # noqa: BLE001
+                pass
+            print(json.dumps(out, ensure_ascii=False))
+        except BaseException as _start_err:
+            _abort_started_session(db, sid, _start_err)
+            raise
     elif args.cmd == "finding":
         sid = _sid_or_exit(db, args)
         # ★ 有清单时 PASS 只能走 check：finding 没有「证据绑当帧 + 两次勾选之间
@@ -1381,8 +1597,16 @@ def main() -> None:
         _exp_text = maybe_file(args.expect)
         _eid, _elab = _resolve_expect_id(db, sid, _exp_text,
                                           getattr(args, "expect_id", None))
+        # ★ 翻转闸门（清单 #26）：finding 原来完全没有。无清单用例的 finding
+        #   往往没有 expect_id，没法逐条比，所以退到用例级：上次整条 FAIL、
+        #   这次写 PASS，同样要 --reversal-why。
+        _note = maybe_file(args.note)
+        _fwhy = (getattr(args, "reversal_why", "") or "").strip()
+        _marker = _case_level_reversal_gate(db, sid, args.status, _eid, _fwhy)
+        if _marker:
+            _note = f"{_note}；{_marker}" if _note.strip() else _marker
         fid = db.add_finding(sid, args.status, _exp_text,
-                             maybe_file(args.actual), maybe_file(args.note),
+                             maybe_file(args.actual), _note,
                              event_ids=args.event_id,
                              expect_id=_eid, expect_label=_elab)
         emit(True, {"finding_id": fid, "evidence_event_ids": args.event_id,
@@ -1431,6 +1655,9 @@ def main() -> None:
         _rev_ctx = _reversal_context(db, sid)
         _is_rev, _rev_pf, _rev_kind = _reversal_of(
             _rev_ctx, target["id"], args.status)
+        _unk = _reversal_unknown(_rev_ctx, args.status, args.reversal_why)
+        if _unk:
+            raise SystemExit(_unk)
         if _is_rev and _rev_kind == "FAIL" and not args.reversal_why.strip():
             raise SystemExit(
                 "第 %s 条上次判 FAIL，这次要判 PASS —— 必须先自检为什么翻转。\n"
@@ -1510,17 +1737,26 @@ def main() -> None:
                     f"第 {i} 项 status 不合法：{st!r}（可用 {'/'.join(STATUSES)}）")
             if not it.get("expect"):
                 raise SystemExit(f"第 {i} 项缺 expect")
+        _bwhy = (getattr(args, "reversal_why", "") or "").strip()
+        _resolved = []
+        for it in items:
+            _et = it.get("expect", "")
+            _eid, _elab = _resolve_expect_id(db, sid, _et, it.get("expect_id"))
+            # 翻转闸门先于任何写入：整批要么全写要么全不写
+            _mk = _case_level_reversal_gate(db, sid, it["status"], _eid, _bwhy)
+            _resolved.append((_et, _eid, _elab, _mk))
         ids = []
         _matched = []
-        for it in items:
+        for it, (_et, _eid, _elab, _mk) in zip(items, _resolved):
             ev = it.get("event_id") or it.get("event_ids") or []
             if isinstance(ev, int):
                 ev = [ev]
             ids.append([int(x) for x in ev])
-            _et = it.get("expect", "")
-            _eid, _elab = _resolve_expect_id(db, sid, _et, it.get("expect_id"))
+            _bn = it.get("note", "")
+            if _mk:
+                _bn = f"{_bn}；{_mk}" if str(_bn).strip() else _mk
             fid = db.add_finding(sid, it["status"], _et,
-                                 it.get("actual", ""), it.get("note", ""),
+                                 it.get("actual", ""), _bn,
                                  event_ids=ids[-1],
                                  expect_id=_eid, expect_label=_elab)
             _matched.append({"finding_id": fid, "expect_id": _eid,
@@ -1645,7 +1881,15 @@ def main() -> None:
         #   漏勾的预期 = "这条根本没验证" —— 按四态语义那是 BLOCKED，不是 PASS。
         #   放在 finish_session 之前拦：那一步已经会因「PASS 却含非 PASS finding」
         #   报错，但报的是内部口径，不如这里直接点名哪几条没勾。
-        _items = _checklist(db, sid)
+        #   清单解析失败时：判 PASS 必须拒绝（没法对账就不能放行，清单 #27）；
+        #   其它结论（FAIL/BLOCKED/ERROR）不依赖对账，允许收尾，只在 self_check 提一行。
+        _cl_err = ""
+        try:
+            _items = _checklist(db, sid)
+        except ExpectationParseError as _ce:
+            if args.status == "PASS":
+                raise
+            _items, _cl_err = [], str(_ce)
         _pend = _pending(_items)
         # ★ 兜底：即使绕过 check 直接塞了 PASS finding，只要它的 expect_id
         #   没对上清单里的任何一条，就不算「当前证据对上当前预期」，PASS 不收。
@@ -1689,14 +1933,27 @@ def main() -> None:
         # reversal_from 与结论同事务落库（review Minor-2），不再单独写
         ok = db.finish_session(sid, args.status, summary, args.package,
                                reversal_from=_rev_from)
+        # ★ 清单 #28：结论一提交就**立刻**摘指针。下面还有 ack / 异常标注 /
+        #   录屏收尾 / 统计等一长串提交后的步骤，任何一步抛异常都会让
+        #   指针留在盘上、指着一个已收尾的会话（僵尸指针）。按值抹：
+        #   收尾的号只有一个，不会抹到别人的排队号。
+        cleanup_warning = None
+        try:
+            drop_pointer_value(sid)
+        except (ValueError, OSError) as error:
+            cleanup_warning = f"Conclusion committed, but current pointer cleanup failed: {error}"
         # ★ ack 落库（2026-12-03 review O3）：ack 是「人看到告警仍坚持收尾」的
         #   审计记录 —— 落在结论之后，被前面任何闸门拒掉的 finish 不会留下
         #   半截 ack。且 ack 与"被确认的对象"必须同源：带了 --ack-crash 但
         #   其实没有崩溃字样命中（空操作）就不写 ack。
         _ack_crash = bool(args.ack_crash and _crash_hit)
         if _ack_crash:
-            db.log_event(sid, "ack", "finish", "finish 闸门人工确认",
-                         {"ack_crash": True})
+            try:
+                db.log_event(sid, "ack", "finish", "finish 闸门人工确认",
+                             {"ack_crash": True})
+            except Exception as _ack_err:  # noqa: BLE001  结论已落库，别因旁路台账挡收尾
+                cleanup_warning = ((cleanup_warning + "；" if cleanup_warning else "")
+                                   + f"ack 事件写入失败：{_ack_err}")
         # ★ 异常标注（用户提案 2026-12-04）：结论四档不动，这里把"跑的过程中
         #   特殊情况"聚合进 sessions.anomalies。必须跑在 export_steps **之前** ——
         #   翻转基准读的是旧 steps.yaml，导出会把它覆盖。标注失败只在 self_check
@@ -1713,20 +1970,19 @@ def main() -> None:
         #   正常一两秒，scrcpy 卡住时要等到 timeout。放在前面，
         #   这份等待就白压在最关键的"把结论存下来"上 —— 关窗、超时、崩溃，
         #   丢的是用例结论，而不是一段视频。
-        _video_result = (stop_video_recording(_video_dir, timeout=15)
-                         if _video_dir else {"stopped": False,
-                                             "reason": ("运行目录已不存在（stale run_id）"
-                                                        if _stale_run
-                                                        else "当前会话没有 run_id")})
-        cleanup_warning = None
-        # 按值抹（drop_pointer_value）而不是按 serial 猜文件：收尾的号只有一个，
-        # 值匹配就绝不可能抹到别人的排队号，也不怕写入/清除两头走了不同文件。
         try:
-            drop_pointer_value(sid)
-        except (ValueError, OSError) as error:
-            cleanup_warning = f"Conclusion committed, but current pointer cleanup failed: {error}"
+            _video_result = (stop_video_recording(_video_dir, timeout=15)
+                             if _video_dir else {"stopped": False,
+                                                 "reason": ("运行目录已不存在（stale run_id）"
+                                                            if _stale_run
+                                                            else "当前会话没有 run_id")})
+        except Exception as _ve:  # noqa: BLE001  结论已落库
+            _video_result = {"stopped": False, "reason": f"录屏收尾失败：{_ve}"}
         crash_n = _crash_n  # PASS 闸门处已算过，直接复用
-        stats = db.finding_stats(sid)
+        try:
+            stats = db.finding_stats(sid)
+        except Exception as _se:  # noqa: BLE001  结论已落库，统计失败不挡收尾
+            stats = {"error": str(_se)}
         self_check = []
         if _cs["other"]:
             self_check.append(
@@ -1744,6 +2000,8 @@ def main() -> None:
             self_check.append(
                 "ℹ️ 还有 %d 条预期没勾（%s）—— 判 PASS 时会被拦下"
                 % (len(_pend), "、".join(f"预期{it['label']}" for it in _pend)))
+        if _cl_err:
+            self_check.append(f"⚠ 预期清单解析失败，本次收尾没有做对账：{_cl_err}")
         if cleanup_warning:
             self_check.append(cleanup_warning)
         if _anom_err:
@@ -1754,7 +2012,10 @@ def main() -> None:
         # 操作效率自查（SKILL.md「执行节奏」）：
         # 只提示不阻断 —— 效率差不等于用例结论错，但**必须让人看见**，
         # 否则"跑得很脏"会悄悄过去（实测有的会话 44% 的 act 是无效试探）。
-        eff = db.efficiency_stats(sid)
+        try:
+            eff = db.efficiency_stats(sid)
+        except Exception:  # noqa: BLE001
+            eff = {"act": 0}
         if eff["act"]:
             if eff["observe"] >= eff["act"]:
                 self_check.append(
@@ -1816,7 +2077,7 @@ def main() -> None:
             if steps_note.startswith("assets/"):
                 out["steps_note"] = (
                     "已把本轮「锚点明确+落点可验」的跳转步骤导出。"
-                    "下次跑同一条用例可以直接照着点这几步，"
+                    "下次跑同一条用例，start 的 last_steps 会带上这条参考路线，"
                     "前置条件/造数据/判定不在里面（那些每次不一样）。")
         emit(True, out)
         # ★ 会话收尾 -> 会话号已在上面 `clear_current(sid)` 解绑：收尾之后任何
@@ -2205,7 +2466,30 @@ def main() -> None:
                      "会硬拦 start"),
         }, ensure_ascii=False, indent=2))
     elif args.cmd == "list":
-        print(json.dumps(db.list_sessions(20), ensure_ascii=False, indent=2))
+        # 有过滤条件时必须在全量里筛，否则「最近 20 条里没有」会被当成「没跑过」。
+        _filtered = bool(args.status or args.title_contains)
+        _explicit = args.limit is not None
+        _cap = (args.limit if _explicit else (0 if _filtered else 20))
+        _lim = 10**9 if (_cap == 0 or _filtered) else max(1, _cap)
+        _rows = db.list_sessions(_lim)
+        if args.status:
+            _rows = [r for r in _rows if r.get("status") == args.status]
+        if args.title_contains:
+            _rows = [r for r in _rows if args.title_contains in str(r.get("title") or "")]
+        if _cap:
+            _rows = _rows[:max(1, _cap)]
+        print(json.dumps(_rows, ensure_ascii=False, indent=2))
+    elif args.cmd == "stats":
+        from datetime import datetime as _dt
+        out = {"as_of": _dt.now().isoformat(timespec="seconds"), "db": str(DB_FILE)}
+        if args.efficiency is not None:
+            out["efficiency"] = db.efficiency_stats(args.efficiency)
+        elif args.flaky:
+            out["flaky_expects"] = db.flaky_expects(min_runs=args.min_runs)
+        else:
+            out["session_stats"] = db.session_stats()
+            out["note"] = "通过率分母只算 PASS / FAIL / BLOCKED；diag、abandon/reap 的 ERROR 不进分母"
+        print(json.dumps(out, ensure_ascii=False, indent=2))
     elif args.cmd == "current":
         print(json.dumps({"session_id": current_session()}, ensure_ascii=False))
 

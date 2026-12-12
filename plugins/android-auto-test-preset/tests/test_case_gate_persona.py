@@ -30,6 +30,9 @@ import io
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _skills_dir import skills_dir  # noqa: E402
+
 try:
     sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
 except (AttributeError, ValueError):
@@ -37,7 +40,7 @@ except (AttributeError, ValueError):
 
 ROOT = Path(__file__).resolve().parent.parent
 PERSONA = ROOT / "preset" / "cordis.patch.yml"
-CHECK = Path.home() / ".agents" / "skills" / "android-case-check" / "SKILL.md"
+CHECK = skills_dir() / "android-case-check" / "SKILL.md"
 
 PASS: list[str] = []
 FAIL: list[str] = []

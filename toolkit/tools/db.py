@@ -30,7 +30,7 @@
 
     run_history/<uuid>/
         evidence/           <- 每次运行的截图
-        timing/ calls/ recording_errors/
+        timing/ recording_errors/
 
   「一次运行 = 一个目录」的直觉还在，删一次运行 = 删目录 + 删库里对应行。
 """
@@ -749,12 +749,17 @@ class SessionDB:
         —— 旧行为 `title = NULL` 恒 NULL 还算安全，但两条空 title 的会话会
         互相匹配到错的基准。返回带 matched_by（case_id / title），上层可据此提示。
         排除自己和 running/diag。取 id 最大的一条 = 最近一次。
+
+        ★ 清单 #6：**不取 ERROR**。abandon / reap 收尾的会话落 ERROR、没有任何
+        预期结论，若它成了「上一次」，FAIL → abandon 重开 → PASS 时闸门看到的
+        是一个空基线，`--reversal-why` 被绕过。ERROR 本来就「不算用例结论」，
+        基线跳过它，继续往前找最近一次真正有结论的会话。
         """
         conn = self._conn()
         row = conn.execute(
             "SELECT id, case_id, title, status, summary, app_version, started_at"
             " FROM sessions WHERE id != ? AND COALESCE(kind,'test')='test'"
-            " AND status IN ('PASS','FAIL','BLOCKED','ERROR')"
+            " AND status IN ('PASS','FAIL','BLOCKED')"
             " AND ((CASE WHEN (SELECT case_id FROM sessions WHERE id=?) != ''"
             "       THEN case_id = (SELECT case_id FROM sessions WHERE id=?)"
             "       ELSE 0 END)"

@@ -21,7 +21,7 @@ stdlib 的 queue 模块）；数据外置到 `storage/queue/{SN}_query.txt`
   next   --serial SN                              # 下一条可派发编号 + 该道余量
   mark   --serial SN 89 doing                     # 派发前标记
   mark   --serial SN 89 done PASS #550            # 执行完，带真实会话号与结果
-  verify --serial SN                              # 与 test.db 对账（同编号取最后一次）
+  verify --serial SN                              # 与 test.db 对账：会话号、设备、结论（须等于 sessions.status）
   devices                                        # 各道的 doing/todo/hold/done 计数
 
 路径固定取本文件所在 toolkit 的上一层（`_TOOLKIT`）；`--root` 曾出现在
@@ -31,8 +31,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sqlite3
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -72,7 +74,21 @@ def _write_rows(serial: str, rows: list[list[str]]) -> None:
     p = path_for(serial)
     p.parent.mkdir(parents=True, exist_ok=True)
     body = "\n".join(" ".join(r) for r in rows) + ("\n" if rows else "")
-    p.write_text(body, encoding="utf-8")
+    # ★ 原子写（清单 #31）：先写同目录临时文件再 os.replace。原来直接
+    #   write_text，写到一半被杀/并发读会读到半截队列，丢掉后面的 todo 行。
+    fd, tmp = tempfile.mkstemp(prefix=p.name + ".", suffix=".tmp", dir=str(p.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as fh:
+            fh.write(body)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, p)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def _existing_ids(serial: str) -> set[str]:
@@ -132,7 +148,8 @@ def cmd_next(args: argparse.Namespace) -> int:
         "next": {"id": head[1], "file": head[2]} if head else None,
         "stale_doing": stale,
         "hint": (f"本道还剩 {len(todo)} 条。下一条：{head[1]} {head[2]}。"
-                 "先跑 `session.py doctor --serial <SN>`，✅ 才 mark doing→派发；不要结束回合。"
+                 "先跑 `session.py doctor --serial <SN>`，✅ 才 mark doing 并派发；"
+                 "派发之后结束本回合，等子 Agent 的完成通知，不要轮询、不要再查。"
                  if head else "本道无待派发条目。"),
     }, ensure_ascii=False, indent=2))
     return 0
@@ -169,7 +186,7 @@ def cmd_mark(args: argparse.Namespace) -> int:
 
 
 def cmd_verify(args: argparse.Namespace) -> int:
-    """与 test.db 对账：done 行的 #会话号 对应 sessions 里同标题的最后一次。"""
+    """与 test.db 对账：done 行的会话号必须在库里、设备归属一致、结论等于 sessions.status。"""
     serial = _safe_serial(args.serial)
     rows = _read_rows(serial)
     done = [r for r in rows if r[0] == "done" and len(r) >= 5]
@@ -194,9 +211,10 @@ def cmd_verify(args: argparse.Namespace) -> int:
         # 会话号必须是数字且存在于库里，且 device 属于该 serial（或空）
         row = None
         if sid_num.isdigit():
-            # 只取实际用到的列（早期库可能没有 status 列，别因它崩）。
+            cols = {c[1] for c in con.execute("PRAGMA table_info(sessions)")}
+            sel = "id,device,title" + (",status" if "status" in cols else "")
             row = con.execute(
-                "SELECT id,device,title FROM sessions WHERE id=?", (int(sid_num),)
+                f"SELECT {sel} FROM sessions WHERE id=?", (int(sid_num),)
             ).fetchone()
         if row is None:
             mismatch.append({"id": cid, "session": sid, "why": "会话号不在库中"})
@@ -205,8 +223,14 @@ def cmd_verify(args: argparse.Namespace) -> int:
             mismatch.append({"id": cid, "session": sid,
                              "why": f"会话设备 {row['device']} ≠ 队列 {serial}"})
             continue
-        # 状态对照：sessions.status 常见值为 'done'/'running'；done 行的状态字段是
-        # 子 Agent 的结果（PASS/FAIL），不强求与 sessions.status 字面一致。
+        # 结论对照：队列行里的结论必须等于该会话在库里的 status（大小写不敏感）。
+        if "status" not in row.keys():
+            mismatch.append({"id": cid, "session": sid,
+                             "why": "库里 sessions 表没有 status 列，无法核对结论"})
+            continue
+        if str(row["status"] or "").strip().upper() != str(status).strip().upper():
+            mismatch.append({"id": cid, "session": sid,
+                             "why": f"结论不一致：队列 {status} ≠ 库里 {row['status']}"})
     con.close()
     print(json.dumps({"serial": serial, "checked": len(done), "mismatch": mismatch},
                      ensure_ascii=False, indent=2))

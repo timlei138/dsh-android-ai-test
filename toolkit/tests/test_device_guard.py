@@ -168,7 +168,7 @@ def case_inherited_fd_cannot_reenter():
             assert "ACQUIRED" not in r.stdout, f"独立 open 竟拿到了锁: {r.stdout!r}"
             # ② 走 guard 的正式接口 → 也必须拒绝
             blob = (r.stdout or "") + (r.stderr or "")
-            assert "设备正被另一个进程操作" in blob, blob[:300]
+            assert "正被另一个进程操作" in blob, blob[:300]
         finally:
             holder.kill()
             holder.wait(timeout=10)
