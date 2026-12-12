@@ -410,6 +410,58 @@ def _():
         assert ctx and ctx["matched_by"] == "title", ctx
 
 
+def _batch_file(fx, status, expect="整体应能用", ev=None):
+    f = fx.root / "batch.json"
+    f.write_text(json.dumps([{"status": status, "expect": expect,
+                              "actual": "能打开了",
+                              "event_id": [ev] if ev else []}], ensure_ascii=False),
+                 encoding="utf-8")
+    return str(f)
+
+
+def _free_case_prev_fail(fx):
+    old = fx.session(status="running", title="自由文本用例B", case_id=None)
+    ev = fx.frame(old, "old01")
+    fx.db.add_finding(old, "FAIL", "整体应能用", "打不开", "", event_ids=[ev])
+    _mark(fx, old, "FAIL")
+    return fx.session(title="自由文本用例B", case_id=None)
+
+
+@case("★ P2 findings-batch：上次 FAIL、这次 PASS、没给 why → 拒绝且不写入")
+def _():
+    with _Fx() as fx:
+        fx.text = "自由文本用例，随便点点看能不能用"
+        new = _free_case_prev_fail(fx)
+        rc, data, out, err = fx.cli("findings-batch", "--file",
+                                    _batch_file(fx, "PASS"), sid=new)
+        assert rc != 0 and "翻转" in (out + err), (rc, out[-500:], err[-500:])
+        assert not fx.db.findings_of(new), "被拒后不应写入任何 finding"
+
+
+@case("★ P2 findings-batch：给了 --reversal-why → 放行并记翻转标记")
+def _():
+    with _Fx() as fx:
+        fx.text = "自由文本用例，随便点点看能不能用"
+        new = _free_case_prev_fail(fx)
+        ev = fx.frame(new, "new01")
+        rc, data, out, err = fx.cli("findings-batch", "--file",
+                                    _batch_file(fx, "PASS", ev=ev),
+                                    "--reversal-why", "研发修了", sid=new)
+        assert rc == 0, (rc, out[-500:], err[-500:])
+        note = fx.db.findings_of(new)[0]["note"] or ""
+        assert "【翻转自检】" in note and "研发修了" in note, note
+
+
+@case("P2 findings-batch：有预期清单时含 PASS 被拒")
+def _():
+    with _Fx() as fx:
+        new = fx.session()
+        assert sess._checklist(fx.db, new), "夹具用例应有预期清单"
+        rc, data, out, err = fx.cli("findings-batch", "--file",
+                                    _batch_file(fx, "PASS"), sid=new)
+        assert rc != 0 and "清单" in (out + err), (rc, out[-500:], err[-500:])
+
+
 def main() -> int:
     failed = []
     for name, fn in CASES:

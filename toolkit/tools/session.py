@@ -440,6 +440,45 @@ def _reversal_unknown(ctx: dict | None, target_status: str, why: str) -> str:
             % ctx["error"])
 
 
+def _case_level_reversal_gate(db, sid: int, status: str, eid, why: str) -> str:
+    """finding / findings-batch 共用的用例级翻转闸门。
+
+    放行返回翻转标记文本（无翻转返回空串）；该拒绝时直接 SystemExit。
+    """
+    if status != "PASS":
+        return ""
+    _fwhy = (why or "").strip()
+    _frc = _reversal_context(db, sid)
+    _unk = _reversal_unknown(_frc, status, _fwhy)
+    if _unk:
+        raise SystemExit(_unk)
+    _fprev = None
+    _fkind = None
+    if _frc and _frc.get("prev_id"):
+        if eid is not None:
+            _isrev, _fprev, _fkind = _reversal_of(_frc, eid, "PASS")
+            if not _isrev:
+                _fprev = None
+        elif _frc.get("prev_status") in ("FAIL", "BLOCKED"):
+            _fkind = _frc["prev_status"]
+            _fprev = {"actual": next(
+                (v.get("actual") for v in _frc["prev_findings"].values()
+                 if v.get("status") in ("FAIL", "BLOCKED")), "") or
+                (_frc.get("prev_summary") or "")}
+    if _fprev is None:
+        return ""
+    if _fkind == "FAIL" and not _fwhy:
+        raise SystemExit(
+            "这条用例上次判 FAIL，这次要写 PASS —— 必须先自检为什么翻转。\n"
+            "  上次 FAIL 的实际现象：%s\n"
+            "  用 --reversal-why \"本次版本 x→y，复现步骤已失效\" 写结论；"
+            "理由会永久记进 finding note。"
+            % ((_fprev.get("actual") or "")[:300]))
+    return (f"【翻转自检】上次(#{_frc['prev_id']}·{_fkind})"
+            f"：{(_fprev.get('actual') or '')[:120]}"
+            f"；本次判 PASS 的理由：{_fwhy or '（未写理由，BLOCKED→PASS 为软提醒）'}")
+
+
 def _reversal_of(ctx: dict | None, expect_id: int, target_status: str):
     """本次把第 expect_id 条判成 target_status，相对上次是否翻转。
     只关心 FAIL/BLOCKED → PASS。返回 (是否翻转, 上次那条 finding, 上次结论)。"""
@@ -1082,6 +1121,9 @@ def main() -> None:
     s.add_argument("--file", required=True,
                    help="JSON 文件：数组，每项 {status, expect, actual, "
                         "event_id:[..], note}")
+    s.add_argument("--reversal-why", default="", dest="reversal_why",
+                   help="上次 FAIL 这次含 PASS 时必填：为什么翻转的真 PASS 自检理由"
+                        "（与 finding 同一套用例级翻转闸门）")
     s.add_argument("--id", type=int, default=None, help="指定会话（默认当前）")
     s.add_argument("--handle", type=int, default=None,
                    help="派发话术里的会话句柄（handle=N）：与本次实际写入的会话"
@@ -1559,35 +1601,9 @@ def main() -> None:
         #   这次写 PASS，同样要 --reversal-why。
         _note = maybe_file(args.note)
         _fwhy = (getattr(args, "reversal_why", "") or "").strip()
-        if args.status == "PASS":
-            _frc = _reversal_context(db, sid)
-            _unk = _reversal_unknown(_frc, args.status, _fwhy)
-            if _unk:
-                raise SystemExit(_unk)
-            _fprev = None
-            if _frc and _frc.get("prev_id"):
-                if _eid is not None:
-                    _isrev, _fprev, _fkind = _reversal_of(_frc, _eid, "PASS")
-                    if not _isrev:
-                        _fprev = None
-                elif _frc.get("prev_status") in ("FAIL", "BLOCKED"):
-                    _fkind = _frc["prev_status"]
-                    _fprev = {"actual": next(
-                        (v.get("actual") for v in _frc["prev_findings"].values()
-                         if v.get("status") in ("FAIL", "BLOCKED")), "") or
-                        (_frc.get("prev_summary") or "")}
-            if _fprev is not None:
-                if _fkind == "FAIL" and not _fwhy:
-                    raise SystemExit(
-                        "这条用例上次判 FAIL，这次要写 PASS —— 必须先自检为什么翻转。\n"
-                        "  上次 FAIL 的实际现象：%s\n"
-                        "  用 --reversal-why \"本次版本 x→y，复现步骤已失效\" 写结论；"
-                        "理由会永久记进 finding note。"
-                        % ((_fprev.get("actual") or "")[:300]))
-                _marker = (f"【翻转自检】上次(#{_frc['prev_id']}·{_fkind})"
-                           f"：{(_fprev.get('actual') or '')[:120]}"
-                           f"；本次判 PASS 的理由：{_fwhy or '（未写理由，BLOCKED→PASS 为软提醒）'}")
-                _note = f"{_note}；{_marker}" if _note.strip() else _marker
+        _marker = _case_level_reversal_gate(db, sid, args.status, _eid, _fwhy)
+        if _marker:
+            _note = f"{_note}；{_marker}" if _note.strip() else _marker
         fid = db.add_finding(sid, args.status, _exp_text,
                              maybe_file(args.actual), _note,
                              event_ids=args.event_id,
@@ -1720,17 +1736,26 @@ def main() -> None:
                     f"第 {i} 项 status 不合法：{st!r}（可用 {'/'.join(STATUSES)}）")
             if not it.get("expect"):
                 raise SystemExit(f"第 {i} 项缺 expect")
+        _bwhy = (getattr(args, "reversal_why", "") or "").strip()
+        _resolved = []
+        for it in items:
+            _et = it.get("expect", "")
+            _eid, _elab = _resolve_expect_id(db, sid, _et, it.get("expect_id"))
+            # 翻转闸门先于任何写入：整批要么全写要么全不写
+            _mk = _case_level_reversal_gate(db, sid, it["status"], _eid, _bwhy)
+            _resolved.append((_et, _eid, _elab, _mk))
         ids = []
         _matched = []
-        for it in items:
+        for it, (_et, _eid, _elab, _mk) in zip(items, _resolved):
             ev = it.get("event_id") or it.get("event_ids") or []
             if isinstance(ev, int):
                 ev = [ev]
             ids.append([int(x) for x in ev])
-            _et = it.get("expect", "")
-            _eid, _elab = _resolve_expect_id(db, sid, _et, it.get("expect_id"))
+            _bn = it.get("note", "")
+            if _mk:
+                _bn = f"{_bn}；{_mk}" if str(_bn).strip() else _mk
             fid = db.add_finding(sid, it["status"], _et,
-                                 it.get("actual", ""), it.get("note", ""),
+                                 it.get("actual", ""), _bn,
                                  event_ids=ids[-1],
                                  expect_id=_eid, expect_label=_elab)
             _matched.append({"finding_id": fid, "expect_id": _eid,
