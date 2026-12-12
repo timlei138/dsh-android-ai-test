@@ -28,13 +28,16 @@ import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _skills_dir import skills_dir  # noqa: E402
+
 # Windows 控制台默认 GBK，打印 ✅ / → 这类字符会 UnicodeEncodeError。
 try:
     sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
 except (AttributeError, ValueError):
     pass
 
-SKILLS = Path.home() / ".agents" / "skills"
+SKILLS = skills_dir()
 CHECK = SKILLS / "android-case-check" / "SKILL.md"
 
 PASS: list[str] = []
