@@ -17,7 +17,7 @@ import re
 import sys
 from pathlib import Path
 
-from common import (case_expectations, emit, find_case_file_by_ref,
+from common import (ExpectationParseError, case_expectations, emit, find_case_file_by_ref,
                     knowledge_hint, knowledge_hint_key, match_expect_id, resolve_case_stem,
                     steps_hint)
 import sqlite3
@@ -326,7 +326,9 @@ def _checklist(db, session_id: int) -> list[dict]:
     原文里解析不出预期段时返回 `[]`（调用方按「无可对账清单」处理）。
     """
     row = db.get_session(session_id) or {}
-    exps = case_expectations(row.get("user_input"))
+    # strict：解析抛错要抛出来（清单 #27），不能和「没有预期段」都变成空清单、
+    # 让 finish 的对账整条跳过。
+    exps = case_expectations(row.get("user_input"), strict=True)
     if not exps:
         return []
     hits = {f.get("expect_id"): f for f in db.findings_of(session_id)
@@ -449,6 +451,22 @@ def _reversal_of(ctx: dict | None, expect_id: int, target_status: str):
     if st in ("FAIL", "BLOCKED"):
         return True, pf, st
     return False, None, ""
+
+
+def _abort_started_session(db, sid: int, err: BaseException) -> None:
+    """start 建好会话之后中途失败：把它按 ERROR 作废并摘掉指针（清单 #28）。
+
+    尽力而为，自己不许再抛：这是在错误路径上，真正的异常要原样往外抛。
+    """
+    try:
+        db.finish_session(sid, "ERROR",
+                          f"start 中途失败，自动作废：{type(err).__name__}: {err}"[:500])
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        drop_pointer_value(sid)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def _running_on_device(db, device: str | None) -> tuple[int | None, dict | None]:
@@ -1273,224 +1291,232 @@ def main() -> None:
         print(json.dumps({"sid": sid, "handle": str(sid),
                           "note": "每次设备调用带 handle=这个sid；会话收尾后句柄即失效"},
                          ensure_ascii=False))
-        if args.package:
-            # 显式声明优先：首个 observe 的 backfill 不会覆盖已有值
-            db.set_package(sid, args.package)
-        related = [x.strip() for x in args.related.split(",") if x.strip()]
-        if related:
-            db.set_related(sid, related)
-        # 扩 logcat 缓冲区防冲（-G 5M）+ 清 crash 缓冲区归因；设备不在也不影响建会话
-        from common import try_connect
-        d = try_connect(args.device)
-        if d is not None:
-            notes = []
-            for cmd, okmsg in (("logcat -G 5M", "logcat 缓冲区已扩到 5M"),
-                               ("logcat -b crash -c", "crash 缓冲区已清空")):
+        # ★ 清单 #28：会话已经建好、指针已写，此后任何一步抛异常都会留下
+        #   一个没人收尾的 running 会话 + 一条指向它的僵尸指针（并且占着设备）。
+        #   这里兜住：异常时把会话按 ERROR 作废、摘掉指针，再原样抛出。
+        try:
+            if args.package:
+                # 显式声明优先：首个 observe 的 backfill 不会覆盖已有值
+                db.set_package(sid, args.package)
+            related = [x.strip() for x in args.related.split(",") if x.strip()]
+            if related:
+                db.set_related(sid, related)
+            # 扩 logcat 缓冲区防冲（-G 5M）+ 清 crash 缓冲区归因；设备不在也不影响建会话
+            from common import try_connect
+            d = try_connect(args.device)
+            if d is not None:
+                notes = []
+                for cmd, okmsg in (("logcat -G 5M", "logcat 缓冲区已扩到 5M"),
+                                   ("logcat -b crash -c", "crash 缓冲区已清空")):
+                    try:
+                        d.shell(cmd)
+                        notes.append(okmsg)
+                    except Exception:
+                        notes.append(f"{cmd} 失败（可手动 logcat.py setup / clear）")
+
+                # ★ 翻转检测：记录被测 App 版本 —— 上次 FAIL 这次 PASS 时，
+                #   "版本变没变"是判断真修好还是假 PASS 的客观锚点（不靠 AI 记忆）。
                 try:
-                    d.shell(cmd)
-                    notes.append(okmsg)
-                except Exception:
-                    notes.append(f"{cmd} 失败（可手动 logcat.py setup / clear）")
+                    # ★ review：u2 的 shell() 返回 ShellResponse 对象（truthy），不是 str ——
+                    #   直接把它给 re.search 会 TypeError 然后被 except 吞掉，版本锚点静默失效。
+                    #   取 .output（与 common.capture 前景、state._perm_granted 同口径）。
+                    _ver_txt = (d.shell(f"dumpsys package {args.package}").output or "") if args.package else ""
+                    _vm = re.search(r"versionName=([^\s]+)", _ver_txt or "")
+                    if _vm:
+                        db.set_app_version(sid, _vm.group(1))
+                        notes.append(f"被测版本 {_vm.group(1)}")
+                except Exception as _ver_err:  # noqa: BLE001
+                    notes.append(f"被测版本读取失败：{_ver_err}")
 
-            # ★ 翻转检测：记录被测 App 版本 —— 上次 FAIL 这次 PASS 时，
-            #   "版本变没变"是判断真修好还是假 PASS 的客观锚点（不靠 AI 记忆）。
-            try:
-                # ★ review：u2 的 shell() 返回 ShellResponse 对象（truthy），不是 str ——
-                #   直接把它给 re.search 会 TypeError 然后被 except 吞掉，版本锚点静默失效。
-                #   取 .output（与 common.capture 前景、state._perm_granted 同口径）。
-                _ver_txt = (d.shell(f"dumpsys package {args.package}").output or "") if args.package else ""
-                _vm = re.search(r"versionName=([^\s]+)", _ver_txt or "")
-                if _vm:
-                    db.set_app_version(sid, _vm.group(1))
-                    notes.append(f"被测版本 {_vm.group(1)}")
-            except Exception as _ver_err:  # noqa: BLE001
-                notes.append(f"被测版本读取失败：{_ver_err}")
-
-            # ── 屏幕常亮：测试过程中不许灭屏 ────────────────────────────
-            # 灭屏的代价不是「白等」那么简单：屏幕一黑，UI 树和截图都拿不到，
-            # AI 会判成「控件找不到」，然后按 2 次上限记 BLOCKED —— 一条用例
-            # 就这么废了，而真实原因只是设备省电。
-            #
-            # `svc power stayon true` 对应「充电时不锁屏」，插着 USB 就一直亮。
-            # **开了不还原**（用户 2026-11-06 的裁决：「只开不管，一直保持常亮」）：
-            # 还原反而会在收尾和下一轮开工之间留一个灭屏窗口。
-            # 失败不阻断开工 —— 屏幕设置不成功也该把用例跑完，只在 note 里写明。
-            try:
-                d.shell("svc power stayon true")
-                notes.append("屏幕常亮已开启（stayon true）")
-            except Exception as e:  # noqa: BLE001
-                notes.append(f"屏幕常亮设置失败：{e}（跑的过程中可能灭屏）")
-
-            # ── u2 输入法：换成 AdbKeyboard 并设为默认 ──────────────────
-            # 为什么在开场做（2026-11-05）：换新设备、做过 OTA、或用户手动切回
-            # 搜狗之后，`send_keys(clear=True)` 会直接抛
-            #   AdbBroadcastError: ADB_KEYBOARD_CLEAR_TEXT failed: Attempt to read
-            #   from field 'ExtractedText.text' on a null object reference
-            # 这个报错出现在 act 的输出里，AI 很容易误判成「控件坏了」，
-            # 然后按「同一目标最多试 2 次」记 BLOCKED —— 实际是环境没准备。
-            #
-            # 用 u2 自带能力（_input.py:49 set_input_ime）：没装就先装
-            # （内置 assets/app-uiautomator.apk），装了就 ime enable/set +
-            # settings put secure default_input_method。已就绪时只花 ~145ms。
-            # 不自己在 connect() 里做 —— 那是每次工具调用都付的代价。
-            try:
-                d.set_input_ime(True)
-                notes.append(f"输入法已就绪（{d.current_ime()}）")
-            except Exception as e:  # noqa: BLE001
-                notes.append(f"输入法设置失败：{e}（会打不了字，先手动确认设备输入法）")
-            device_note = "；".join(notes)
-        else:
-            device_note = "设备未连接（连上后手动跑 logcat.py setup + logcat.py clear）"
-        if _device_offline_note:
-            device_note = device_note + "；" + _device_offline_note
-
-        # ── 冷启动复位：把起点钉死在「App 冷启动后的首页」────────────────
-        # 为什么默认做（2026-10-15 定）：起点如果取决于「上一次停在哪个界面」，
-        # 那么用例 YAML 的步骤顺序就没法直接用 —— 复跑时设备可能停在链路中间，
-        # 判据对不上，只能靠人去「迁就设备现在在哪」（这正是「融合」要解决的问题）。
-        # 冷启动把这个问题从根上消掉：**不管上次停在哪，冷启动后一定在首页**，
-        # 于是「从首页按固定路径走到 s1」成为可能，YAML 顺序即可直接执行。
-        #
-        # ⚠️ 只 force-stop（关进程），**不清数据**。
-        # 「清数据」（pm clear / pm revoke）是**用例明确要求**时才做的事
-        # （如「首次使用」「清除日历的数据」「测首次授权」）——见 SKILL「清理的范围跟着用例走」。
-        # 拿 pm clear 当默认复位＝拿大锤砸一切：会清掉本用例要用的前置数据。
-        restart_note = None
-        pkg = args.package
-        # ★ 结构化回报「这次有没有冷启动」（清单 #11）：原来只混在 note 长句里，
-        #   而且只有传了 --package 才会冷启动——执行者看不到「没冷启动」这件事，
-        #   以为设备还停在原页面。
-        cold_start = {"done": False, "reason": ""}
-        if args.no_restart:
-            cold_start["reason"] = "传了 --no-restart，已跳过冷启动，起点不固定"
-        elif not pkg:
-            cold_start["reason"] = ("没传 --package，未冷启动（同时拿不到 last_steps、"
-                                    "app_version 为空、崩溃归因可能记成其它进程）")
-        elif d is None:
-            cold_start["reason"] = "设备未连接，未冷启动"
-        if d is not None and pkg and not args.no_restart:
-            try:
-                d.app_stop(pkg)
-                d.app_start(pkg)
-                cold_start = {"done": True, "reason": f"已 force-stop + 启动 {pkg}（不清数据）"}
-                restart_note = f"已冷启动复位 {pkg}（起点固定为 App 首页）"
-                # ★ 落位自动确认（2026-12-04 裁决：这是工具行为，不归知识卡管）。
-                #   start 自己看清"落到哪了"并把 activity 落 note 事件——
-                #   steps.yaml 的「起始页面」从这里锚定（export_steps 取首条带
-                #   activity 的事件），执行者不再需要为"确认在哪"补拍一帧。
-                #   未落位（隐私弹框/锁屏/启动慢）才由它明确指示"先 observe 一帧"。
+                # ── 屏幕常亮：测试过程中不许灭屏 ────────────────────────────
+                # 灭屏的代价不是「白等」那么简单：屏幕一黑，UI 树和截图都拿不到，
+                # AI 会判成「控件找不到」，然后按 2 次上限记 BLOCKED —— 一条用例
+                # 就这么废了，而真实原因只是设备省电。
+                #
+                # `svc power stayon true` 对应「充电时不锁屏」，插着 USB 就一直亮。
+                # **开了不还原**（用户 2026-11-06 的裁决：「只开不管，一直保持常亮」）：
+                # 还原反而会在收尾和下一轮开工之间留一个灭屏窗口。
+                # 失败不阻断开工 —— 屏幕设置不成功也该把用例跑完，只在 note 里写明。
                 try:
-                    import time as _t
-                    _t.sleep(1.2)
-                    cur = d.app_current() or {}
-                    fa = f"{cur.get('package') or '?'}/{cur.get('activity') or '?'}"
-                    db.log_event(sid, "note", "session", f"冷启动落位 {fa}",
-                                 {"activity": fa, "package": cur.get("package")})
-                    if cur.get("package") == pkg:
-                        restart_note = (f"已冷启动复位 {pkg}，落位确认 {fa}"
-                                        "——start 已代查，无需再拍帧确认在哪；"
-                                        "要当前页 rid 清单才 observe，且只拍一次")
-                    else:
-                        restart_note = (f"已冷启动复位 {pkg}，但**未落位**：前台是 {fa}"
-                                        "（隐私弹框/锁屏/启动慢都可能）——"
-                                        "先 observe 一帧处理，再开始用例")
-                except Exception:  # noqa: BLE001  探测失败不拖垮 start
-                    pass
-            except Exception as e:  # noqa: BLE001
-                cold_start = {"done": False, "reason": f"冷启动失败：{e}"}
-                restart_note = f"冷启动复位失败：{e}（起点未固定，需自行确认当前界面）"
-        elif args.no_restart:
-            restart_note = "已跳过冷启动复位（--no-restart），**起点不固定**，需自行确认当前界面"
-        if restart_note:
-            device_note = f"{device_note}；{restart_note}"
+                    d.shell("svc power stayon true")
+                    notes.append("屏幕常亮已开启（stayon true）")
+                except Exception as e:  # noqa: BLE001
+                    notes.append(f"屏幕常亮设置失败：{e}（跑的过程中可能灭屏）")
 
-        # 录屏在 App 冷启动后开始，落入本次唯一 run_history 目录。
-        # 录屏是辅助证据；环境不支持时只提示，不阻断测试用例。
-        video_note = "录屏未启动（设备未连接）"
-        if d is not None:
+                # ── u2 输入法：换成 AdbKeyboard 并设为默认 ──────────────────
+                # 为什么在开场做（2026-11-05）：换新设备、做过 OTA、或用户手动切回
+                # 搜狗之后，`send_keys(clear=True)` 会直接抛
+                #   AdbBroadcastError: ADB_KEYBOARD_CLEAR_TEXT failed: Attempt to read
+                #   from field 'ExtractedText.text' on a null object reference
+                # 这个报错出现在 act 的输出里，AI 很容易误判成「控件坏了」，
+                # 然后按「同一目标最多试 2 次」记 BLOCKED —— 实际是环境没准备。
+                #
+                # 用 u2 自带能力（_input.py:49 set_input_ime）：没装就先装
+                # （内置 assets/app-uiautomator.apk），装了就 ime enable/set +
+                # settings put secure default_input_method。已就绪时只花 ~145ms。
+                # 不自己在 connect() 里做 —— 那是每次工具调用都付的代价。
+                try:
+                    d.set_input_ime(True)
+                    notes.append(f"输入法已就绪（{d.current_ime()}）")
+                except Exception as e:  # noqa: BLE001
+                    notes.append(f"输入法设置失败：{e}（会打不了字，先手动确认设备输入法）")
+                device_note = "；".join(notes)
+            else:
+                device_note = "设备未连接（连上后手动跑 logcat.py setup + logcat.py clear）"
+            if _device_offline_note:
+                device_note = device_note + "；" + _device_offline_note
+
+            # ── 冷启动复位：把起点钉死在「App 冷启动后的首页」────────────────
+            # 为什么默认做（2026-10-15 定）：起点如果取决于「上一次停在哪个界面」，
+            # 那么用例 YAML 的步骤顺序就没法直接用 —— 复跑时设备可能停在链路中间，
+            # 判据对不上，只能靠人去「迁就设备现在在哪」（这正是「融合」要解决的问题）。
+            # 冷启动把这个问题从根上消掉：**不管上次停在哪，冷启动后一定在首页**，
+            # 于是「从首页按固定路径走到 s1」成为可能，YAML 顺序即可直接执行。
+            #
+            # ⚠️ 只 force-stop（关进程），**不清数据**。
+            # 「清数据」（pm clear / pm revoke）是**用例明确要求**时才做的事
+            # （如「首次使用」「清除日历的数据」「测首次授权」）——见 SKILL「清理的范围跟着用例走」。
+            # 拿 pm clear 当默认复位＝拿大锤砸一切：会清掉本用例要用的前置数据。
+            restart_note = None
+            pkg = args.package
+            # ★ 结构化回报「这次有没有冷启动」（清单 #11）：原来只混在 note 长句里，
+            #   而且只有传了 --package 才会冷启动——执行者看不到「没冷启动」这件事，
+            #   以为设备还停在原页面。
+            cold_start = {"done": False, "reason": ""}
+            if args.no_restart:
+                cold_start["reason"] = "传了 --no-restart，已跳过冷启动，起点不固定"
+            elif not pkg:
+                cold_start["reason"] = ("没传 --package，未冷启动（同时拿不到 last_steps、"
+                                        "app_version 为空、崩溃归因可能记成其它进程）")
+            elif d is None:
+                cold_start["reason"] = "设备未连接，未冷启动"
+            if d is not None and pkg and not args.no_restart:
+                try:
+                    d.app_stop(pkg)
+                    d.app_start(pkg)
+                    cold_start = {"done": True, "reason": f"已 force-stop + 启动 {pkg}（不清数据）"}
+                    restart_note = f"已冷启动复位 {pkg}（起点固定为 App 首页）"
+                    # ★ 落位自动确认（2026-12-04 裁决：这是工具行为，不归知识卡管）。
+                    #   start 自己看清"落到哪了"并把 activity 落 note 事件——
+                    #   steps.yaml 的「起始页面」从这里锚定（export_steps 取首条带
+                    #   activity 的事件），执行者不再需要为"确认在哪"补拍一帧。
+                    #   未落位（隐私弹框/锁屏/启动慢）才由它明确指示"先 observe 一帧"。
+                    try:
+                        import time as _t
+                        _t.sleep(1.2)
+                        cur = d.app_current() or {}
+                        fa = f"{cur.get('package') or '?'}/{cur.get('activity') or '?'}"
+                        db.log_event(sid, "note", "session", f"冷启动落位 {fa}",
+                                     {"activity": fa, "package": cur.get("package")})
+                        if cur.get("package") == pkg:
+                            restart_note = (f"已冷启动复位 {pkg}，落位确认 {fa}"
+                                            "——start 已代查，无需再拍帧确认在哪；"
+                                            "要当前页 rid 清单才 observe，且只拍一次")
+                        else:
+                            restart_note = (f"已冷启动复位 {pkg}，但**未落位**：前台是 {fa}"
+                                            "（隐私弹框/锁屏/启动慢都可能）——"
+                                            "先 observe 一帧处理，再开始用例")
+                    except Exception:  # noqa: BLE001  探测失败不拖垮 start
+                        pass
+                except Exception as e:  # noqa: BLE001
+                    cold_start = {"done": False, "reason": f"冷启动失败：{e}"}
+                    restart_note = f"冷启动复位失败：{e}（起点未固定，需自行确认当前界面）"
+            elif args.no_restart:
+                restart_note = "已跳过冷启动复位（--no-restart），**起点不固定**，需自行确认当前界面"
+            if restart_note:
+                device_note = f"{device_note}；{restart_note}"
+
+            # 录屏在 App 冷启动后开始，落入本次唯一 run_history 目录。
+            # 录屏是辅助证据；环境不支持时只提示，不阻断测试用例。
+            video_note = "录屏未启动（设备未连接）"
+            if d is not None:
+                try:
+                    _serial = args.device or getattr(d, "serial", None)
+                    _size = d.window_size()
+                    _video = start_video_recording(_serial, current_record_dir(), _size)
+                    video_note = ("录屏已启动"
+                                  if _video.get("started")
+                                  else f"录屏未启动：{_video.get('reason') or '未知原因'}")
+                except Exception as _video_error:
+                    video_note = f"录屏未启动：{_video_error}"
+            device_note = f"{device_note}；{video_note}"
+
+            (STORAGE_DIR / f".crash_seen_{sid}").unlink(missing_ok=True)
+            out = {"ok": True, "session_id": sid, "related": related,
+                   "cold_start": cold_start,
+                   "note": f"后续 observe/act/read 自动记入本会话；{device_note}"}
+            if not args.package:
+                out.setdefault("warnings", []).append(
+                    "start 没带 --package：不冷启动、拿不到 last_steps、app_version 为空，"
+                    "被测包崩溃还可能被记成其它进程。派发话术应带 --package 和 --device")
+
+            # ★ 环境探测：告诉 AI 这台机器上该用什么 shell 语法。
+            #
+            #   用户要求：「skills 应该能够根据当前用户的设备情况。
+            #             自动调整命令的格式和写法。而不是我们强制限定死。」
+            #
+            #   所以不是让 AI 自己猜、也不是在 SKILL 里写死"Windows 用 PS"，
+            #   而是在开场把探测结果直接给它。
+            out["env"] = detect_shell()
+            # 知识卡浮现：有卡就提示路径 + 小节索引（按卡键去重，见 common.knowledge_hint_key）
+            #
+            # ★ N-05：去重键从「会话级布尔」改成「按卡」。这里 args.package 可能为空
+            #   （start 时还没看到设备），那就 key="" 不提示、不落标记，
+            #   留给第一个 observe 补 —— 与原来的行为一致。
+            _kkey = knowledge_hint_key(args.package)
+            hint = (knowledge_hint(args.package, shown_keys=db.knowledge_hint_keys(sid))
+                    if _kkey else None)
+            if hint:
+                out["knowledge_hint"] = hint
+                # 只要发出了 hint 就落标记（无卡包也有 system_card 提示，同样别重复发）
+                db.mark_knowledge_hint(sid, _kkey)
+            # 上次走过的跳转步骤：纯参考，不自动执行。
+            # 每次跑同一条用例，AI 都要重新摸「更多按钮在哪、菜单里哪个是课程表」——
+            # 这些是机械跳转，finish 时已经导出到 steps.yaml，开场给它看。
+            # ★ 预期清单随 start 返回：执行时清单就在手边，不必再专门跑命令查。
+            #   勾到哪了由每次 check 的返回（remaining / remaining_ids / hint）顺带给出。
+            #   整条链路只有「check 顺手记一条」这一个判定动作，没有「专门检查」。
             try:
-                _serial = args.device or getattr(d, "serial", None)
-                _size = d.window_size()
-                _video = start_video_recording(_serial, current_record_dir(), _size)
-                video_note = ("录屏已启动"
-                              if _video.get("started")
-                              else f"录屏未启动：{_video.get('reason') or '未知原因'}")
-            except Exception as _video_error:
-                video_note = f"录屏未启动：{_video_error}"
-        device_note = f"{device_note}；{video_note}"
-
-        (STORAGE_DIR / f".crash_seen_{sid}").unlink(missing_ok=True)
-        out = {"ok": True, "session_id": sid, "related": related,
-               "cold_start": cold_start,
-               "note": f"后续 observe/act/read 自动记入本会话；{device_note}"}
-        if not args.package:
-            out.setdefault("warnings", []).append(
-                "start 没带 --package：不冷启动、拿不到 last_steps、app_version 为空，"
-                "被测包崩溃还可能被记成其它进程。派发话术应带 --package 和 --device")
-
-        # ★ 环境探测：告诉 AI 这台机器上该用什么 shell 语法。
-        #
-        #   用户要求：「skills 应该能够根据当前用户的设备情况。
-        #             自动调整命令的格式和写法。而不是我们强制限定死。」
-        #
-        #   所以不是让 AI 自己猜、也不是在 SKILL 里写死"Windows 用 PS"，
-        #   而是在开场把探测结果直接给它。
-        out["env"] = detect_shell()
-        # 知识卡浮现：有卡就提示路径 + 小节索引（按卡键去重，见 common.knowledge_hint_key）
-        #
-        # ★ N-05：去重键从「会话级布尔」改成「按卡」。这里 args.package 可能为空
-        #   （start 时还没看到设备），那就 key="" 不提示、不落标记，
-        #   留给第一个 observe 补 —— 与原来的行为一致。
-        _kkey = knowledge_hint_key(args.package)
-        hint = (knowledge_hint(args.package, shown_keys=db.knowledge_hint_keys(sid))
-                if _kkey else None)
-        if hint:
-            out["knowledge_hint"] = hint
-            # 只要发出了 hint 就落标记（无卡包也有 system_card 提示，同样别重复发）
-            db.mark_knowledge_hint(sid, _kkey)
-        # 上次走过的跳转步骤：纯参考，不自动执行。
-        # 每次跑同一条用例，AI 都要重新摸「更多按钮在哪、菜单里哪个是课程表」——
-        # 这些是机械跳转，finish 时已经导出到 steps.yaml，开场给它看。
-        # ★ 预期清单随 start 返回：执行时清单就在手边，不必再专门跑命令查。
-        #   勾到哪了由每次 check 的返回（remaining / remaining_ids / hint）顺带给出。
-        #   整条链路只有「check 顺手记一条」这一个判定动作，没有「专门检查」。
-        try:
-            _items = _checklist(db, sid)
-            if _items:
-                out["expect_items"] = [
-                    {"id": it["id"], "label": it["label"], "text": it["text"]}
-                    for it in _items
-                ]
-        except Exception:  # noqa: BLE001
-            pass
-        try:
-            steps = steps_hint(args.package, title, user_input)
-            if steps:
-                out["last_steps"] = steps
-        except Exception as e:  # noqa: BLE001
-            out.setdefault("warnings", []).append(f"步骤提示读取失败：{e}")
-        # ★ 翻转检测：同用例上次若 FAIL/BLOCKED，开场就把"上次为什么没过"摔给 Agent。
-        #   上次 FAIL → 本次判 PASS 时 check 会硬要求自检理由；BLOCKED → 只提醒。
-        try:
-            _rc = _reversal_context(db, sid)
-            if _rc and _rc.get("prev_status") in ("FAIL", "BLOCKED"):
-                _fails = [{"expect_id": k, "actual": (v.get("actual") or "")[:300]}
-                          for k, v in _rc["prev_findings"].items()
-                          if v.get("status") in ("FAIL", "BLOCKED")]
-                out["reversal_watch"] = {
-                    "prev_run": _rc["prev_id"],
-                    "prev_verdict": _rc["prev_status"],
-                    "prev_version": _rc["prev_version"],
-                    # ★ 复审缺口1：title 兜底命中的基准可信度有信号了 ——
-                    #   用例改名后 title 匹配会失配，Agent/WebUI 据此提示
-                    "matched_by": _rc.get("matched_by"),
-                    "prev_failures": _fails,
-                    "rule": ("本次若把上次 FAIL 的预期判 PASS，check 会要求 --reversal-why 自检，"
-                             "理由永久写进 finding note"),
-                }
-        except Exception:  # noqa: BLE001
-            pass
-        print(json.dumps(out, ensure_ascii=False))
+                _items = _checklist(db, sid)
+                if _items:
+                    out["expect_items"] = [
+                        {"id": it["id"], "label": it["label"], "text": it["text"]}
+                        for it in _items
+                    ]
+            except Exception as e:  # noqa: BLE001
+                out.setdefault("warnings", []).append(
+                    f"预期清单读取失败（{e}）——check / finish 会因同一原因被拒，先报给主 Agent")
+            try:
+                steps = steps_hint(args.package, title, user_input)
+                if steps:
+                    out["last_steps"] = steps
+            except Exception as e:  # noqa: BLE001
+                out.setdefault("warnings", []).append(f"步骤提示读取失败：{e}")
+            # ★ 翻转检测：同用例上次若 FAIL/BLOCKED，开场就把"上次为什么没过"摔给 Agent。
+            #   上次 FAIL → 本次判 PASS 时 check 会硬要求自检理由；BLOCKED → 只提醒。
+            try:
+                _rc = _reversal_context(db, sid)
+                if _rc and _rc.get("prev_status") in ("FAIL", "BLOCKED"):
+                    _fails = [{"expect_id": k, "actual": (v.get("actual") or "")[:300]}
+                              for k, v in _rc["prev_findings"].items()
+                              if v.get("status") in ("FAIL", "BLOCKED")]
+                    out["reversal_watch"] = {
+                        "prev_run": _rc["prev_id"],
+                        "prev_verdict": _rc["prev_status"],
+                        "prev_version": _rc["prev_version"],
+                        # ★ 复审缺口1：title 兜底命中的基准可信度有信号了 ——
+                        #   用例改名后 title 匹配会失配，Agent/WebUI 据此提示
+                        "matched_by": _rc.get("matched_by"),
+                        "prev_failures": _fails,
+                        "rule": ("本次若把上次 FAIL 的预期判 PASS，check 会要求 --reversal-why 自检，"
+                                 "理由永久写进 finding note"),
+                    }
+            except Exception:  # noqa: BLE001
+                pass
+            print(json.dumps(out, ensure_ascii=False))
+        except BaseException as _start_err:
+            _abort_started_session(db, sid, _start_err)
+            raise
     elif args.cmd == "finding":
         sid = _sid_or_exit(db, args)
         # ★ 有清单时 PASS 只能走 check：finding 没有「证据绑当帧 + 两次勾选之间
@@ -1805,7 +1831,15 @@ def main() -> None:
         #   漏勾的预期 = "这条根本没验证" —— 按四态语义那是 BLOCKED，不是 PASS。
         #   放在 finish_session 之前拦：那一步已经会因「PASS 却含非 PASS finding」
         #   报错，但报的是内部口径，不如这里直接点名哪几条没勾。
-        _items = _checklist(db, sid)
+        #   清单解析失败时：判 PASS 必须拒绝（没法对账就不能放行，清单 #27）；
+        #   其它结论（FAIL/BLOCKED/ERROR）不依赖对账，允许收尾，只在 self_check 提一行。
+        _cl_err = ""
+        try:
+            _items = _checklist(db, sid)
+        except ExpectationParseError as _ce:
+            if args.status == "PASS":
+                raise
+            _items, _cl_err = [], str(_ce)
         _pend = _pending(_items)
         # ★ 兜底：即使绕过 check 直接塞了 PASS finding，只要它的 expect_id
         #   没对上清单里的任何一条，就不算「当前证据对上当前预期」，PASS 不收。
@@ -1849,14 +1883,27 @@ def main() -> None:
         # reversal_from 与结论同事务落库（review Minor-2），不再单独写
         ok = db.finish_session(sid, args.status, summary, args.package,
                                reversal_from=_rev_from)
+        # ★ 清单 #28：结论一提交就**立刻**摘指针。下面还有 ack / 异常标注 /
+        #   录屏收尾 / 统计等一长串提交后的步骤，任何一步抛异常都会让
+        #   指针留在盘上、指着一个已收尾的会话（僵尸指针）。按值抹：
+        #   收尾的号只有一个，不会抹到别人的排队号。
+        cleanup_warning = None
+        try:
+            drop_pointer_value(sid)
+        except (ValueError, OSError) as error:
+            cleanup_warning = f"Conclusion committed, but current pointer cleanup failed: {error}"
         # ★ ack 落库（2026-12-03 review O3）：ack 是「人看到告警仍坚持收尾」的
         #   审计记录 —— 落在结论之后，被前面任何闸门拒掉的 finish 不会留下
         #   半截 ack。且 ack 与"被确认的对象"必须同源：带了 --ack-crash 但
         #   其实没有崩溃字样命中（空操作）就不写 ack。
         _ack_crash = bool(args.ack_crash and _crash_hit)
         if _ack_crash:
-            db.log_event(sid, "ack", "finish", "finish 闸门人工确认",
-                         {"ack_crash": True})
+            try:
+                db.log_event(sid, "ack", "finish", "finish 闸门人工确认",
+                             {"ack_crash": True})
+            except Exception as _ack_err:  # noqa: BLE001  结论已落库，别因旁路台账挡收尾
+                cleanup_warning = ((cleanup_warning + "；" if cleanup_warning else "")
+                                   + f"ack 事件写入失败：{_ack_err}")
         # ★ 异常标注（用户提案 2026-12-04）：结论四档不动，这里把"跑的过程中
         #   特殊情况"聚合进 sessions.anomalies。必须跑在 export_steps **之前** ——
         #   翻转基准读的是旧 steps.yaml，导出会把它覆盖。标注失败只在 self_check
@@ -1873,20 +1920,19 @@ def main() -> None:
         #   正常一两秒，scrcpy 卡住时要等到 timeout。放在前面，
         #   这份等待就白压在最关键的"把结论存下来"上 —— 关窗、超时、崩溃，
         #   丢的是用例结论，而不是一段视频。
-        _video_result = (stop_video_recording(_video_dir, timeout=15)
-                         if _video_dir else {"stopped": False,
-                                             "reason": ("运行目录已不存在（stale run_id）"
-                                                        if _stale_run
-                                                        else "当前会话没有 run_id")})
-        cleanup_warning = None
-        # 按值抹（drop_pointer_value）而不是按 serial 猜文件：收尾的号只有一个，
-        # 值匹配就绝不可能抹到别人的排队号，也不怕写入/清除两头走了不同文件。
         try:
-            drop_pointer_value(sid)
-        except (ValueError, OSError) as error:
-            cleanup_warning = f"Conclusion committed, but current pointer cleanup failed: {error}"
+            _video_result = (stop_video_recording(_video_dir, timeout=15)
+                             if _video_dir else {"stopped": False,
+                                                 "reason": ("运行目录已不存在（stale run_id）"
+                                                            if _stale_run
+                                                            else "当前会话没有 run_id")})
+        except Exception as _ve:  # noqa: BLE001  结论已落库
+            _video_result = {"stopped": False, "reason": f"录屏收尾失败：{_ve}"}
         crash_n = _crash_n  # PASS 闸门处已算过，直接复用
-        stats = db.finding_stats(sid)
+        try:
+            stats = db.finding_stats(sid)
+        except Exception as _se:  # noqa: BLE001  结论已落库，统计失败不挡收尾
+            stats = {"error": str(_se)}
         self_check = []
         if _cs["other"]:
             self_check.append(
@@ -1904,6 +1950,8 @@ def main() -> None:
             self_check.append(
                 "ℹ️ 还有 %d 条预期没勾（%s）—— 判 PASS 时会被拦下"
                 % (len(_pend), "、".join(f"预期{it['label']}" for it in _pend)))
+        if _cl_err:
+            self_check.append(f"⚠ 预期清单解析失败，本次收尾没有做对账：{_cl_err}")
         if cleanup_warning:
             self_check.append(cleanup_warning)
         if _anom_err:
@@ -1914,7 +1962,10 @@ def main() -> None:
         # 操作效率自查（SKILL.md「执行节奏」）：
         # 只提示不阻断 —— 效率差不等于用例结论错，但**必须让人看见**，
         # 否则"跑得很脏"会悄悄过去（实测有的会话 44% 的 act 是无效试探）。
-        eff = db.efficiency_stats(sid)
+        try:
+            eff = db.efficiency_stats(sid)
+        except Exception:  # noqa: BLE001
+            eff = {"act": 0}
         if eff["act"]:
             if eff["observe"] >= eff["act"]:
                 self_check.append(

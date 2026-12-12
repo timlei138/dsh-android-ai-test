@@ -840,11 +840,30 @@ def split_case_expectations(text: str) -> list[dict]:
     return out
 
 
-def case_expectations(case_md_text: str | None) -> list[dict]:
-    """`split_case_expectations` 的宽容包装：异常/空输入都返回 `[]`。"""
+class ExpectationParseError(ValueError):
+    """预期清单解析**失败**（不是「用例没写预期」）。
+
+    清单 #27：宽容包装把异常吞成 `[]`，而 `[]` 同时也表示「这条用例没有预期段」，
+    `finish` 看到空清单就整条跳过对账，等于解析一出错 PASS 闸门就消失。
+    这个异常是 ValueError 子类，`session.py` 的入口会把它当成被拒的输入报出来。
+    """
+
+
+def case_expectations(case_md_text: str | None, *, strict: bool = False) -> list[dict]:
+    """`split_case_expectations` 的包装。
+
+    默认宽容：异常/空输入都返回 `[]`（只用于「尽量给个编号」的场景）。
+    `strict=True`：解析**抛错**时抛 `ExpectationParseError`；空输入/没有预期段
+    仍返回 `[]`。需要对账的闸门（`session._checklist`）必须用 strict。
+    """
     try:
         return split_case_expectations(case_md_text or "")
-    except (re.error, TypeError, ValueError):
+    except (re.error, TypeError, ValueError) as error:
+        if strict:
+            raise ExpectationParseError(
+                f"用例预期清单解析失败（{type(error).__name__}: {error}）。"
+                "无法对账，不能继续；先把这条报错原样报给主 Agent，"
+                "并检查用例 md 的「预期结果」段格式。") from error
         return []
 
 
@@ -1296,9 +1315,30 @@ def evidence_paths(base_dir: str | None, name: str | None) -> tuple[Path, Path, 
             except Exception:  # noqa: BLE001
                 sid = None
             d = DEFAULT_EVIDENCE_DIR / (str(sid) if sid else "nosession")
-    d = d / name
-    d.mkdir(parents=True, exist_ok=True)
+    d = _fresh_evidence_dir(d, name)
     return d / "shot.png", d / "dump.xml", d / "meta.json"
+
+
+def _fresh_evidence_dir(base: Path, name: str) -> Path:
+    """`base/name` 已经存着证据就换个不撞的名字，**绝不覆盖**（清单 #30）。
+
+    原来 `mkdir(exist_ok=True)` 之后直接复用：重复传同一个 `--name`
+    （`final_state`、`setup` 这类顺手起的名字最容易重）会把上一张
+    截图 / 视图树 / meta 原地盖掉，而事件库里还指着这个路径 —— 证据被
+    换成了另一帧，没有任何报错。现在撞名就追加 `_2`、`_3`…，并用独占
+    mkdir 抢目录，并发调用也不会拿到同一个。
+    """
+    n = 1
+    while True:
+        cand = base / (name if n == 1 else f"{name}_{n}")
+        try:
+            cand.mkdir(parents=True, exist_ok=False)
+            return cand
+        except FileExistsError:
+            has = any((cand / f).exists() for f in ("shot.png", "dump.xml", "meta.json"))
+            if not has:
+                return cand        # 空目录（别处预建的）可以直接用
+            n += 1
 
 
 def log_crash_event(crash: dict | None, verdict: dict | None, info: dict,
@@ -2223,8 +2263,9 @@ def guard_terminated(tool: str) -> None:
         dbase = get_db()
         reason = dbase.get_termination(sid)
         status = _session_status(dbase, sid)
-    except (OSError, ValueError, sqlite3.Error) as error:
-        fail(f"Cannot verify session guard: {error}")
+    except (OSError, ValueError, sqlite3.Error, AttributeError) as error:
+        # fail-closed：读不到会话状态 = 不知道它收尾没有，拒绝（清单 #25）
+        fail(f"Cannot verify session guard: {error}", rejected=True)
     if reason:
         emit(False, {
             "terminated": True,
@@ -2259,12 +2300,15 @@ def _session_status(dbase, sid: int) -> str | None:
     而 `guard_terminated` 是**每次工具调用**都要走的入口，
     为了确认一个状态把上千条事件拖进内存不值当。
     """
-    try:
-        row = dbase._conn().execute(
-            "SELECT status FROM sessions WHERE id=?", (sid,)).fetchone()
-    except (sqlite3.Error, AttributeError):
-        return None
-    return row["status"] if row else None
+    # ★ 清单 #25：读不到就抛，**不返回 None**。原来 sqlite 出错时返回 None，
+    #   调用方 `if status and status != "running"` 把它当成「没收尾」放行——
+    #   库一出问题，已收尾的会话照样能继续写事件。现在异常交给
+    #   `guard_terminated` 的 except 分支拒绝。
+    row = dbase._conn().execute(
+        "SELECT status FROM sessions WHERE id=?", (sid,)).fetchone()
+    if row is None:
+        raise ValueError(f"Session {sid} does not exist")
+    return row["status"]
 
 
 def settle(sec: float = 0.6) -> None:

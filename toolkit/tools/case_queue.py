@@ -31,8 +31,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sqlite3
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -72,7 +74,21 @@ def _write_rows(serial: str, rows: list[list[str]]) -> None:
     p = path_for(serial)
     p.parent.mkdir(parents=True, exist_ok=True)
     body = "\n".join(" ".join(r) for r in rows) + ("\n" if rows else "")
-    p.write_text(body, encoding="utf-8")
+    # ★ 原子写（清单 #31）：先写同目录临时文件再 os.replace。原来直接
+    #   write_text，写到一半被杀/并发读会读到半截队列，丢掉后面的 todo 行。
+    fd, tmp = tempfile.mkstemp(prefix=p.name + ".", suffix=".tmp", dir=str(p.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as fh:
+            fh.write(body)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, p)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def _existing_ids(serial: str) -> set[str]:
@@ -132,7 +148,8 @@ def cmd_next(args: argparse.Namespace) -> int:
         "next": {"id": head[1], "file": head[2]} if head else None,
         "stale_doing": stale,
         "hint": (f"本道还剩 {len(todo)} 条。下一条：{head[1]} {head[2]}。"
-                 "先跑 `session.py doctor --serial <SN>`，✅ 才 mark doing→派发；不要结束回合。"
+                 "先跑 `session.py doctor --serial <SN>`，✅ 才 mark doing 并派发；"
+                 "派发之后结束本回合，等子 Agent 的完成通知，不要轮询、不要再查。"
                  if head else "本道无待派发条目。"),
     }, ensure_ascii=False, indent=2))
     return 0

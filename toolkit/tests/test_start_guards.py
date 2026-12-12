@@ -8,6 +8,8 @@
   #15 同设备已有 running 时的报错不教执行者 reap/abandon，而是让它停下、
       原样报给主 Agent（占用裁决归主 Agent）。
   #11 start 的返回里有结构化的 `cold_start`：没传 --package 时明说没冷启动。
+  #28 会话建好之后 start 中途抛异常：会话按 ERROR 作废、指针摘掉，不留 running 僵尸；
+      finish 提交结论后的步骤抛异常：指针已经摘掉（不留僵尸指针）。
 
 不碰真库/adb：SessionDB 走临时目录，online_serials / 设备锁 / try_connect
 全部 monkeypatch（同 test_running_occupancy.py）。
@@ -126,9 +128,73 @@ def test_cold_start_reported():
         check("没传 --package → warnings 提示", any("--package" in w for w in last.get("warnings", [])),
               str(last.get("warnings")))
 
+def test_start_midway_failure_aborts_session():
+    d, common, guard, session = _fresh()
+    guard.acquire_device_lock = lambda *a, **k: None
+    dropped = []
+    session.drop_pointer_value = lambda sid: dropped.append(sid) or 1
+
+    def boom(serial=None):
+        raise RuntimeError("adb boom")
+    common.try_connect = boom
+    raised = False
+    old = sys.argv
+    sys.argv = ["session.py", "start", "--title", "probe", "--input", "x",
+                "--device", "SN_A", "--package", "p"]
+    try:
+        with redirect_stdout(io.StringIO()):
+            session.main()
+    except RuntimeError:
+        raised = True
+    except SystemExit:
+        pass
+    finally:
+        sys.argv = old
+    check("中途异常原样抛出", raised)
+    check("不留 running 会话", d.running_occupancy() == [], str(d.running_occupancy()))
+    rows = d._conn().execute("SELECT id, status, summary FROM sessions").fetchall()
+    check("会话被按 ERROR 作废并写明原因",
+          len(rows) == 1 and rows[0]["status"] == "ERROR" and "adb boom" in rows[0]["summary"],
+          str([dict(r) for r in rows]))
+    check("指针被摘掉", dropped == [rows[0]["id"]] if rows else False, str(dropped))
+
+
+def test_finish_drops_pointer_before_later_steps():
+    d, common, guard, session = _fresh()
+    import db as dbm
+    session.set_current = dbm.set_current
+    session.current_session = dbm.current_session
+    session.drop_pointer_value = dbm.drop_pointer_value
+    sid = d.start_session("t", "x", device=None, run_id="run-x")
+    dbm.set_current(sid)
+    check("前置：指针存在", dbm.current_session() == sid)
+    # 提交之后的步骤（录屏收尾）抛异常
+    session.run_dir_missing = lambda r: False
+    session.run_dir_path = lambda r: _TMP
+    session.stop_video_recording = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("late boom"))
+    old = sys.argv
+    sys.argv = ["session.py", "finish", "--status", "BLOCKED", "--summary", "收尾",
+                "--id", str(sid)]
+    out = io.StringIO()
+    err = None
+    try:
+        with redirect_stdout(out):
+            session.main()
+    except BaseException as e:  # noqa: BLE001
+        err = e
+    finally:
+        sys.argv = old
+    check("录屏收尾失败不挡收尾输出（finish 正常返回）",
+          err is None or (isinstance(err, SystemExit) and not err.code), repr(err))
+    check("结论已落库", d.get_session(sid)["status"] == "BLOCKED")
+    check("指针已摘（没有僵尸指针）", dbm.current_session() is None, str(dbm.current_session()))
+
+
 
 for fn in (test_recheck_after_lock, test_no_lock_race_creates_session,
-           test_message_does_not_teach_executor, test_cold_start_reported):
+           test_message_does_not_teach_executor, test_cold_start_reported,
+           test_start_midway_failure_aborts_session,
+           test_finish_drops_pointer_before_later_steps):
     print(f"--- {fn.__name__}")
     fn()
 

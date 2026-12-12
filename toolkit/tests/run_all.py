@@ -43,6 +43,7 @@ MODULES = [
     "test_db_rows.py",
     "test_device_guard.py",
     "test_export_steps.py",
+    "test_fail_closed.py",
     "test_finish_gates.py",
     "test_handle.py",
     "test_anomalies.py",
