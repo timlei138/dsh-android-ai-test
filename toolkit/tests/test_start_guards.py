@@ -190,11 +190,49 @@ def test_finish_drops_pointer_before_later_steps():
     check("指针已摘（没有僵尸指针）", dbm.current_session() is None, str(dbm.current_session()))
 
 
+def test_finish_refuses_pass_when_checklist_unparsable():
+    """清单 #27：预期清单解析失败时，finish 判 PASS 必须拒绝；其它结论可以收尾并提示。"""
+    import re as _re
+    d, common, guard, session = _fresh()
+    import db as dbm
+    session.set_current = dbm.set_current
+    session.current_session = dbm.current_session
+    session.drop_pointer_value = dbm.drop_pointer_value
+
+    def boom(text):
+        raise _re.error("bad pattern")
+    common.split_case_expectations = boom
+
+    def run_finish(status):
+        sid = d.start_session("t27", "预期结果：\n1. 能打开", device=None, run_id="run-27")
+        dbm.set_current(sid)
+        session.run_dir_missing = lambda r: True       # 不碰录屏
+        old = sys.argv
+        sys.argv = ["session.py", "finish", "--status", status, "--summary", "原因：测试", "--id", str(sid)]
+        out, err = io.StringIO(), None
+        try:
+            with redirect_stdout(out):
+                session.main()
+        except BaseException as e:  # noqa: BLE001
+            err = e
+        finally:
+            sys.argv = old
+        return sid, out.getvalue(), err
+
+    sid, out, err = run_finish("PASS")
+    check("清单解析失败 + 判 PASS → 拒绝（ExpectationParseError）",
+          isinstance(err, common.ExpectationParseError), repr(err))
+    check("被拒后会话仍是 running（没落 PASS）", d.get_session(sid)["status"] == "running")
+    sid2, out2, err2 = run_finish("BLOCKED")
+    check("清单解析失败 + 判 BLOCKED → 允许收尾", d.get_session(sid2)["status"] == "BLOCKED", repr(err2))
+    check("收尾输出提示没有做对账", "预期清单解析失败" in out2, out2[-300:])
+
 
 for fn in (test_recheck_after_lock, test_no_lock_race_creates_session,
            test_message_does_not_teach_executor, test_cold_start_reported,
            test_start_midway_failure_aborts_session,
-           test_finish_drops_pointer_before_later_steps):
+           test_finish_drops_pointer_before_later_steps,
+           test_finish_refuses_pass_when_checklist_unparsable):
     print(f"--- {fn.__name__}")
     fn()
 
