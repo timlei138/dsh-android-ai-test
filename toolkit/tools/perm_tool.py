@@ -40,13 +40,15 @@ python tools/perm_tool.py --package com.zui.calendar --revoke POST_NOTIFICATIONS
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from common import apply_stdin_args, ensure_utf8_stdio  # noqa: E402
+from common import (_handle_arg, apply_stdin_args, ensure_utf8_stdio,  # noqa: E402
+                    resolve_serial)
 from perm import PERMISSION_PREFIX as PREFIX, resolve_perm  # noqa: E402
 
 ensure_utf8_stdio()
@@ -172,6 +174,7 @@ def main() -> None:
     p.add_argument("--serial", default=None,
                    help="设备 serial；只有一台设备时可省略")
     p.add_argument("--json", action="store_true", help="机器可读输出")
+    _handle_arg(p)   # 清单 #4：和 act/observe 一样认句柄，写操作才归得到执行者的会话
     apply_stdin_args()
     args = p.parse_args()
 
@@ -182,10 +185,23 @@ def main() -> None:
         # ★ 授/撤权限是对设备的写操作，一律 fail-closed（2026-12-03 用户裁决）：
         #   要求活跃会话 + 设备互斥锁。纯查询（下面的 runtime_permissions）不拦 ——
         #   那是主 Agent 派发前查权限的合法路径，只读不碰 UI。
+        #
+        #   ★ 清单 #4：锁和会话指针都要**按设备**取。原来 `acquire_device_lock("perm")`
+        #   拿的是不带 serial 的旧全局锁，和 act 的 `device.<SN>.lock` 是两把锁，
+        #   互不排斥；多设备时 `require_active_session("perm")` 读默认指针还会抛 traceback。
         import guard
-        guard.require_active_session("perm")
-        guard.acquire_device_lock("perm")
-        result.update(apply(args.serial, args.package, grant, revoke))
+        serial, serial_err = args.serial, None
+        try:
+            serial = resolve_serial(args.serial)
+        except RuntimeError as error:   # 多设备且没指定：先让「无会话」的拒绝优先报
+            serial_err = error
+        guard.require_active_session("perm", serial=serial)
+        if serial_err is not None:
+            print(json.dumps({"ok": False, "rejected": True, "error": str(serial_err)},
+                             ensure_ascii=False))
+            sys.exit(2)
+        guard.acquire_device_lock("perm", serial=serial)
+        result.update(apply(serial, args.package, grant, revoke))
 
     snap = runtime_permissions(args.serial, args.package)
     if not snap.get("ok"):
@@ -199,7 +215,6 @@ def main() -> None:
         result["total_count"] = len(perms)
 
     if args.json:
-        import json
         print(json.dumps(result, ensure_ascii=False))
         sys.exit(0 if result.get("ok") else 1)
 

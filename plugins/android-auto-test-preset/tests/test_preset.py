@@ -205,6 +205,20 @@ ck("executor write 关闭",
 ck("executor edit 关闭",
    cfg_of("android-executor", "tool-fs").get("edit") is False)
 
+# ── 清单 #3：主 Agent 只注册不动屏幕的两个工具；#9：target 不写死某台 Windows 机器
+tester_tools = cfg_of("android-tester", "android-tools").get("enabledTools")
+ck("tester 的 android-tools 只开 android_env / android_read_file",
+   sorted(tester_tools or []) == ["android_env", "android_read_file"], str(tester_tools))
+ck("executor 的 android-tools 不限制（全部工具）",
+   not cfg_of("android-executor", "android-tools").get("enabledTools"))
+for pid in ("android-tester", "android-executor"):
+    tgt = cfg_of(pid, "android-tools").get("target")
+    ck(f"{pid} 的 target 没有写死 Windows 盘符路径", tgt is not None and not re.match(r"^[A-Za-z]:[\\/]", str(tgt)),
+       repr(tgt))
+tools_patch = ROOT.parent / "android-tools-plugin" / "cordis.patch.yml"
+ck("android-tools-plugin/cordis.patch.yml 的 target 没有写死盘符",
+   not re.search(r"target:\s*['\"]?[A-Za-z]:[\\/]", tools_patch.read_text(encoding="utf-8")))
+
 print()
 print("=" * 74)
 if fails:

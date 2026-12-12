@@ -1,5 +1,5 @@
 import z from '@deepseek-ai/schemastery'
-import { defineTool } from '@deepseek-ai/dsh-tools'
+import { defineTool as rawDefineTool } from '@deepseek-ai/dsh-tools'
 
 /**
  * Android 测试工具层的原生 tool 封装。
@@ -57,6 +57,15 @@ export const inject = ['tools', 'shell']
  *    Loader 会对它调 `.validate()`，那是 schemastery 的方法。
  */
 export const Config = z.object({
+  enabledTools: z
+    .array(z.string())
+    .description(
+      '只注册这些工具（按名字，如 android_env）。**留空 = 全部注册**。' +
+        '主 Agent 的 preset 只开 android_env / android_read_file：' +
+        'act / observe / state 等动屏幕的工具不给它，否则它的动作会在不带 handle ' +
+        '时记进执行者的会话。',
+    )
+    .default([]),
   target: z
     .string()
     .description(
@@ -67,6 +76,38 @@ export const Config = z.object({
     .description('单次工具调用超时毫秒，默认 300000（5 分钟）')
     .default(300_000),
 })
+
+/**
+ * defineTool 的薄包装：记下每个工具的名字，供 `enabledTools` 过滤用。
+ * （不依赖 defineTool 返回值的内部形状，只用 WeakMap 反查。）
+ */
+const toolNames = new WeakMap()
+function defineTool(def) {
+  const tool = rawDefineTool(def)
+  if (tool && typeof tool === 'object') toolNames.set(tool, def?.name)
+  return tool
+}
+
+/**
+ * 按 `enabledTools` 过滤后再注册。allow 为空 = 全部注册（保持老行为）。
+ * 返回被跳过的工具名，便于测试 / 日志。
+ */
+export function makeRegister(ctx, enabledTools) {
+  const allow = Array.isArray(enabledTools) && enabledTools.length
+    ? new Set(enabledTools.map(String))
+    : null
+  const skipped = []
+  const register = (tool) => {
+    const name = toolNames.get(tool)
+    if (allow && !allow.has(name)) {
+      skipped.push(name)
+      return undefined
+    }
+    return ctx.tools.register(tool)
+  }
+  register.skipped = skipped
+  return register
+}
 
 /** 把 stdout 里的 JSON 抠出来（脚本可能在前面打了日志行）。 */
 function extractJson(text) {
@@ -127,6 +168,7 @@ function venvPython(target) {
 }
 
 export function apply(ctx, config = {}) {
+  const register = makeRegister(ctx, config.enabledTools)
   const target = config.target
   const timeoutMs = Number(config.timeoutMs ?? 300_000)
 
@@ -159,7 +201,7 @@ export function apply(ctx, config = {}) {
       return {
         ok: false,
         error:
-          'android-tools: config.target 未配置（应指向 android-ai-test 目录）',
+          'android-tools: config.target 未配置（应指向 toolkit 目录）。运行 python3 install.py --wire，或在 cordis.patch.yml 里把 target 改成本机 toolkit 路径后重启 harness',
       }
     }
     const py = venvPython(target)
@@ -217,7 +259,7 @@ export function apply(ctx, config = {}) {
     }
   }
 
-  ctx.tools.register(
+  register(
     defineTool({
       name: 'android_env',
       description:
@@ -249,7 +291,7 @@ export function apply(ctx, config = {}) {
     }),
   )
 
-  ctx.tools.register(
+  register(
     defineTool({
       name: 'android_act',
       description:
@@ -414,7 +456,7 @@ export function apply(ctx, config = {}) {
     }),
   )
 
-  ctx.tools.register(
+  register(
     defineTool({
       name: 'android_observe',
       description:
@@ -457,7 +499,7 @@ export function apply(ctx, config = {}) {
     }),
   )
 
-  ctx.tools.register(
+  register(
     defineTool({
       name: 'android_read_file',
       description:
@@ -533,7 +575,7 @@ export function apply(ctx, config = {}) {
     }),
   )
 
-  ctx.tools.register(
+  register(
     defineTool({
       name: 'android_read',
       description:
@@ -575,7 +617,7 @@ export function apply(ctx, config = {}) {
     }),
   )
 
-  ctx.tools.register(
+  register(
     defineTool({
       name: 'android_vision',
       description:
@@ -624,7 +666,7 @@ export function apply(ctx, config = {}) {
     }),
   )
 
-  ctx.tools.register(
+  register(
     defineTool({
       name: 'android_layout_check',
       description:
@@ -680,7 +722,7 @@ export function apply(ctx, config = {}) {
     }),
   )
 
-  ctx.tools.register(
+  register(
     defineTool({
       name: 'android_perm',
       description:
@@ -701,6 +743,7 @@ export function apply(ctx, config = {}) {
           description:
             '要撤销的权限，逗号分隔（测「拒绝路径」时用）。短名同样会自动补前缀',
         },
+        handle: { type: 'string', description: '会话归属句柄：session.py start 返回的 sid。授/撤权限是设备写操作，带上它才会归到执行者自己的会话；查询可不带' },
         serial: { type: 'string', description: '设备 serial；只有一台设备时可省略' },
       },
       output: {
@@ -723,12 +766,13 @@ export function apply(ctx, config = {}) {
         if (args.grant) rest.push('--grant', String(args.grant))
         if (args.revoke) rest.push('--revoke', String(args.revoke))
         if (args.serial) rest.push('--serial', String(args.serial))
+        if (args.handle) rest.push('--handle', String(args.handle))
         return runTool('perm_tool.py', rest, exec)
       },
     }),
   )
 
-  ctx.tools.register(
+  register(
     defineTool({
       name: 'android_state',
       description:
@@ -782,7 +826,7 @@ export function apply(ctx, config = {}) {
     }),
   )
 
-  ctx.tools.register(
+  register(
     defineTool({
       name: 'android_gesture',
       description:
@@ -842,7 +886,7 @@ export function apply(ctx, config = {}) {
     }),
   )
 
-  ctx.tools.register(
+  register(
     defineTool({
       name: 'android_system',
       description:

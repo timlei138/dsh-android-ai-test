@@ -47,10 +47,12 @@ MODULES = [
     "test_finish_gates.py",
     "test_handle.py",
     "test_anomalies.py",
+    "test_install_layout.py",
     "test_knowledge_hint.py",
     "test_knowledge_keys_db.py",
     "test_multi_stage_swipe.py",
     "test_perm_resolve.py",
+    "test_perm_tool_guard.py",
     "test_perm_two_phase.py",
     "test_read_file_shape.py",
     "test_queue.py",
@@ -64,6 +66,7 @@ MODULES = [
     "test_suspect_timeliness.py",
     "test_system_shade.py",
     "test_toast.py",
+    "test_webui_guard.py",
 ]
 
 

@@ -6,6 +6,9 @@
 默认只绑 127.0.0.1（本机可访问）。要让同网段别的机器看，显式加
 `--host 0.0.0.0` —— Web UI **无鉴权**，删除记录 / 改写知识卡 / 编辑用例
 这些接口同网段任意可调，仅限可信内网短时使用。
+
+无论绑在哪，都会校验 Host / Origin / Content-Type（见 `check_request_origin`），
+挡住用户浏览器里别的网页向本机测试台发请求（清单 #8）。
 """
 from __future__ import annotations
 
@@ -778,7 +781,68 @@ MIME = {".html": "text/html", ".js": "application/javascript",
         ".json": "application/json", ".md": "text/markdown", ".log": "text/plain"}
 
 
+# 清单 #8：请求来源校验。
+#   WebUI 无鉴权，但默认只绑回环。真正的威胁是**恶意网页**：用户浏览器里开着
+#   别的页面，它能向 http://127.0.0.1:8900 发请求——改 vision 的 base_url 把
+#   api_key 发到攻击者那里、改写知识卡 / 用例。三道校验：
+#     ① Host 必须是回环名 / IP 字面量 / 本机主机名（挡 DNS rebinding：
+#        攻击者域名解析到 127.0.0.1 后 Host 仍是攻击者域名）；
+#     ② 改动类请求（POST/DELETE）带 Origin 时必须与 Host 同源；
+#        Sec-Fetch-Site=cross-site 一律拒；
+#     ③ 带请求体的 POST 必须是 application/json（HTML 表单只能发
+#        text/plain / urlencoded / multipart，发 json 必须先过 CORS 预检，而我们不放行）。
+#   没带 Origin 的请求（curl、脚本）不拦——浏览器的跨站请求一定带 Origin。
+_LOOPBACK_NAMES = {"localhost", "127.0.0.1", "::1"}
+
+
+def _host_only(host_header: str) -> str:
+    h = (host_header or "").strip().lower()
+    if h.startswith("["):                       # [::1]:8900
+        return h[1:h.find("]")] if "]" in h else h
+    return h.rsplit(":", 1)[0] if h.count(":") == 1 else h
+
+
+def _is_ip_literal(h: str) -> bool:
+    import ipaddress
+    try:
+        ipaddress.ip_address(h)
+        return True
+    except ValueError:
+        return False
+
+
+def check_request_origin(method: str, headers, extra_hosts=frozenset()) -> tuple[int, str] | None:
+    """返回 None 放行；否则 (状态码, 原因)。纯函数，方便单测。"""
+    host = _host_only(headers.get("Host", ""))
+    if not (host in _LOOPBACK_NAMES or host in extra_hosts or _is_ip_literal(host)):
+        return 403, f"Host 不被允许：{host or '（空）'}"
+    if method in ("POST", "PUT", "PATCH", "DELETE"):
+        if (headers.get("Sec-Fetch-Site") or "").lower() == "cross-site":
+            return 403, "拒绝跨站请求"
+        origin = headers.get("Origin")
+        if origin:
+            o = urllib.parse.urlparse(origin)
+            if o.scheme not in ("http", "https") or o.netloc.lower() != (headers.get("Host") or "").lower():
+                return 403, f"Origin 与 Host 不同源：{origin}"
+        if method == "POST" and int(headers.get("Content-Length") or 0) > 0:
+            ctype = (headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            if ctype != "application/json":
+                return 415, "请求体必须是 application/json"
+    return None
+
+
 class Handler(BaseHTTPRequestHandler):
+    extra_hosts: frozenset = frozenset()
+
+    def _guard(self, method: str) -> bool:
+        """通过返回 True；被拒已写好响应，调用方直接 return。"""
+        bad = check_request_origin(method, self.headers, self.extra_hosts)
+        if bad is None:
+            return True
+        code, why = bad
+        self._json({"error": why}, code)
+        return False
+
     def _send(self, code: int, body: bytes, ctype: str):
         self.send_response(code)
         self.send_header("Content-Type", f"{ctype}; charset=utf-8")
@@ -993,6 +1057,8 @@ class Handler(BaseHTTPRequestHandler):
 
     # ── GET ─────────────────────────────────────────────────────
     def do_GET(self):  # noqa: N802
+        if not self._guard("GET"):
+            return
         path = urllib.parse.urlparse(self.path).path
         if path in ("/", "/index.html"):
             return self._static("index.html")
@@ -1175,6 +1241,8 @@ class Handler(BaseHTTPRequestHandler):
 
     # ── POST ────────────────────────────────────────────────────
     def do_POST(self):  # noqa: N802
+        if not self._guard("POST"):
+            return
         path = urllib.parse.urlparse(self.path).path
 
         if path == "/api/vision":
@@ -1347,6 +1415,8 @@ class Handler(BaseHTTPRequestHandler):
         return self._json({"ok": True})
 
     def do_DELETE(self):  # noqa: N802
+        if not self._guard("DELETE"):
+            return
         qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
         path = urllib.parse.urlparse(self.path).path
         m = re.match(r"^/api/cases/([^/]+)$", path)
@@ -1411,6 +1481,9 @@ def main():
               "删除记录 / 改写知识卡 / 编辑用例等接口同网段任意可调用，"
               "仅限可信内网短时使用！")
     lan = _lan_ip()
+    # 非回环绑定时，本机 IP / 主机名也是合法 Host（IP 字面量本来就放行，这里补主机名）
+    Handler.extra_hosts = frozenset(
+        h.lower() for h in {socket.gethostname(), args.host} if h and h != "0.0.0.0")
     show = "127.0.0.1" if args.host in ("127.0.0.1", "localhost", "::1") else lan
     print(f"测试台: http://{show}:{args.port}   (本机访问 http://127.0.0.1:{args.port})")
     ThreadingHTTPServer((args.host, args.port), Handler).serve_forever()

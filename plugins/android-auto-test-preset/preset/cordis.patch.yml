@@ -6,7 +6,8 @@
 #   android-executor  执行子 Agent：按用例执行、如实记录。只管过程，不判分发。
 #
 # 页面知识只走知识卡（assets/knowledge/<包名>.md）：谁执行谁按当前用例查，
-# 主 Agent 不查。纪律写在 persona 与 SKILL 里，不靠收工具权限来约束。
+# 主 Agent 不查。主 Agent 的设备工具按名字收到只剩 android_env / android_read_file
+# （见 tester 的 android-tools 配置，enabledTools）；其余纪律写在 persona 与 SKILL 里。
 # ══════════════════════════════════════════════════════════════════════════
 
 - insert:
@@ -496,17 +497,24 @@
 
         # ── 原生 Android 工具 ───────────────────────────────────────────
         #
-        # 主 Agent 只调用其中两个不操作屏幕的：
+        # 主 Agent 只注册其中两个不操作屏幕的：
         #   · android_env       —— 环境与设备探测（工具检查）
         #   · android_read_file —— 读用例原文（UTF-8，不经 shell）
-        # 其余 act / observe / read / vision 也能调，但不是它的职责。
+        # 其余（act / observe / state / gesture / system / read / vision /
+        # layout_check / perm）**不给它**：`handle` 是可选参数，不传就退回会话
+        # 指针，主 Agent 的一次点击会记进仍在 running 的执行者会话（清单 #3）。
+        # 靠 persona 写「不碰屏幕」不够，这里按名字收权限。
         #
-        # ⚠️ config.target 必须在这里显式写：插件自己的 cordis.patch.yml
+        # ⚠ config.target 必须在这里显式写：插件自己的 cordis.patch.yml
         #    只在 profile 层生效，preset 引用时配置不会跟过来。
+        #    空串 = 未配置，`python3 install.py --wire` 会写入本机路径。
         - id: android-tools
           name: '@local/dsh-android-tools'
           config:
-            target: D:\dsh\android-ai-test-share\toolkit
+            target: ''
+            enabledTools:
+              - android_env
+              - android_read_file
 
         # ── 压缩 ────────────────────────────────────────────────────────
         #
@@ -890,7 +898,7 @@
         - id: android-tools
           name: '@local/dsh-android-tools'
           config:
-            target: D:\dsh\android-ai-test-share\toolkit
+            target: ''
 
         # ── 压缩 ────────────────────────────────────────────────────────
         #
