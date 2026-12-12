@@ -174,7 +174,7 @@
               # ③ 派发前标记 doing；④ 子 Agent 回报后，拿着真实会话号和结果标 done
               <py> <tools>/case_queue.py mark --serial <SN> 89 doing
               <py> <tools>/case_queue.py mark --serial <SN> 89 done PASS #461
-              # ⑤ 阶段性对账：done 行的会话号只核「会话号存在 + 设备归属」，不核结论
+              # ⑤ 阶段性对账：done 行核三样：会话号存在、设备归属、结论等于库里 sessions.status；不一致会列在 mismatch 里
               <py> <tools>/case_queue.py verify --serial <SN>
               ```
 
@@ -182,8 +182,9 @@
               - **派发前 `mark doing`，子 Agent 完成通知回来后立刻 `mark done`** ——
                 done 的状态只能来自执行者的真实回报，带真实会话号；**不许预写、不许猜、
                 不许"应该跑完了就先标 PASS"**（真 PASS 铁律：文件里写的是 PASS，库里就得有
-                那个会话，**结论要和执行者回报的一致**。注意 `verify` 只核「会话号存在 + 设备归属」，
-                **不核结论** —— 结论一致只能靠你照回报原样标，不要指望 `verify` 兜底）。
+                那个会话，**结论要和执行者回报的一致**。`verify` 会拿队列行的结论去对库里的
+                sessions.status，不一致就进 mismatch；但仍要照回报原样标，别靠 `verify` 事后纠错）。
+                mismatch 非空时先查清原因（标错了还是会话号写错了），不要直接汇总。
               - 派发循环 = `next` → `doctor --serial` ✅ → `mark doing` → 派发 → 结束回合 →
                 通知回来 → `mark done` → 回到 `next`。**每一步都查文件，不靠记忆**。
               - 一批跑完（或中断恢复后）先 `verify` 对账，再向用户汇总。

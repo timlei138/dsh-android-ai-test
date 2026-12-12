@@ -149,10 +149,10 @@ has("统计节", stats, "session.py stats", "stats --flaky", "stats --efficiency
 print("== #37 doctor ⚠（退出码 1）怎么处理")
 has("tester persona", TESTER, "退出码就是结论", "1 = ⚠ 有告警", "未绑定设备（老会话）", "无害，照派")
 
-print("== #39 队列 verify 只核会话号与设备，不核结论")
-has("tester persona", TESTER, "只核「会话号存在 + 设备归属」，不核结论")
-lacks("tester persona", TESTER, "`verify` 会核）")
-has("tester persona", TESTER, "**不核结论**")
+print("== #39 队列 verify 会核结论（等于库里 sessions.status）")
+has("tester persona", TESTER, "结论等于库里 sessions.status", "mismatch")
+lacks("tester persona", TESTER, "不核结论")
+lacks("tester persona", TESTER, "只核「会话号存在 + 设备归属」")
 
 print("== #40 SKILL 开会话两条命令不混在一个代码块里")
 wf = section(SKILL, "### 步骤", "> `<toolkit>` =")
