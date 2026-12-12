@@ -57,6 +57,7 @@ MODULES = [
     "test_read_file_shape.py",
     "test_queue.py",
     "test_reversal.py",
+    "test_recording_issues.py",
     "test_run_dir.py",
     "test_running_occupancy.py",
     "test_serial_pointer.py",

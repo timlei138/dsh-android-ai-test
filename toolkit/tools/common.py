@@ -1621,8 +1621,8 @@ def capture(d: "u2.Device", png: Path, xml: Path, meta: Path,
     info["call_id"] = CALL_ID
     info["timing"] = timing_snapshot()
     # ★ N-38：meta.json 是证据目录里唯一长期留存的「这一步怎么来的」记录。
-    #   `execution_state`（executed / may_have_executed / unknown）原来只写进
-    #   `storage/calls/<sid>/<call_id>.json` 那个账本 —— 事后单看某个 step 的
+    #   `execution_state`（executed / may_have_executed / unknown）原来没有落盘
+    #   —— 事后单看某个 step 的
     #   证据目录，没法判断这一帧是「动作做完之后拍的」还是「不确定做没做」。
     #   真库 6245 份 meta.json 里 0 份有这个字段。
     info["execution_state"] = runtime.EXECUTION_STATE

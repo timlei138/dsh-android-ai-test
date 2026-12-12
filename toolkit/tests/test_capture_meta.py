@@ -4,9 +4,8 @@
 ## 为什么（N-38，真实数据）
 
 `meta.json` 是证据目录里**唯一长期留存**的「这一步是怎么来的」记录。
-`execution_state`（`executed` / `may_have_executed` / `unknown`）原来只写进
-`storage/calls/<sid>/<call_id>.json` 那个账本，而账本是按调用分片的、且没有
-和证据目录的对应关系。
+`execution_state`（`executed` / `may_have_executed` / `unknown`）原来没有落盘，
+证据目录里查不到。
 
 后果很具体：事后单看 `run_history/<run>/evidence/<sid>/step12/`，无法判断
 那一帧是「动作做完之后拍的」还是「不确定做没做（超时/中断）」。而这两者的

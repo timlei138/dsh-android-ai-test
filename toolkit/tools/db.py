@@ -30,7 +30,7 @@
 
     run_history/<uuid>/
         evidence/           <- 每次运行的截图
-        timing/ calls/ recording_errors/
+        timing/ recording_errors/
 
   「一次运行 = 一个目录」的直觉还在，删一次运行 = 删目录 + 删库里对应行。
 """

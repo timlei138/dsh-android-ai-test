@@ -103,7 +103,6 @@ def storage_root_source() -> str:
 #     test.db                    ← 单库，所有会话/事件/断言都在这里
 #     run_history/<uuid>/        ← 每次运行一个目录，互不干扰
 #       evidence/<步号>/         ← 截图 + dump + meta
-#       calls/                   ← 调用账本
 #       timing/
 #       recording_errors/
 #     tmp/                       ← Agent 的临时文件（探针、一次性脚本、草稿）
@@ -332,7 +331,7 @@ def new_record_dir() -> Path:
     """
     RECORD_DIR.mkdir(parents=True, exist_ok=True)
     d = RECORD_DIR / str(uuid.uuid4())
-    for sub in ("evidence", "calls", "timing", "recording_errors"):
+    for sub in ("evidence", "timing", "recording_errors"):
         (d / sub).mkdir(parents=True, exist_ok=True)
     return d
 
@@ -566,59 +565,14 @@ def execution(state: str) -> None:
     EXECUTION_STATE = state
 
 
-def call_path(storage: Path, session_id: int | None, call_id: str) -> Path:
-    return storage / "calls" / (str(session_id) if session_id is not None else "unbound") / f"{call_id}.json"
-
-
-def invocation_paths(storage: Path, session_id: int | None = None):
-    root = storage / "calls"
-    root.mkdir(parents=True, exist_ok=True)
-    migrated = root / ".partitioned"
-    if not migrated.exists():
-        for path in root.glob("*.json"):
-            try:
-                call = json.loads(path.read_text(encoding="utf-8"))
-                if not isinstance(call, dict):
-                    raise ValueError(f"Invalid invocation record: {path}")
-                destination = call_path(storage, call.get("session_id"), path.stem)
-                destination.parent.mkdir(parents=True, exist_ok=True)
-                if destination.exists():
-                    raise ValueError(f"Duplicate invocation record: {path}")
-                path.rename(destination)
-            except FileNotFoundError:
-                if path.exists():
-                    raise
-        migrated.touch()
-    if session_id is not None:
-        return (root / str(session_id)).glob("*.json")
-    return root.glob("*/*.json")
-
-
 def recording_issues(storage: Path, session_id: int) -> list[str]:
-    """本会话是否留下了需要人工裁决的"悬空动作"。
+    """本会话是否留下了记录失败标记（`recording_errors/<sid>/` 下有文件）。
 
-    ⚠️ 只锁定"可能已执行"的调用。用法错误（参数不对、工具入口即拒绝）
-    确定没碰设备，不构成悬空动作 —— 否则一次手误就要作废整个会话。
-    区分见 run.py:is_usage_error 与 audit 记录里的 executed 字段。
+    只看标记文件。原先还扫 `storage/calls/<sid>/*.json` 找未完成调用，
+    但该账本没有写入方，读取侧已删除。
     """
     issues = []
     errors = storage / "recording_errors" / str(session_id)
     if errors.exists() and any(errors.iterdir()):
         issues.append("recording failure marker exists")
-    for path in invocation_paths(storage, session_id):
-        call = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(call, dict):
-            raise ValueError(f"Invalid invocation record: {path}")
-        audit = call.get("audit", {})
-        if not isinstance(audit, dict):
-            raise ValueError(f"Invalid invocation audit: {path}")
-        if call.get("session_id") != session_id or not call.get("expects_event"):
-            continue
-        if call.get("call_id") == CALL_ID:
-            continue
-        # 明确未执行的调用放行（其动作没有发生，无需裁决）
-        if audit.get("executed") is False:
-            continue
-        if call.get("status") == "started" or not audit.get("complete", False):
-            issues.append(f"incomplete invocation: {call.get('call_id')}")
     return issues
