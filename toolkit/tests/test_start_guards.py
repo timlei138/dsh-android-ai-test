@@ -56,10 +56,10 @@ def _fresh():
     return d, common, guard, session
 
 
-def _run_start(session, *extra):
+def _run_start(session, *extra, device="SN_A"):
     old = sys.argv
     sys.argv = ["session.py", "start", "--title", "probe", "--input", "x",
-                "--device", "SN_A", *extra]
+                *(["--device", device] if device else []), *extra]
     buf = io.StringIO()
     raised, msg = False, ""
     try:
@@ -106,6 +106,37 @@ def test_message_does_not_teach_executor():
     check("文案不再教执行者 reap/abandon/finish",
           "session.py reap" not in msg and "session.py abandon" not in msg
           and "session.py finish" not in msg and "直接用现有会话" not in msg, msg)
+
+
+def test_null_device_legacy_does_not_block():
+    """#5 残余：device=NULL 的遗留 running 不挡没指定设备的新会话，也不挡指定设备的。"""
+    d, common, guard, session = _fresh()
+    guard.acquire_device_lock = lambda *a, **k: None
+    d.start_session("遗留", "x", device=None)
+    raised, msg, _ = _run_start(session, "--package", "p", device=None)
+    check("遗留 NULL 设备 running 不挡无设备 start", not raised and "已有运行中" not in msg, msg)
+    d2, common, guard, session = _fresh()
+    guard.acquire_device_lock = lambda *a, **k: None
+    d2.start_session("遗留", "x", device=None)
+    raised, msg, _ = _run_start(session, "--package", "p")
+    check("遗留 NULL 设备 running 不挡指定设备 start", not raised and "已有运行中" not in msg, msg)
+
+
+def test_real_conflicts_still_blocked():
+    """#5 残余：收窄后真冲突照拦（同设备；无设备时被机器级指针指到的 running）。"""
+    d, common, guard, session = _fresh()
+    guard.acquire_device_lock = lambda *a, **k: None
+    d.start_session("占着", "x", device="SN_A")
+    raised, msg, _ = _run_start(session, "--package", "p")
+    check("同设备 running → 仍拒绝", raised and "已有运行中" in msg, msg)
+    raised, msg, _ = _run_start(session, "--package", "p", device="SN_B")
+    check("别的设备不受影响", not raised, msg)
+    d2, common, guard, session = _fresh()
+    guard.acquire_device_lock = lambda *a, **k: None
+    sid = d2.start_session("无设备在跑", "x", device=None)
+    session.current_session = lambda serial=None: sid if serial is None else None
+    raised, msg, _ = _run_start(session, "--package", "p", device=None)
+    check("无设备且指针指向 running → 仍拒绝", raised and "已有运行中" in msg, msg)
 
 
 def test_cold_start_reported():
@@ -229,6 +260,7 @@ def test_finish_refuses_pass_when_checklist_unparsable():
 
 
 for fn in (test_recheck_after_lock, test_no_lock_race_creates_session,
+           test_null_device_legacy_does_not_block, test_real_conflicts_still_blocked,
            test_message_does_not_teach_executor, test_cold_start_reported,
            test_start_midway_failure_aborts_session,
            test_finish_drops_pointer_before_later_steps,

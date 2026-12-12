@@ -483,6 +483,12 @@ def _running_on_device(db, device: str | None) -> tuple[int | None, dict | None]
             row = None
         if row and str(row.get("status")) == "running":
             return cur, row
+    # ★ 清单 #5 残余：device=None（没指定设备）时不扫占用表。库里 device=NULL 的
+    #   running 行是老会话/残留，按 None == None 去匹配会把任何没指定设备的新
+    #   start 都挡掉。没指定设备的并发冲突由上面的机器级指针兜住；指定了设备的
+    #   start 仍按 serial 精确匹配。NULL 行留给 doctor / reap 处理。
+    if device is None:
+        return None, None
     try:
         occ = db.running_occupancy()
     except Exception:  # noqa: BLE001
