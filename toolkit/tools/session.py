@@ -593,12 +593,16 @@ def _compute_anomalies(db, session_id: int, status: str, crash_n: int,
     if status in ("PASS", "FAIL", "BLOCKED", "ERROR"):
         from_v, from_ver, baseline = "", "", "steps_yaml"
         from_v, from_ver = _steps_yaml_verdict(db, session_id)
-        if not from_v:
+        # ★ 清单 #1 之后步骤文件只在 PASS 时写，它的 verdict 只会是「最近一次 PASS」。
+        #   上一轮若是 FAIL / BLOCKED（没写文件），yaml 还停在更早的 PASS，拿它当基准
+        #   会漏掉「FAIL → PASS」这类翻转标注。所以 yaml 说 PASS 而库里更新的一轮
+        #   不是 PASS 时，以库为准；yaml 不是 PASS（旧版本留下的）或库里没有，保持原样。
+        if not from_v or from_v == "PASS":
             try:
                 prev = db.previous_case_run(session_id)
             except Exception:  # noqa: BLE001
                 prev = None
-            if prev and prev.get("status"):
+            if prev and prev.get("status") and (not from_v or prev["status"] != "PASS"):
                 baseline = "db"
                 from_v = prev["status"]
                 from_ver = prev.get("app_version") or ""
