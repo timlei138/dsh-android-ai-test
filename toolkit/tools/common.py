@@ -1135,39 +1135,65 @@ def steps_hint(package: str | None, title: str | None,
             continue
         if cur is not None and ":" in s:
             k, v = s.split(":", 1)
-            cur[k.strip()] = v.strip()
+            cur[k.strip()] = _unquote_yaml_scalar(v.strip())
             continue
         if ":" in s:
             k, v = s.split(":", 1)
-            meta[k.strip()] = v.strip()
+            meta[k.strip()] = _unquote_yaml_scalar(v.strip())
     if cur:
         steps.append(cur)
     if not steps:
         return None
 
-    # 只给前 8 步 —— 够看清路线，又不挤占上下文
+    # 给全部步骤，并带上 why（清单 #10）。原来只给前 8 步且丢掉 why：
+    # 21 份文件超过 8 步；`编辑事件_38` 前 8 步全是造基线，真正「点已有事件」在第 9 步，
+    # 执行者既看不到也看不出哪些是准备、哪些是用例本身。
     brief = []
-    for st in steps[:8]:
-        item = {"via": st.get("via"), "expect": st.get("expect")}
+    for st in steps:
+        item = {"n": st.get("n"), "why": st.get("why") or "",
+                "via": st.get("via"), "expect": st.get("expect")}
         if st.get("in_page", "").lower() == "true":
             item["in_page"] = True
         brief.append(item)
 
+    verdict = meta.get("verdict")
+    trusted = (verdict == "PASS")
+    tip = ("这是**上一次**的实测跳转路径，可照着走能省找控件的时间。"
+           "但它不是唯一正确路径：**先看 start_from，当前不在那个页面就先自己走到那儿**；"
+           "版本变化某步也可能失效。照着点失败就自己接管，不要硬走。"
+           "每步的 why 说明这步为什么存在（为用例铺数据的步骤别当成用例本身）。")
+    if not trusted:
+        tip = (f"⚠ 这条路线上次的结论是 {verdict or '未知'}，**不是 PASS**："
+               "它可能是走歪、失败或被拦住的路径。只当线索，不要照着走；"
+               "每一步都先 observe 确认控件在。") + tip
     return {
         "file": f"assets/cases/{package}/{f.name}",
         "last_run": meta.get("last_run"),
-        "verdict": meta.get("verdict"),
+        "verdict": verdict,
+        "trusted": trusted,
         "step_count": meta.get("step_count") or len(steps),
-        # 起点条件：第 1 步之前得在哪个页面。不给这个字段，AI 拿到 8 步
-        # 却不知道"这 8 步要求你先在日历首页"，起点不对时可能点错地方还不自知。
+        # 起点条件：第 1 步之前得在哪个页面。不给这个字段，AI 拿到步骤
+        # 却不知道"这些步骤要求你先在日历首页"，起点不对时可能点错地方还不自知。
         "start_from": meta.get("start_from"),
         "steps": brief,
-        "truncated": len(steps) > 8,
-        "tip": ("这是**上一次**的实测跳转路径，可照着走能省找控件的时间。"
-                "但它不是唯一正确路径：**先看 start_from，当前不在那个页面就先自己走到那儿**；"
-                "版本变化某步也可能失效。照着点失败就自己接管，不要硬走。"
-                "完整内容用 android_read_file 读 file。"),
+        "truncated": False,
+        "tip": tip,
     }
+
+
+def _unquote_yaml_scalar(v: str) -> str:
+    """`export_steps` 用 JSON 引号写的值（why / app_version 等）还原成原文。
+
+    没有引号（旧文件）原样返回。引号不配对 / 不是合法 JSON 也原样返回，不抛。
+    """
+    if len(v) >= 2 and v.startswith('"') and v.endswith('"'):
+        try:
+            out = json.loads(v)
+            if isinstance(out, str):
+                return out
+        except ValueError:
+            pass
+    return v
 
 
 def auto_name() -> str:

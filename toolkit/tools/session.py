@@ -397,11 +397,17 @@ def _check_gate(db, session_id: int) -> tuple[dict | None, str]:
 # 塞进 status 会让全链都要回答"WARN 算不算通过"。翻转做成 PASS 上的标记。
 
 def _reversal_context(db, session_id: int) -> dict | None:
-    """同用例上一次有结论的会话 + 每条预期上次的判定。查不到返回 None。"""
+    """同用例上一次有结论的会话 + 每条预期上次的判定。
+
+    没有上一次返回 None（首次跑，不拦）。**查询本身抛错不能当成「没有上一次」**
+    （清单 #26：原来返回 None，翻转闸门在库异常时整个失效）—— 返回带 `error`
+    的上下文，闸门据此拒绝 PASS（见 `_reversal_unknown`）。
+    """
     try:
         prev = db.previous_case_run(session_id)
-    except Exception:  # noqa: BLE001
-        return None
+    except Exception as e:  # noqa: BLE001
+        return {"error": f"{type(e).__name__}: {e}", "prev_id": None,
+                "prev_status": None, "prev_version": "", "prev_findings": {}}
     if not prev:
         return None
     fs = {}
@@ -411,7 +417,24 @@ def _reversal_context(db, session_id: int) -> dict | None:
         except (KeyError, TypeError, ValueError):
             continue
     return {"prev_id": prev["id"], "prev_status": prev.get("status"),
-            "prev_version": prev.get("app_version") or "", "prev_findings": fs}
+            "prev_version": prev.get("app_version") or "", "prev_findings": fs,
+            "prev_summary": str(prev.get("summary") or "")}
+
+
+def _reversal_unknown(ctx: dict | None, target_status: str, why: str) -> str:
+    """查不到上次结论（库异常）时，PASS 没有自检理由就不放行。
+
+    返回拒绝文案；放行返回空串。只管 PASS：FAIL/BLOCKED 不会制造假 PASS，不拦。
+    """
+    if not ctx or not ctx.get("error") or target_status != "PASS":
+        return ""
+    if why.strip():
+        return ""
+    return ("查不到上次结论（%s）——翻转闸门无法确认这条用例上次是不是 FAIL，"
+            "不能放行 PASS。\n"
+            "  先把这条报错原样报给主 Agent；或确认这是首次跑后用 "
+            "--reversal-why \"首次跑，已核对库里没有该用例的历史\" 写明理由。"
+            % ctx["error"])
 
 
 def _reversal_of(ctx: dict | None, expect_id: int, target_status: str):
@@ -426,6 +449,66 @@ def _reversal_of(ctx: dict | None, expect_id: int, target_status: str):
     if st in ("FAIL", "BLOCKED"):
         return True, pf, st
     return False, None, ""
+
+
+def _running_on_device(db, device: str | None) -> tuple[int | None, dict | None]:
+    """本设备上还在 running 的会话：先看指针，再扫库里的 running 占用表。
+
+    只看指针会漏：指针被清/没写，而库里仍有 running 行（并发 start、进程被杀）。
+    返回 (会话号, 会话行)；没有返回 (None, None)。
+    """
+    cur = current_session(device)
+    if cur:
+        try:
+            row = db.get_session(cur)
+        except Exception:  # noqa: BLE001
+            row = None
+        if row and str(row.get("status")) == "running":
+            return cur, row
+    try:
+        occ = db.running_occupancy()
+    except Exception:  # noqa: BLE001
+        occ = []
+    for o in occ:
+        if o.get("device") == device:
+            try:
+                row = db.get_session(o["id"])
+            except Exception:  # noqa: BLE001
+                row = None
+            if row and str(row.get("status")) == "running":
+                return o["id"], row
+    return None, None
+
+
+def _guard_no_running_session(db, device: str | None) -> None:
+    """本设备已有 running 会话就拒绝 start。
+
+    报错正文**只描述事实并让执行者停下报回主 Agent**，不教执行者 reap/abandon/
+    finish：占用裁决归主 Agent（persona 铁律「报错原样报回」），执行者读到
+    解法就会自己动手（清单 #15）。
+    """
+    cur, s = _running_on_device(db, device)
+    if not cur:
+        return
+    nev = len(s.get("events") or [])
+    age = str(s.get("started_at") or "")[:19]
+    last = (s.get("events") or [{}])[-1].get("created_at") or age
+    idle = ""
+    try:
+        from datetime import datetime as _dt
+        m = (_dt.now() - _dt.fromisoformat(str(last)[:19])).total_seconds() / 60
+        if m >= 10:
+            idle = f"\n  最后活动 {str(last)[:19]}（已有 {m:.0f} 分钟没有新事件）"
+    except (ValueError, TypeError):
+        pass
+    raise SystemExit(
+        f"已有运行中的会话 #{cur}「{s.get('title') or ''}」\n"
+        f"  开始 {age}    已记 {nev} 个事件{idle}\n"
+        f"\n"
+        f"  你该做的：停下，不要再 start，不要自己收尾别人的会话，"
+        f"把这条报错原样报给主 Agent。\n"
+        f"  主 Agent 该做的：session.py doctor 看这条会话是谁的、是否还在跑，"
+        f"再决定等待还是清理（reap / abandon 由主 Agent 裁决）。")
 
 
 # ── 异常标注（2026-12-04 用户提案）：status 四档不动，finish 时聚合成 sessions.anomalies ──
@@ -539,6 +622,45 @@ def _anom_text(a: dict) -> str:
     return str(a)
 
 
+# 这些词出现在 `why` 里的步骤不是「用例本身的路径」，不进步骤文件（清单 #1）：
+# 前置/准备/造数/造基线/基线 = 为用例铺的数据；还原/清理 = 收尾；取证 = 为拍证据绕的路。
+# 原来只过滤前三个，收尾「还原」步照样被写成路线（每周起始日_68 的 6 步里 5 步是还原）。
+_NON_ROUTE_WORDS = ("前置", "准备", "prep", "还原", "取证", "基线", "造数", "清理")
+
+
+def _is_non_route_why(why: str) -> bool:
+    w = (why or "").lower()
+    return any(k in w for k in _NON_ROUTE_WORDS)
+
+
+def _one_line(text: str) -> str:
+    """压成单行：yaml 是按行解析的，值里的换行会把下一个字段挂错。"""
+    return re.sub(r"\s+", " ", str(text or "")).strip()
+
+
+def _old_steps_trust(old_text: str) -> tuple[bool, int]:
+    """旧步骤文件是否「仍可信」+ 它的步数。
+
+    可信 = 旧 verdict 是 PASS，且里面没有按新规则该被丢掉的步骤（那种文件
+    本身就被还原步污染了，不值得保护，允许被更干净的新结果覆盖）。
+    """
+    om = re.search(r"^step_count:\s*(\d+)", old_text, re.M)
+    old_n = int(om.group(1)) if om else 0
+    vm = re.search(r"^verdict:\s*(\S+)", old_text, re.M)
+    if not vm or vm.group(1).strip().strip('"') != "PASS":
+        return False, old_n
+    for m in re.finditer(r"^\s+why:\s*(.*)$", old_text, re.M):
+        v = m.group(1).strip()
+        if v.startswith('"'):
+            try:
+                v = str(json.loads(v))
+            except ValueError:
+                pass
+        if _is_non_route_why(v):
+            return False, old_n
+    return True, old_n
+
+
 def export_steps(db, session_id: int) -> tuple[str | None, str]:
     """把本轮「能复用的跳转步骤」导成 `<md文件名>_steps.yaml`。
 
@@ -571,9 +693,14 @@ def export_steps(db, session_id: int) -> tuple[str | None, str]:
     **只收「activity 变了」的**：没变说明是本页内动作（开/关弹窗），
     不是跳转，自动点的意义不大。
 
+    ## 什么时候写（清单 #1）
+
+    **只有 PASS 会话写文件**。FAIL / BLOCKED / ERROR / diag 都不动已有文件
+    （失败路径写盘 = 下次 `start` 把一条失败路线当参考喂给执行者）。
+
     ## 不存什么
 
-    1. **前置准备** —— `why` 里含「前置 / 准备」字样的。
+    1. **前置准备** —— `why` 里含「前置 / 准备 / 还原 / 取证 / 基线 / 造数 / 清理」字样的。
        同一份用例每次前置可能完全不同（这轮要删课表、下轮不用）。
     2. **带坐标的 via** —— 换机型就废，且这种多半要 AI 现场判断。
     3. **非 tap**（input / swipe 需要额外参数）。
@@ -587,6 +714,10 @@ def export_steps(db, session_id: int) -> tuple[str | None, str]:
     pkg = (row.get("package") or "").strip()
     if not pkg:
         return None, "会话没有记录被测包名，不知道该写进哪个用例目录"
+    _st = str(row.get("status") or "")
+    if _st != "PASS":
+        return None, (f"本会话结论是 {_st or '未知'}，只有 PASS 才写步骤文件"
+                      "（已有的步骤文件保持原样，不被失败路径覆盖）")
 
     rows = db.list_events(session_id) or []
     steps: list[dict] = []
@@ -633,7 +764,7 @@ def export_steps(db, session_id: int) -> tuple[str | None, str]:
         after_sig = set(data.get("sig") or [])
 
         # ① 前置不要（用例原文里没写、AI 自己补的准备工作）
-        if any(k in why for k in ("前置", "准备", "prep")):
+        if _is_non_route_why(why):
             prev_activity = after or prev_activity
             prev_sig = after_sig or prev_sig
             continue
@@ -703,22 +834,20 @@ def export_steps(db, session_id: int) -> tuple[str | None, str]:
                       "（AI 没写 --expect，且点击前后 activity 没变）"
                       "—— 不是出错，是这次没什么可复用的")
 
-    # ★ 去重：同一对 (via, expect) 只留**最后**一次。
+    # ★ 去重：同一对 (via, expect) 只留一次，留的是「幸存者里最后一次」。
     #
-    #   为什么会有重复：AI 可能为了做前置先走一遍、正式执行再走一遍。
-    #   实测（2026-10-28 20:44 那轮）：
-    #     seq3  why=步骤1：菜单里选择课程表        ← 其实是为了删课表
-    #     seq12 why=步骤1：选择课程表，预期1 ...   ← 这才是正式的
-    #   两步的 (via, expect) 完全一样。
-    #
-    #   保留最后一次：后面的那次是"正式执行"，前面的多半是踩点/前置。
+    #   为什么会有重复：AI 可能为了做前置先走一遍、正式执行再走一遍；
+    #   收尾「还原」又会把同一个入口再点一次。
+    #   前置/还原步在上面已经按 `why` 丢掉了，不会进到这里争「最后一次」——
+    #   所以留下的不会是收尾步（清单 #1：原来默认留最后一次，收尾步一旦
+    #   没被过滤词命中，就把正式那次顶掉）。
     seen: dict[tuple[str, str], int] = {}
-    for i, s in enumerate(steps):
-        seen[(s["via"], s["expect"])] = i
-    steps = [s for i, s in enumerate(steps)
-             if seen[(s["via"], s["expect"])] == i]
-    for i, s in enumerate(steps, 1):
-        s["n"] = i
+    for i, s_ in enumerate(steps):
+        seen[(s_["via"], s_["expect"])] = i
+    steps = [s_ for i, s_ in enumerate(steps)
+             if seen[(s_["via"], s_["expect"])] == i]
+    for i, s_ in enumerate(steps, 1):
+        s_["n"] = i
 
     # 起点校验：第一步点击前在哪。
     #
@@ -746,26 +875,28 @@ def export_steps(db, session_id: int) -> tuple[str | None, str]:
     out_dir.mkdir(parents=True, exist_ok=True)
     out = out_dir / f"{stem}_steps.yaml"
 
-    # 步数变少时**照样覆盖**，只在返回里告警。
+    # 步数变少 + 旧文件仍可信：不覆盖（清单 #1，需求 §8.4）。
     #
-    #   「旧步数多就不覆盖」看着稳妥，实际分不清「旧的坏」和「旧的好」，
-    #   一旦写坏就永久锁死：过滤 bug 时期导出过 17 步的脏文件（混了坐标、
-    #   通用 rid、验证绕路），后来正确只剩 5 步，5 < 17 被拒，坏文件一直留着，
-    #   每轮 start 都把它当上次路径喂给 AI（含改设备数据的步骤）。
-    #
-    #   坏文件的害处（AI 照错路径走、改坏设备数据）远大于一次覆盖错；
-    #   而且文件里带 source_run，随时能追回是哪一轮写的。
+    #   历史上这里是「照样覆盖」，理由是旧文件可能是脏的、不覆盖会永久锁死
+    #   （17 步脏文件 vs 正确的 5 步）。现在脏的来源已经堵上了：只有 PASS 写盘，
+    #   还原/造数步被过滤。所以「旧文件仍可信」= 旧 verdict 是 PASS 且里面没有
+    #   按新规则该丢的步骤；这种文件被更短的新结果覆盖，多半是这次没走全。
+    #   不可信的旧文件（FAIL 时期写的、或混了还原步的）仍允许覆盖，不会锁死。
     drop_note = ""
     if out.is_file():
         try:
             old = out.read_text(encoding="utf-8")
-            om = re.search(r"^step_count:\s*(\d+)", old, re.M)
-            old_n = int(om.group(1)) if om else 0
+            trusted, old_n = _old_steps_trust(old)
         except (OSError, ValueError):
-            old_n = 0
+            trusted, old_n = False, 0
         if old_n > len(steps):
-            drop_note = (f"（已覆盖：步数 {old_n} → {len(steps)}，比上次少 "
-                         f"{old_n - len(steps)} 步。如果不是路径变短，"
+            if trusted:
+                return None, (f"新步数 {len(steps)} 比已有可信文件的 {old_n} 少，"
+                              f"未覆盖 {out.name}（旧文件是 PASS 且干净）。"
+                              "如果路径确实变短了，人工删掉旧文件后下次 PASS 会重新导出；"
+                              "否则回看这轮是否没走全")
+            drop_note = (f"（已覆盖：步数 {old_n} → {len(steps)}，旧文件不可信"
+                         f"（非 PASS 或含还原/造数步）。如果不是路径变短，"
                          f"回看这轮是否没走全）")
 
     lines = [
@@ -774,8 +905,9 @@ def export_steps(db, session_id: int) -> tuple[str | None, str]:
         "# 只含「锚点明确 + 落点可验 + 非前置」的 tap。",
         "# 前置条件、造数据、判定都不在这里 —— 那些每次都不一样。",
         "#",
-        "# 用法：照着点即可。每步点之前验 expect，不命中就停、交回 AI。",
-        "# 注意：这是**上一次**的实测路径，不是唯一正确路径。",
+        "# 用法：这是给执行者看的**参考路线**，不是自动回放脚本（via 是控件锚点，",
+        "# 不含坐标，仍要靠当次界面树找到控件）。每步点完对照 expect，不符就自己接管。",
+        "# 只有 verdict=PASS 的路线可信；注意它是**上一次**的实测路径，不是唯一正确路径。",
         f"case: {stem}",
         # ★ 2026-11-26：这里原来是 `Path(str(db.path)).parent.name`，
         #   db.path 是 `storage/test.db` → 恒等于 "storage"。57/57 个
@@ -814,9 +946,11 @@ def export_steps(db, session_id: int) -> tuple[str | None, str]:
     for s in steps:
         lines += [
             f"  - n: {s['n']}",
-            f"    why: {s['why']}",
-            f"    via: {s['via']}",
-            f"    expect: {s['expect']}",
+            # why 用 JSON 引号写（清单 #10）：yaml 是按行解析的，值里有换行/冒号
+            # 会把下一个字段挂错。via / expect 也压成单行。
+            f"    why: {json.dumps(_one_line(s['why']), ensure_ascii=False)}",
+            f"    via: {_one_line(s['via'])}",
+            f"    expect: {_one_line(s['expect'])}",
         ]
         if s.get("in_page"):
             # 不跳页的动作（开/关弹层、切 tab）。expect 验「新节点出现了没」，
@@ -868,6 +1002,9 @@ def main() -> None:
                    help="这条断言对应用例原文的第几条预期（1 起）。**通常不用传**："
                         "不给就会拿 expect 文本自动去对用例原文；"
                         "只有自动对不上、而你确定是第几条时才手填")
+    s.add_argument("--reversal-why", default="", dest="reversal_why",
+                   help="上次 FAIL 这次判 PASS 时必填：为什么翻转的真 PASS 自检理由"
+                        "（无清单用例走 finding，同样过翻转闸门）")
     s.add_argument("--id", type=int, default=None,
                    help="记录到指定会话（不给就记到当前会话）")
     s.add_argument("--handle", type=int, default=None,
@@ -1026,44 +1163,7 @@ def main() -> None:
         #
         #    处置：发现还有 running 会话就停下，并给两条明确出路 ——
         #    不要静默新建，也不要硬拦（AI 可能确实需要重开）。
-        _cur = current_session(args.device)
-        if _cur:
-            try:
-                _s = db.get_session(_cur)
-            except Exception:  # noqa: BLE001
-                _s = None
-            if _s and str(_s.get("status")) == "running":
-                _nev = len(_s.get("events") or [])
-                _age = str(_s.get("started_at") or "")[:19]
-                _last = (_s.get("events") or [{}])[-1].get("created_at") or _age
-                _idle = ""
-                try:
-                    from datetime import datetime as _dt
-                    _m = (_dt.now() - _dt.fromisoformat(str(_last)[:19])).total_seconds() / 60
-                    if _m >= 10:
-                        _idle = f"\n  最后活动 {str(_last)[:19]}（已有 {_m:.0f} 分钟没有新事件）"
-                except (ValueError, TypeError):
-                    pass
-                raise SystemExit(
-                    f"已有运行中的会话 #{_cur}「{_s.get('title') or ''}」\n"
-                    f"  开始 {_age}    已记 {_nev} 个事件{_idle}\n"
-                    f"\n"
-                    f"  继续跑 → 直接用现有会话，不要再 start\n"
-                    f"\n"
-                    f"  这条其实已经没人管了（子 Agent 被停止 / 进程被杀会这样）：\n"
-                    f"    session.py reap --dry-run\n"
-                    f"        （列出所有 running 但长时间无新事件的会话，不动库）\n"
-                    f"    session.py reap\n"
-                    f"        （按 ERROR 收尾回收，阈值默认 60 分钟；不算用例结论）\n"
-                    f"\n"
-                    f"  确实要重来（title 写错等），挑一条收尾再 start：\n"
-                    f"    session.py abandon --id {_cur} --reason \"重开\"\n"
-                    f"        （作废：进 ERROR 桶，不算用例结论 —— 跑错了用这条）\n"
-                    f"    session.py finish --status BLOCKED --summary \"重开\"\n"
-                    f"        （算一条「没机会验证」的结论 —— 用例真跑不动用这条）\n"
-                    f"\n"
-                    f"  （2026-12-03 用户裁决：不提供 --force 绕过；"
-                    f"清理残留的唯一正路 = reap / abandon / finish --id）")
+        _guard_no_running_session(db, args.device)
 
         # ── 定位这条用例是哪份 md 文件 ──────────────────────────────
         #
@@ -1095,6 +1195,10 @@ def main() -> None:
         #   正在设备上 → 在**建会话、建目录之前**就中止，被拒的 start 不留任何残留。
         import guard
         guard.acquire_device_lock("session.start", serial=args.device)
+        # ★ 拿到锁之后必须再查一次（清单 #5）：上面那次检查在锁之外，两个并发
+        #   start 都能通过它；先拿到锁的那个建完会话退出、释放锁，后拿到的这个
+        #   若不重查，就会在同一台设备上开出第二个 running。
+        _guard_no_running_session(db, args.device)
 
         # ★ 多设备（2026-12-09）：在线数 != 1 台时必传 --device，绝不猜。
         #   单设备路径不变（args.device 可省）。
@@ -1140,12 +1244,13 @@ def main() -> None:
                 + "\n".join(_lines)
                 + "\n\n"
                 "  设备都不在线了会话还在 running —— 不是真有人在跑，是没人收尾。\n"
-                "  请人工确认后清掉残留（先 reap --dry-run 看清单）：\n"
+                "  你该做的：停下，不要自己清理，把这条报错原样报给主 Agent。\n"
+                "  主 Agent 该做的：人工确认后清掉残留（先 reap --dry-run 看清单）：\n"
                 "    session.py reap                # 按 ERROR 收尾回收，不算用例结论\n"
                 "    session.py abandon --id <N> --reason \"设备已离线，残留清理\"\n"
                 "\n"
                 "  （2026-12-03 用户裁决：不提供 --force 绕过；"
-                "清理残留的唯一正路 = reap / abandon / finish --id）")
+                "清理残留的唯一正路 = reap / abandon / finish --id，由主 Agent 裁决）")
 
         # 只有通过重复会话检查和参数校验后才建运行目录。
         _rec = new_record_dir()
@@ -1252,10 +1357,22 @@ def main() -> None:
         # 拿 pm clear 当默认复位＝拿大锤砸一切：会清掉本用例要用的前置数据。
         restart_note = None
         pkg = args.package
+        # ★ 结构化回报「这次有没有冷启动」（清单 #11）：原来只混在 note 长句里，
+        #   而且只有传了 --package 才会冷启动——执行者看不到「没冷启动」这件事，
+        #   以为设备还停在原页面。
+        cold_start = {"done": False, "reason": ""}
+        if args.no_restart:
+            cold_start["reason"] = "传了 --no-restart，已跳过冷启动，起点不固定"
+        elif not pkg:
+            cold_start["reason"] = ("没传 --package，未冷启动（同时拿不到 last_steps、"
+                                    "app_version 为空、崩溃归因可能记成其它进程）")
+        elif d is None:
+            cold_start["reason"] = "设备未连接，未冷启动"
         if d is not None and pkg and not args.no_restart:
             try:
                 d.app_stop(pkg)
                 d.app_start(pkg)
+                cold_start = {"done": True, "reason": f"已 force-stop + 启动 {pkg}（不清数据）"}
                 restart_note = f"已冷启动复位 {pkg}（起点固定为 App 首页）"
                 # ★ 落位自动确认（2026-12-04 裁决：这是工具行为，不归知识卡管）。
                 #   start 自己看清"落到哪了"并把 activity 落 note 事件——
@@ -1280,6 +1397,7 @@ def main() -> None:
                 except Exception:  # noqa: BLE001  探测失败不拖垮 start
                     pass
             except Exception as e:  # noqa: BLE001
+                cold_start = {"done": False, "reason": f"冷启动失败：{e}"}
                 restart_note = f"冷启动复位失败：{e}（起点未固定，需自行确认当前界面）"
         elif args.no_restart:
             restart_note = "已跳过冷启动复位（--no-restart），**起点不固定**，需自行确认当前界面"
@@ -1303,7 +1421,12 @@ def main() -> None:
 
         (STORAGE_DIR / f".crash_seen_{sid}").unlink(missing_ok=True)
         out = {"ok": True, "session_id": sid, "related": related,
+               "cold_start": cold_start,
                "note": f"后续 observe/act/read 自动记入本会话；{device_note}"}
+        if not args.package:
+            out.setdefault("warnings", []).append(
+                "start 没带 --package：不冷启动、拿不到 last_steps、app_version 为空，"
+                "被测包崩溃还可能被记成其它进程。派发话术应带 --package 和 --device")
 
         # ★ 环境探测：告诉 AI 这台机器上该用什么 shell 语法。
         #
@@ -1381,8 +1504,42 @@ def main() -> None:
         _exp_text = maybe_file(args.expect)
         _eid, _elab = _resolve_expect_id(db, sid, _exp_text,
                                           getattr(args, "expect_id", None))
+        # ★ 翻转闸门（清单 #26）：finding 原来完全没有。无清单用例的 finding
+        #   往往没有 expect_id，没法逐条比，所以退到用例级：上次整条 FAIL、
+        #   这次写 PASS，同样要 --reversal-why。
+        _note = maybe_file(args.note)
+        _fwhy = (getattr(args, "reversal_why", "") or "").strip()
+        if args.status == "PASS":
+            _frc = _reversal_context(db, sid)
+            _unk = _reversal_unknown(_frc, args.status, _fwhy)
+            if _unk:
+                raise SystemExit(_unk)
+            _fprev = None
+            if _frc and _frc.get("prev_id"):
+                if _eid is not None:
+                    _isrev, _fprev, _fkind = _reversal_of(_frc, _eid, "PASS")
+                    if not _isrev:
+                        _fprev = None
+                elif _frc.get("prev_status") in ("FAIL", "BLOCKED"):
+                    _fkind = _frc["prev_status"]
+                    _fprev = {"actual": next(
+                        (v.get("actual") for v in _frc["prev_findings"].values()
+                         if v.get("status") in ("FAIL", "BLOCKED")), "") or
+                        (_frc.get("prev_summary") or "")}
+            if _fprev is not None:
+                if _fkind == "FAIL" and not _fwhy:
+                    raise SystemExit(
+                        "这条用例上次判 FAIL，这次要写 PASS —— 必须先自检为什么翻转。\n"
+                        "  上次 FAIL 的实际现象：%s\n"
+                        "  用 --reversal-why \"本次版本 x→y，复现步骤已失效\" 写结论；"
+                        "理由会永久记进 finding note。"
+                        % ((_fprev.get("actual") or "")[:300]))
+                _marker = (f"【翻转自检】上次(#{_frc['prev_id']}·{_fkind})"
+                           f"：{(_fprev.get('actual') or '')[:120]}"
+                           f"；本次判 PASS 的理由：{_fwhy or '（未写理由，BLOCKED→PASS 为软提醒）'}")
+                _note = f"{_note}；{_marker}" if _note.strip() else _marker
         fid = db.add_finding(sid, args.status, _exp_text,
-                             maybe_file(args.actual), maybe_file(args.note),
+                             maybe_file(args.actual), _note,
                              event_ids=args.event_id,
                              expect_id=_eid, expect_label=_elab)
         emit(True, {"finding_id": fid, "evidence_event_ids": args.event_id,
@@ -1431,6 +1588,9 @@ def main() -> None:
         _rev_ctx = _reversal_context(db, sid)
         _is_rev, _rev_pf, _rev_kind = _reversal_of(
             _rev_ctx, target["id"], args.status)
+        _unk = _reversal_unknown(_rev_ctx, args.status, args.reversal_why)
+        if _unk:
+            raise SystemExit(_unk)
         if _is_rev and _rev_kind == "FAIL" and not args.reversal_why.strip():
             raise SystemExit(
                 "第 %s 条上次判 FAIL，这次要判 PASS —— 必须先自检为什么翻转。\n"
@@ -1816,7 +1976,7 @@ def main() -> None:
             if steps_note.startswith("assets/"):
                 out["steps_note"] = (
                     "已把本轮「锚点明确+落点可验」的跳转步骤导出。"
-                    "下次跑同一条用例可以直接照着点这几步，"
+                    "下次跑同一条用例，start 的 last_steps 会带上这条参考路线，"
                     "前置条件/造数据/判定不在里面（那些每次不一样）。")
         emit(True, out)
         # ★ 会话收尾 -> 会话号已在上面 `clear_current(sid)` 解绑：收尾之后任何

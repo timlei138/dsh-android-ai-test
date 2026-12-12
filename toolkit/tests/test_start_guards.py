@@ -1,0 +1,139 @@
+# -*- coding: utf-8 -*-
+"""`session.py start` 的两处闸门与回报（清单 #5 / #15 / #11）。
+
+  #5  「已有 running 会话」检查要在**拿到设备锁之后**再做一次。
+      并发场景：A、B 同时 start，都通过了锁前的检查；A 先拿到锁建了会话、
+      退出释放锁；B 随后拿到锁——若不重查，同一台设备上就有两个 running。
+      这里用「替换 acquire_device_lock」来模拟 B 在等锁期间 A 建好了会话。
+  #15 同设备已有 running 时的报错不教执行者 reap/abandon，而是让它停下、
+      原样报给主 Agent（占用裁决归主 Agent）。
+  #11 start 的返回里有结构化的 `cold_start`：没传 --package 时明说没冷启动。
+
+不碰真库/adb：SessionDB 走临时目录，online_serials / 设备锁 / try_connect
+全部 monkeypatch（同 test_running_occupancy.py）。
+"""
+import io
+import json
+import os
+import sys
+import tempfile
+from contextlib import redirect_stdout
+from pathlib import Path
+
+_TMP = Path(tempfile.mkdtemp(prefix="start_guard_"))
+os.environ["ANDROID_TEST_STORAGE"] = str(_TMP)
+os.environ.pop("ANDROID_TEST_SESSION_ID", None)
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+
+FAILS = []
+
+
+def check(name, cond, note=""):
+    print(("  ok  " if cond else "  FAIL") + f"  {name}" + (f"   [{note}]" if note and not cond else ""))
+    if not cond:
+        FAILS.append(name)
+
+
+def _fresh():
+    global _TMP
+    _TMP = Path(tempfile.mkdtemp(prefix="start_guard_"))
+    os.environ["ANDROID_TEST_STORAGE"] = str(_TMP)
+    for mod in ("runtime", "db", "session", "common", "guard"):
+        sys.modules.pop(mod, None)
+    import db, common, guard, session  # noqa: F401
+    d = db.SessionDB(_TMP / "test.db")
+    # session.get_db() 也要指到这份临时库
+    session.get_db = lambda: d
+    common.online_serials = lambda: ["SN_A"]
+    common.try_connect = lambda serial=None: None
+    session.new_record_dir = lambda: (_TMP / "rec")
+    session.set_current = lambda sid, serial=None: None
+    session.current_session = lambda serial=None: None
+    return d, common, guard, session
+
+
+def _run_start(session, *extra):
+    old = sys.argv
+    sys.argv = ["session.py", "start", "--title", "probe", "--input", "x",
+                "--device", "SN_A", *extra]
+    buf = io.StringIO()
+    raised, msg = False, ""
+    try:
+        with redirect_stdout(buf):
+            session.main()
+    except SystemExit as e:
+        raised, msg = bool(e.code), str(e)
+    finally:
+        sys.argv = old
+    return raised, msg, buf.getvalue()
+
+
+def test_recheck_after_lock():
+    d, common, guard, session = _fresh()
+    order = []
+
+    def fake_lock(*a, **k):
+        # B 在等锁：这期间 A 在同一台设备上建好了会话
+        order.append("lock")
+        d.start_session("A 的会话", "x", device="SN_A")
+
+    guard.acquire_device_lock = fake_lock
+    raised, msg, _ = _run_start(session, "--package", "p")
+    check("锁之后重查：已有 running → 拒绝", raised and "已有运行中" in msg, msg)
+    check("确实走过加锁", order == ["lock"])
+    check("只有一个 running 会话（B 没建成）", len(d.running_occupancy()) == 1,
+          str(d.running_occupancy()))
+
+
+def test_no_lock_race_creates_session():
+    d, common, guard, session = _fresh()
+    guard.acquire_device_lock = lambda *a, **k: None
+    raised, msg, out = _run_start(session, "--package", "p")
+    check("无冲突时 start 正常建会话", len(d.running_occupancy()) == 1, msg)
+
+
+def test_message_does_not_teach_executor():
+    d, common, guard, session = _fresh()
+    d.start_session("占着", "x", device="SN_A")
+    guard.acquire_device_lock = lambda *a, **k: None
+    raised, msg, _ = _run_start(session, "--package", "p")
+    check("同设备 running → 拒绝", raised and "已有运行中" in msg)
+    check("文案让执行者停下并报给主 Agent", "你该做的" in msg and "主 Agent" in msg, msg)
+    check("文案不再教执行者 reap/abandon/finish",
+          "session.py reap" not in msg and "session.py abandon" not in msg
+          and "session.py finish" not in msg and "直接用现有会话" not in msg, msg)
+
+
+def test_cold_start_reported():
+    d, common, guard, session = _fresh()
+    guard.acquire_device_lock = lambda *a, **k: None
+    raised, msg, out = _run_start(session)  # 没传 --package
+    last = None
+    for ln in out.splitlines():
+        try:
+            j = json.loads(ln)
+        except ValueError:
+            continue
+        if isinstance(j, dict) and "cold_start" in j:
+            last = j
+    check("start 返回带 cold_start", last is not None, out[-400:] + msg)
+    if last:
+        check("没传 --package → cold_start.done=False 且原因点名 --package",
+              last["cold_start"]["done"] is False and "--package" in last["cold_start"]["reason"],
+              str(last["cold_start"]))
+        check("没传 --package → warnings 提示", any("--package" in w for w in last.get("warnings", [])),
+              str(last.get("warnings")))
+
+
+for fn in (test_recheck_after_lock, test_no_lock_race_creates_session,
+           test_message_does_not_teach_executor, test_cold_start_reported):
+    print(f"--- {fn.__name__}")
+    fn()
+
+print("=" * 60)
+if FAILS:
+    print(f"❌ {len(FAILS)} 项失败：{FAILS}")
+    sys.exit(1)
+print("✅ 全部通过")

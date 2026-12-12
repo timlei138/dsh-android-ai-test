@@ -96,10 +96,18 @@ class _Fx:
         self._tmp.cleanup()
         return False
 
+    def set_status(self, sid: int, status: str) -> None:
+        self.db._conn().execute("UPDATE sessions SET status=? WHERE id=?",
+                                (status, sid))
+        self.db._conn().commit()
+
     def new_session(self, *, title: str, run_id: str | None,
-                    package: str | None = PKG) -> int:
+                    package: str | None = PKG, status: str = "PASS") -> int:
         sid = self.db.start_session(title=title, user_input=f"测试用例 {title}",
                                     device="fake", run_id=run_id or "placeholder")
+        # export_steps 在 finish 落库之后才调用，此时会话已是结论态（清单 #1：
+        # 只有 PASS 写文件）；fixture 直接改状态，绕过 finish 的闸门。
+        self.set_status(sid, status)
         if package:
             self.db.set_package(sid, package)
         if run_id is None:
@@ -231,6 +239,123 @@ def _():
         path, skip = sess.export_steps(fx.db, 999999)
         assert path is None
         assert isinstance(skip, str) and skip.strip()
+
+
+# ───────────────────────── 清单 #1 / #10：导出规则（需求 §8）
+
+def _file_of(fx: "_Fx") -> Path:
+    return fx.cases / f"{STEM}_steps.yaml"
+
+
+@case("★ #1 FAIL/BLOCKED/ERROR 不写盘：已有文件字节不变，且返回原因")
+def _():
+    for st in ("FAIL", "BLOCKED", "ERROR"):
+        with _Fx() as fx:
+            good = fx.new_session(title="日历_176 新建课程表", run_id="run-good")
+            fx.add_tap(good, activity="com.zui.calendar.AllInOneActivity",
+                       via="rid=btnAdd", expect="activity=EditTimetableActivity")
+            p, skip = sess.export_steps(fx.db, good)
+            assert p, skip
+            before = _file_of(fx).read_bytes()
+            bad = fx.new_session(title="日历_176 新建课程表", run_id="run-bad",
+                                 status=st)
+            fx.add_tap(bad, activity="com.zui.calendar.AllInOneActivity",
+                       via="rid=wrongBtn", expect="activity=OtherActivity")
+            p2, skip2 = sess.export_steps(fx.db, bad)
+            assert p2 is None and st in skip2, (st, p2, skip2)
+            assert _file_of(fx).read_bytes() == before, f"{st} 会话改写了步骤文件"
+
+
+@case("★ #1 FAIL 会话在没有旧文件时也不创建文件")
+def _():
+    with _Fx() as fx:
+        sid = fx.new_session(title="日历_176 新建课程表", run_id="r", status="FAIL")
+        fx.add_tap(sid, activity="com.zui.calendar.AllInOneActivity",
+                   via="rid=btnAdd", expect="activity=EditTimetableActivity")
+        p, _ = sess.export_steps(fx.db, sid)
+        assert p is None and not _file_of(fx).exists()
+
+
+@case("★ #1 why 含 还原/取证/基线/造数/清理 的步骤不进文件；留下的是正式那次")
+def _():
+    with _Fx() as fx:
+        sid = fx.new_session(title="日历_176 新建课程表", run_id="r")
+        act = "com.zui.calendar.AllInOneActivity"
+        fx.add_tap(sid, activity=act, via="rid=btnAdd",
+                   expect="activity=EditTimetableActivity",
+                   why="用例步骤2：点击新建")
+        # 收尾还原步：同一个 (via, expect)，且是「最后一次」
+        fx.add_tap(sid, activity=act, via="rid=btnAdd",
+                   expect="activity=EditTimetableActivity",
+                   why="还原：把设备恢复到原状态")
+        for w, v in (("取证：截图留底", "rid=a1"), ("造基线：先建一条", "rid=a2"),
+                     ("造数据", "rid=a3"), ("清理残留", "rid=a4"),
+                     ("基线检查", "rid=a5")):
+            fx.add_tap(sid, activity=act, via=v,
+                       expect="activity=X" + v[-2:], why=w)
+        p, skip = sess.export_steps(fx.db, sid)
+        assert not skip, skip
+        text = fx.read_yaml(p)
+        assert "step_count: 1" in text, text
+        assert "用例步骤2：点击新建" in text and "还原" not in text, text
+        for v in ("rid=a1", "rid=a2", "rid=a3", "rid=a4", "rid=a5"):
+            assert v not in text, (v, text)
+
+
+@case("★ #1 步数比旧的少且旧文件可信（PASS 且干净）→ 不覆盖，原因写明")
+def _():
+    with _Fx() as fx:
+        act = "com.zui.calendar.AllInOneActivity"
+        a = fx.new_session(title="日历_176 新建课程表", run_id="run-a")
+        fx.add_tap(a, activity=act, via="rid=one", expect="activity=P1", why="步骤1")
+        fx.add_tap(a, activity="P1", via="rid=two", expect="activity=P2", why="步骤2")
+        p, skip = sess.export_steps(fx.db, a)
+        assert p, skip
+        before = _file_of(fx).read_bytes()
+        b = fx.new_session(title="日历_176 新建课程表", run_id="run-b")
+        fx.add_tap(b, activity=act, via="rid=one", expect="activity=P1", why="步骤1")
+        p2, skip2 = sess.export_steps(fx.db, b)
+        assert p2 is None and "未覆盖" in skip2, (p2, skip2)
+        assert _file_of(fx).read_bytes() == before
+
+
+@case("★ #1 旧文件不可信（verdict≠PASS 或含还原步）→ 允许被更短的新结果覆盖，不锁死")
+def _():
+    with _Fx() as fx:
+        act = "com.zui.calendar.AllInOneActivity"
+        old_txt = ("case: x\nverdict: FAIL\nstep_count: 3\nsteps:\n"
+                   "  - n: 1\n    why: a\n    via: rid=x\n    expect: activity=Y\n")
+        _file_of(fx).write_text(old_txt, encoding="utf-8")
+        a = fx.new_session(title="日历_176 新建课程表", run_id="run-a")
+        fx.add_tap(a, activity=act, via="rid=one", expect="activity=P1", why="步骤1")
+        p, skip = sess.export_steps(fx.db, a)
+        assert p and "已覆盖" in p, (p, skip)
+        # 旧文件是 PASS 但混了还原步：同样可被覆盖
+        old2 = ("case: x\nverdict: PASS\nstep_count: 3\nsteps:\n"
+                "  - n: 1\n    why: 还原设置\n    via: rid=x\n    expect: activity=Y\n")
+        _file_of(fx).write_text(old2, encoding="utf-8")
+        p2, skip2 = sess.export_steps(fx.db, a)
+        assert p2, skip2
+
+
+@case("★ #10 why 用 JSON 引号写、换行压成单行；含冒号/换行也不会把字段挂错")
+def _():
+    with _Fx() as fx:
+        sid = fx.new_session(title="日历_176 新建课程表", run_id="r")
+        fx.add_tap(sid, activity="com.zui.calendar.AllInOneActivity",
+                   via="rid=btnAdd", expect="activity=EditTimetableActivity",
+                   why="步骤2: 点新建\n    via: rid=evil")
+        p, skip = sess.export_steps(fx.db, sid)
+        assert p, skip
+        text = fx.read_yaml(p)
+        assert text.count("    via:") == 1, text
+        assert '    why: "' in text, text
+        # 读回来 why 完整、via 没被挂错
+        common.CASES_DIR = fx.root / "cases"
+        hint = common.steps_hint(PKG, "日历_176 新建课程表", None)
+        assert hint and len(hint["steps"]) == 1, hint
+        assert hint["steps"][0]["via"] == "rid=btnAdd", hint
+        assert "步骤2" in hint["steps"][0]["why"], hint
 
 
 def main() -> int:

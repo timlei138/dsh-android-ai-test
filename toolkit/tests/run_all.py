@@ -57,6 +57,8 @@ MODULES = [
     "test_run_dir.py",
     "test_running_occupancy.py",
     "test_serial_pointer.py",
+    "test_start_guards.py",
+    "test_steps_hint.py",
     "test_pointer_dangling.py",
     "test_suspect_timeliness.py",
     "test_system_shade.py",
