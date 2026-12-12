@@ -13,6 +13,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 REPO = ROOT.parent
+sys.path.insert(0, str(ROOT / "tools"))
+from common import ensure_utf8_stdio  # noqa: E402
+
+ensure_utf8_stdio()  # GBK 控制台单独运行时，emoji 才不会 UnicodeEncodeError
 INSTALL = REPO / "install.py"
 
 if not INSTALL.is_file():

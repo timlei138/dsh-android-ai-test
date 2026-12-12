@@ -19,6 +19,9 @@ sys.path.insert(0, str(ROOT / "tools"))
 TMP = Path(tempfile.mkdtemp(prefix="stats_cli_"))
 os.environ["ANDROID_TEST_STORAGE"] = str(TMP)
 import db as dbm  # noqa: E402
+from common import ensure_utf8_stdio  # noqa: E402
+
+ensure_utf8_stdio()  # GBK 控制台单独运行时，下面的 emoji 才不会 UnicodeEncodeError
 
 FAILS = []
 

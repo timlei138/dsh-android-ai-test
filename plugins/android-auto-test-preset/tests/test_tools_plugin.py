@@ -18,6 +18,11 @@ import sys
 import tempfile
 from pathlib import Path
 
+try:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+except (AttributeError, ValueError):
+    pass
+
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT.parent / "android-tools-plugin" / "lib" / "index.js"
 
