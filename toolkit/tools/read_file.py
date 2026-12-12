@@ -244,21 +244,21 @@ class PathOutsideRoot(ValueError):
 
 
 def _allowed_roots() -> list[Path]:
-    roots = [ROOT.resolve()]
-    try:
-        roots.append(Path(runtime.STORAGE_DIR).resolve())   # ANDROID_TEST_STORAGE 可能在 ROOT 外
-    except (OSError, AttributeError, TypeError):
-        pass
-    return roots
+    """只放行用例/知识卡（assets/）和文档（docs/）。
+
+    不放行整个 toolkit（里面有 .venv/、tools/ 源码）和 storage（里面有
+    vision.json，存着视觉模型的 API key）。查证过：没有调用方用 --path 读
+    storage 下的文件（证据由 observe/evidence 工具直接返回），所以不开例外。
+    """
+    return [(ROOT / "assets").resolve(), (ROOT / "docs").resolve()]
 
 
 def _resolve(path_arg: str) -> Path:
-    """把 `--path` 解成绝对路径，并且**必须落在允许的根目录里**（清单 #32）。
+    """把 `--path` 解成绝对路径，并且**必须落在 assets/ 或 docs/ 里**（清单 #32）。
 
-    原来相对路径拼 ROOT、绝对路径原样放行，`..` 也不管：执行者（模型）能用
-    它读任意文件（`~/.ssh`、别的项目的密钥、WebUI 的 vision 配置）。
-    允许的根：toolkit 目录、storage 目录。先 `resolve()` 再比较，所以
-    `..` 和指向外面的符号链接都会被拦下。
+    原来相对路径拼 ROOT、绝对路径原样放行，`..` 也不管；后来放行了整个
+    toolkit + storage，仍能读到 `storage/vision.json`（API key）和 `.venv/`。
+    先 `resolve()` 再比较，所以 `..` 和指向外面的符号链接都会被拦下。
     """
     p = Path(path_arg)
     if not p.is_absolute():
@@ -271,8 +271,7 @@ def _resolve(path_arg: str) -> Path:
         except ValueError:
             continue
     raise PathOutsideRoot(
-        f"--path 必须在 toolkit 或 storage 目录内：{path_arg}"
-        f"（允许：{', '.join(str(r) for r in _allowed_roots())}）")
+        f"--path 只能读 toolkit/assets/ 和 toolkit/docs/ 下的文件：{path_arg}")
 
 
 # ══════════════════════════════════════════════════════════════════

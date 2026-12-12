@@ -6,7 +6,7 @@
       而不是和「没有预期段」一样变成空清单让 finish 对账整条跳过。
   #30 evidence_paths：重复 --name 不覆盖已有证据，换 `_2`、`_3`。
   #31 case_queue._write_rows：原子写，写失败不破坏原文件、不留 tmp。
-  #32 read_file._resolve：--path 不能跑出 toolkit / storage 目录。
+  #32 read_file._resolve：--path 只放行 assets/ 和 docs/（storage/vision.json、.venv 一律拒绝）。
 """
 import io
 import os
@@ -143,17 +143,39 @@ def test_queue_atomic():
 # ── #32
 def test_read_file_root():
     ok_rel = rf._resolve("assets/knowledge/com.zui.calendar.md")
-    check("toolkit 内相对路径放行", str(ok_rel).startswith(str(ROOT.resolve())))
-    for bad in ("/etc/hosts", "../../../../etc/hosts", "assets/../../outside.txt",
-                str(Path.home() / ".ssh" / "id_rsa")):
+    check("assets 内相对路径放行", str(ok_rel).startswith(str((ROOT / "assets").resolve())))
+    check("docs 内相对路径放行",
+          str(rf._resolve("docs/环境与工具.md")).startswith(str((ROOT / "docs").resolve())))
+    vision = _TMP / "vision.json"
+    vision.write_text('{"api_key": "secret"}', encoding="utf-8")
+    venv = ROOT / ".venv" / "pyvenv.cfg"
+    bad_list = ["/etc/hosts", "../../../../etc/hosts", "assets/../../outside.txt",
+                str(Path.home() / ".ssh" / "id_rsa"),
+                str(vision), "storage/vision.json", "../storage/vision.json",
+                ".venv/pyvenv.cfg", str(venv), "assets/../.venv/pyvenv.cfg",
+                "assets/../storage/vision.json", "tools/common.py", "storage", ".."]
+    for bad in bad_list:
         try:
             rf._resolve(bad)
             blocked = False
         except rf.PathOutsideRoot:
             blocked = True
         check(f"越界被拒：{bad}", blocked)
-    inside = _TMP / "x.txt"
-    check("storage 目录内的绝对路径放行", str(rf._resolve(str(inside))).startswith(str(_TMP.resolve())))
+    # 符号链接指向 assets 外 → 拒绝
+    link = ROOT / "assets" / "_link_test"
+    try:
+        link.symlink_to(vision)
+        try:
+            rf._resolve("assets/_link_test")
+            blocked = False
+        except rf.PathOutsideRoot:
+            blocked = True
+        check("assets 内指向外部的符号链接被拒", blocked)
+    except OSError:
+        pass
+    finally:
+        if link.is_symlink():
+            link.unlink()
 
 
 for fn in (test_guard_fails_closed, test_expectations_strict, test_evidence_no_overwrite,
