@@ -123,6 +123,33 @@ def cmd_build(args: argparse.Namespace) -> int:
     return 0
 
 
+def _db_lookup_stale(serial: str, fname: str, epoch: int) -> dict | None:
+    """给一条疑似卡住的 doing 行找它在 test.db 里的会话（最近一条同名同设备、
+    不早于派发时刻的）。查不到返回 None。**只读**，不改任何东西。
+
+    2026-12-15：185 两次执行者静默死亡都卡在 doing 行 —— next 只知道
+    「派发多久了」，不知道库里那条会话的死活，主 Agent 拿不到决策信息。
+    标题匹配 `fname` 去掉 .md（session.py start --case 写库的 title 就是
+    md 首行 `# <stem>` 拆掉 # 后的 stem）。
+    """
+    stem = fname[:-3] if fname.endswith(".md") else fname
+    if stem.startswith("(未在"):
+        return None
+    try:
+        con = sqlite3.connect(f"file:{DB.as_posix()}?mode=ro", uri=True)
+        con.row_factory = sqlite3.Row
+        ref = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(epoch - 120))
+        row = con.execute(
+            "SELECT id, status, started_at FROM sessions "
+            "WHERE title = ? AND (device IS NULL OR device = ?) "
+            "AND started_at >= ? ORDER BY id DESC LIMIT 1",
+            (stem, serial, ref)).fetchone()
+        con.close()
+        return dict(row) if row else None
+    except Exception:  # noqa: BLE001  库缺失/坏了不能把 next 拖崩
+        return None
+
+
 def cmd_next(args: argparse.Namespace) -> int:
     serial = _safe_serial(args.serial)
     rows = _read_rows(serial)
@@ -137,7 +164,23 @@ def cmd_next(args: argparse.Namespace) -> int:
         except (ValueError, IndexError):
             mins = -1
         if mins > 20:
-            stale.append({"id": r[1], "file": r[2], "minutes": mins})
+            item = {"id": r[1], "file": r[2], "minutes": mins}
+            s = _db_lookup_stale(serial, r[2], int(r[3]) if len(r) > 3 and r[3].isdigit() else 0)
+            if s is None:
+                item["db"] = None
+                item["action"] = (f"库里找不到这条派发后的会话（执行者可能连 "
+                                  f"start 都没开成）→ 可 `mark --serial {serial} "
+                                  f"{r[1]} todo` 回炉重派")
+            elif s["status"] == "running":
+                item["db"] = s
+                item["action"] = (f"库里 #{s['id']} 仍 running —— 若 watchdog/自动回收"
+                                  f"未收（空闲不足 30 分钟），等它收；**不要**手动动它")
+            else:
+                item["db"] = s
+                item["action"] = (f"库里 #{s['id']} 已终态 {s['status']}，队列行没闭"
+                                  f" → `mark --serial {serial} {r[1]} done "
+                                  f"{s['status']} #{s['id']}`（照抄，别改成 PASS）")
+            stale.append(item)
     head = todo[0] if todo else None
     print(json.dumps({
         "serial": serial,
@@ -150,6 +193,8 @@ def cmd_next(args: argparse.Namespace) -> int:
         "hint": (f"本道还剩 {len(todo)} 条。下一条：{head[1]} {head[2]}。"
                  "先跑 `session.py doctor --serial <SN>`，✅ 才 mark doing 并派发；"
                  "派发之后结束本回合，等子 Agent 的完成通知，不要轮询、不要再查。"
+                 + (f" ⚠️ 有 {len(stale)} 条派发超 20 分钟未闭，先按 stale_doing[].action "
+                    "逐条处理再派发，别当没看见。" if stale else "")
                  if head else "本道无待派发条目。"),
     }, ensure_ascii=False, indent=2))
     return 0

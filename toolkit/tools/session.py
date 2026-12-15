@@ -544,8 +544,56 @@ def _running_on_device(db, device: str | None) -> tuple[int | None, dict | None]
     return None, None
 
 
+# ── 僵尸会话自动回收（2026-12-15 用户裁决：「状态改成 Error 我也可以接受。
+#    但一定不能让他停止了」）────────────────────────────────────────────
+# 实测事故：12-14 晚执行者（session 773）与 12-15 上午（session 774）都在
+# 模型吐出一个畸形闭合标签后静默结束 —— 会话永远停在 running，队列的 doing
+# 行永远不闭，下一台派发被 start 硬拦，批次停摆直到人工发现。
+# 裁决：凡空闲 ≥ AUTO_REAP_IDLE_MIN 的 running 一律视为已死（实测事件间隔
+# P99.5 只有 2.4 分钟，30 分钟 ≈ 12 倍安全垫），start 遇到就地按 reap 同款
+# 口径回收（ERROR + 落指针 + 收尾录屏），**不再硬拦**；空闲不足阈值的仍是
+# 真有人在跑，维持原硬拦 —— 这保住了 2026-12-03「不提供 --force 绕过」裁决
+# 的本意：拦的是抢活，不拦收尸。
+AUTO_REAP_IDLE_MIN = 30.0
+
+
+def _reap_stale_at_start(db, sid: int, why: str) -> dict | None:
+    """就地回收一个确认已死的 running 会话；不是僵尸/回收失败返回 None。
+
+    判据与回收动作与 `reap` 命令完全同源（stale_sessions + finish_session
+    + drop_pointer_value + stop_video_recording），只是触发点挪到 start 路上，
+    让「下一个派发」永远不被上一个死者堵死。审计信息写进会话 summary。
+    """
+    try:
+        stale = [x for x in db.stale_sessions(max_idle_min=AUTO_REAP_IDLE_MIN)
+                 if x["id"] == sid]
+    except Exception:  # noqa: BLE001
+        return None
+    if not stale:
+        return None
+    s = stale[0]
+    reason = (f"自动回收（start 遇到）：{s['idle_min']:g} 分钟无新事件"
+              f"（阈值 {AUTO_REAP_IDLE_MIN:g} 分钟），最后活动 {s['last_activity']}，"
+              f"已记 {s['events']} 个事件。执行者未收尾（疑似模型静默停止，见 {why}）")
+    final = "FAIL" if s["terminated"] else "ERROR"
+    try:
+        _run_id = (db.get_session(sid) or {}).get("run_id")
+        db.finish_session(sid, final, reason)
+    except (ValueError, sqlite3.Error, OSError):
+        return None
+    try:
+        _vd = None if run_dir_missing(_run_id) else run_dir_path(_run_id)
+        if _vd:
+            stop_video_recording(_vd, timeout=5)
+    except Exception:  # noqa: BLE001  视频是辅助证据，收不掉不拦收尸
+        pass
+    drop_pointer_value(sid)
+    return {"id": sid, "status": final, "idle_min": s["idle_min"],
+            "title": s["title"]}
+
+
 def _guard_no_running_session(db, device: str | None) -> None:
-    """本设备已有 running 会话就拒绝 start。
+    """本设备已有 running 会话就拒绝 start；僵尸（空闲 ≥30 分钟）就地回收。
 
     报错正文**只描述事实并让执行者停下报回主 Agent**，不教执行者 reap/abandon/
     finish：占用裁决归主 Agent（persona 铁律「报错原样报回」），执行者读到
@@ -553,6 +601,13 @@ def _guard_no_running_session(db, device: str | None) -> None:
     """
     cur, s = _running_on_device(db, device)
     if not cur:
+        return
+    # ★ 僵尸出口（2026-12-15）：先判死没死，死了收尸继续，没死才拦。
+    _z = _reap_stale_at_start(db, cur, "start 占用检查")
+    if _z:
+        print(f"⚠️ 已自动回收僵尸会话 #{_z['id']}「{_z['title']}」"
+              f"（{_z['idle_min']:g} 分钟无新事件，落 {_z['status']}，"
+              f"不计入用例通过率）—— start 继续", file=sys.stderr)
         return
     nev = len(s.get("events") or [])
     age = str(s.get("started_at") or "")[:19]
@@ -1316,6 +1371,21 @@ def main() -> None:
         _offline_block = [o for o in _occ
                           if o["device"] and o["device"] != args.device
                           and o["device"] not in _online]
+        # ★ 僵尸出口（2026-12-15，同上裁决）：占着离线设备的 running 若已
+        #   空闲 ≥30 分钟，按僵尸就地回收后放行；不足阈值的仍硬拦（可能是
+        #   设备闪断、执行者还活着）。
+        if _offline_block:
+            _still_block = []
+            for o in _offline_block:
+                _z = _reap_stale_at_start(db, o["id"], "离线设备占用检查")
+                if _z:
+                    print(f"⚠️ 已自动回收僵尸会话 #{_z['id']}「{_z['title']}」"
+                          f"（占用已离线设备 {o['device']}，{_z['idle_min']:g} "
+                          f"分钟无新事件，落 {_z['status']}）—— start 继续",
+                          file=sys.stderr)
+                else:
+                    _still_block.append(o)
+            _offline_block = _still_block
         if _offline_block:
             _lines = []
             for o in _offline_block:
