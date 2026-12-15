@@ -24,7 +24,7 @@
 ## 输入法
 
 - 工具在执行测试前会将默认输入法设为 AdbKeyboard。
-- AdbKeyboard 的界面是页面底部的黑色长条，包含 ∞ | Clear Text | Next | Switch IME 四块。**看到这条长条即表示输入法已弹出**，不要因为没有完整字母键盘而误认为输入法未弹出。
+- AdbKeyboard 的界面是页面底部的黑色长条，包含 ∞（随机数） | Clear Text | Enter | Switch IME 四块。**看到这条长条即表示输入法已弹出**，不要因为没有完整字母键盘而误认为输入法未弹出。（按键名以 AdbKeyboard APK 的 res/xml/keyboard.xml 为准，真机 aapt 实测：ic_random_24dp / Clear Text / Enter / Switch IME）
 - 也可以调用 `android_state(action="input_method_status", handle=<当前会话句柄>)` 查看系统当前输入法及软键盘显示状态。
 
 ## BACK 键

@@ -21,6 +21,15 @@ node_modules/
 # storage/ 里是 test.db、证据、临时文件 —— 只属于跑它的那台机器。
 # 注意路径不带前缀，这样 toolkit/storage 和 skills/*/storage 都会被忽略。
 storage/
+# 测试模块在 cwd（toolkit/ 根）下建的临时 run 目录（fail_closed_* / start_guard_* 等，
+# 名字 = 前缀_随机后缀）。用通配兜住这一族，新前缀不用改这里。
+toolkit/*_test_*/
+toolkit/test_*/
+toolkit/*_guard_*/
+toolkit/occ_test_*/
+toolkit/stats_cli_*/
+toolkit/fail_closed_*/
+toolkit/tmp*/
 
 # vision 配置里有 api_key
 vision.json
@@ -48,3 +57,7 @@ Linux安装记录.md
 # 本地的coding agent依赖不入包
 AGENTS.md
 devdocs/
+# 运行残留：fail-closed 门禁测试会在 cwd 下建 run 目录（fail_closed_*）
+fail_closed_*
+# install.py 安装测试残留（自嵌套 layer 目录）
+tmp*
