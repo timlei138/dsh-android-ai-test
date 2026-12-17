@@ -10,6 +10,9 @@ let showDiag = false;    // 测试记录是否显示验证/调试会话
 let recQuery = "";       // 测试记录搜索词（标题 / 结论 模糊匹配）
 let recSearchTimer = null; // 输入防抖：停止输入 1s 后自动搜索
 let recStatusFilter = []; // 测试记录结论筛选（多选）：空=不过滤
+let recPage = 1;           // 测试记录当前页（1 起）
+let recSize = 50;          // 每页条数（30/50/100，服务端切片）
+let caseQuery = "";        // 用例库标题搜索词（局部模糊，不区分大小写）
 let recReversalOnly = false; // 只看「上次 FAIL/BLOCKED → 这次 PASS」的翻转记录
 let recAnomOnly = false; // 只看带 ⚠ 异常标注（crash/flip/ack…）的会话
 let viewSeq = 0;         // 导航令牌：迟到响应不覆盖当前视图
@@ -464,59 +467,45 @@ async function viewDashboard() {
 }
 
 // ══════════════════ 测试记录 ══════════════════
-// 结论的本地化别名：输入中文也能命中对应状态（不区分大小写）
 const STATUS_FILTERS = ["PASS", "FAIL", "BLOCKED", "ERROR"];
-const STATUS_ALIASES = {
-  PASS: ["pass", "通过", "成功", "合格", "已通过"],
-  FAIL: ["fail", "失败", "不通过", "未通过", "错误"],
-  BLOCKED: ["blocked", "阻断", "阻塞", "受阻", "无法判定"],
-  ERROR: ["error", "错误"],
-  RUNNING: ["running", "执行中", "运行中", "进行中"],
-};
-function matchSession(s, q) {
-  const title = String(s.title || `会话 #${s.id}`).toLowerCase();
-  if (title.includes(q)) return true;
-  const st = String(s.status || "").toUpperCase();
-  if (st.toLowerCase().includes(q)) return true;
-  const alias = STATUS_ALIASES[st];
-  return !!(alias && alias.some(a => a.includes(q)));
-}
+// 搜索谓词（标题/结论/中文别名 子串匹配）已移到服务端 _session_match（webui.py），
+// 与分页同路：先过滤、后切页，前端只渲染当前页。
 
 async function viewSessions() {
   const seq = ++viewSeq;
   activateNav("sessions");
   main.innerHTML = "<div class='sub'>加载中…</div>";
   let url = "/api/sessions" + (showDiag ? "?all=1" : "");
-  if (recStatusFilter.length) {
-    const p = recStatusFilter.map(x => "status=" + encodeURIComponent(x)).join("&");
-    url += (url.includes("?") ? "&" : "?") + p;
-  }
-  const { sessions, kinds, stats } = await api(url);
+  const push = kv => { url += (url.includes("?") ? "&" : "?") + kv; };
+  if (recStatusFilter.length) push(recStatusFilter.map(x => "status=" + encodeURIComponent(x)).join("&"));
+  const q = recQuery.trim().toLowerCase();
+  if (q) push("q=" + encodeURIComponent(q));
+  if (recReversalOnly) push("rev=1");
+  if (recAnomOnly) push("anom=1");
+  push("page=" + recPage);
+  push("size=" + recSize);
+  const { sessions, kinds, stats,
+    total = (sessions || []).length, page = 1, pages = 1 } = await api(url);
   if (seq !== viewSeq) return; // 用户已切走，放弃本次渲染
   const diagN = (kinds && kinds.diag) || 0;
   const testN = (kinds && kinds.test) || 0;
-
-  const q = recQuery.trim().toLowerCase();
-  let matched = q ? sessions.filter(s => matchSession(s, q)) : sessions;
-  if (recStatusFilter.length) {
-    const allow = recStatusFilter.map(x => x.toUpperCase());
-    matched = matched.filter(s => allow.includes(String(s.status || "").toUpperCase()));
-  }
-  if (recReversalOnly) matched = matched.filter(s => s.status === "PASS" && s.reversal_from);
-  if (recAnomOnly) matched = matched.filter(hasAnom);
+  const matched = sessions;  // 过滤+分页都在服务端做完，这里就是当前页
   const fcount = recStatusFilter.length
-    ? ` · 结论筛选 [${recStatusFilter.join("/")}] 命中 <b>${matched.length}</b> 条` : "";
-  const rcount = recReversalOnly ? ` · ⚠只看反转 命中 <b>${matched.length}</b> 条` : "";
-  const acount = recAnomOnly ? ` · ⚠只看异常 命中 <b>${matched.length}</b> 条` : "";
+    ? ` · 结论筛选 [${recStatusFilter.join("/")}] 命中 <b>${total}</b> 条` : "";
+  const rcount = recReversalOnly ? ` · ⚠只看反转 命中 <b>${total}</b> 条` : "";
+  const acount = recAnomOnly ? ` · ⚠只看异常 命中 <b>${total}</b> 条` : "";
   const an = (stats && stats.anomaly) || {};
 
   main.innerHTML = `
     <h1>测试记录</h1>
     <div class="lib-toolbar rec-toolbar">
-      <input type="search" id="rec-search" class="rec-search" placeholder="按标题或结论搜索…"
-        value="${esc(recQuery)}" title="按标题或结论模糊匹配（不区分大小写），停止输入 1 秒自动搜索">
+      <span class="rec-search-wrap">
+        <input type="search" id="rec-search" class="rec-search" placeholder="按标题或结论搜索…"
+          value="${esc(recQuery)}" title="按标题或结论模糊匹配（不区分大小写），停止输入 1 秒自动搜索">
+        <button type="button" id="rec-clear-x" class="rec-clear-x" title="清空搜索"${recQuery ? "" : " hidden"}>✕</button>
+      </span>
       <div class="sub rec-stats">正式测试 <b>${testN}</b> 条${diagN ? ` · 验证/调试 <b>${diagN}</b> 条（默认不显示）` : ""}${
-        q ? ` · 搜索"${esc(recQuery.trim())}"命中 <b>${matched.length}</b> 条` : ""}${fcount}${rcount}${acount}${an.annotated ? ` · ⚠异常标注 <b>${an.annotated}</b>（带崩失败 ${an.fail_with_crash} · 带崩通过 ${an.pass_with_crash} · 翻转 ${an.verdict_flip}）` : ""}</div>
+        q ? ` · 搜索"${esc(recQuery.trim())}"命中 <b>${total}</b> 条` : ""}${fcount}${rcount}${acount}${an.annotated ? ` · ⚠异常标注 <b>${an.annotated}</b>（带崩失败 ${an.fail_with_crash} · 带崩通过 ${an.pass_with_crash} · 翻转 ${an.verdict_flip}）` : ""}</div>
       ${diagN ? `<label class="chk"><input type="checkbox" id="show-diag"${showDiag ? " checked" : ""}>显示验证记录</label>` : ""}
       <button class="ghost sm theme-toggle" data-theme-toggle title="切换浅色/深色主题">🌙 深色</button>
     </div>
@@ -573,7 +562,26 @@ async function viewSessions() {
         </div>`).join("") || (q
           ? `<div class='lt-empty'>没有标题或结论匹配"${esc(recQuery.trim())}"的记录。</div>`
           : "<div class='lt-empty'>还没有记录。用 <code>session.py start</code> 开启会话后由 AI 执行用例。</div>")}
+    </div>
+    <div class="lib-toolbar rec-pager">
+      <label class="sub">每页
+        <select id="rec-size" title="每页展示条数（换页大小回到第 1 页）">
+          ${[30, 50, 100].map(n => `<option value="${n}"${recSize === n ? " selected" : ""}>${n}</option>`).join("")}
+        </select> 条</label>
+      <button class="ghost sm" id="rec-prev" ${page <= 1 ? "disabled" : ""} title="上一页">◀ 上一页</button>
+      <span class="sub">第 <b>${page}</b> / ${pages} 页 · 命中 <b>${total}</b> 条</span>
+      <button class="ghost sm" id="rec-next" ${page >= pages ? "disabled" : ""} title="下一页">下一页 ▶</button>
     </div>`;
+
+  // 分页条：上一页 / 下一页 / 每页条数（换页大小回第 1 页）
+  const sizeSel = $("#rec-size");
+  if (sizeSel) sizeSel.addEventListener("change", () => {
+    recSize = Number(sizeSel.value) || 50; recPage = 1; viewSessions();
+  });
+  const prevBtn = $("#rec-prev");
+  if (prevBtn) prevBtn.addEventListener("click", () => { if (page > 1) { recPage = page - 1; viewSessions(); } });
+  const nextBtn = $("#rec-next");
+  if (nextBtn) nextBtn.addEventListener("click", () => { if (page < pages) { recPage = page + 1; viewSessions(); } });
 
   // 搜索框：停止输入 1 秒自动搜索；清空立即恢复
   const searchEl = $("#rec-search");
@@ -581,15 +589,30 @@ async function viewSessions() {
     searchEl.addEventListener("input", () => {
       recQuery = searchEl.value;
       if (recSearchTimer) { clearTimeout(recSearchTimer); recSearchTimer = null; }
-      if (!recQuery.trim()) { viewSessions(); return; }
-      recSearchTimer = setTimeout(() => { recSearchTimer = null; viewSessions(); }, 1000);
+      if (!recQuery.trim()) { recPage = 1; viewSessions(); return; }
+      recSearchTimer = setTimeout(() => { recSearchTimer = null; recPage = 1; viewSessions(); }, 1000);
     });
     searchEl.addEventListener("keydown", ev => {
       if (ev.key === "Enter") {
         if (recSearchTimer) { clearTimeout(recSearchTimer); recSearchTimer = null; }
         recQuery = searchEl.value;
+        recPage = 1;
         viewSessions();
       }
+    });
+    const clearX = $("#rec-clear-x");
+    if (clearX) {
+      clearX.addEventListener("click", () => {
+        if (recSearchTimer) { clearTimeout(recSearchTimer); recSearchTimer = null; }
+        searchEl.value = "";
+        recQuery = "";
+        clearX.hidden = true;
+        recPage = 1;
+        viewSessions();
+      });
+    }
+    searchEl.addEventListener("input", () => {
+      if (clearX) clearX.hidden = !searchEl.value;
     });
     if (recQuery) {
       searchEl.focus();
@@ -597,21 +620,22 @@ async function viewSessions() {
     }
   }
   const cb = $("#show-diag");
-  if (cb) cb.addEventListener("change", () => { showDiag = cb.checked; viewSessions(); });
+  if (cb) cb.addEventListener("change", () => { showDiag = cb.checked; recPage = 1; viewSessions(); });
   $$(".stab", main).forEach(btn =>
     btn.addEventListener("click", () => {
       const st = btn.dataset.st;
       const i = recStatusFilter.indexOf(st);
       if (i >= 0) recStatusFilter.splice(i, 1);
       else recStatusFilter.push(st);
+      recPage = 1;
       viewSessions();
     }));
   const revBtn = $("#rec-reversal-only");
-  if (revBtn) revBtn.addEventListener("click", () => { recReversalOnly = !recReversalOnly; viewSessions(); });
+  if (revBtn) revBtn.addEventListener("click", () => { recReversalOnly = !recReversalOnly; recPage = 1; viewSessions(); });
   const anomBtn = $("#rec-anom-only");
-  if (anomBtn) anomBtn.addEventListener("click", () => { recAnomOnly = !recAnomOnly; viewSessions(); });
+  if (anomBtn) anomBtn.addEventListener("click", () => { recAnomOnly = !recAnomOnly; recPage = 1; viewSessions(); });
   const clr = $("#rec-flt-clear");
-  if (clr) clr.addEventListener("click", () => { recStatusFilter = []; recReversalOnly = false; recAnomOnly = false; viewSessions(); });
+  if (clr) clr.addEventListener("click", () => { recStatusFilter = []; recReversalOnly = false; recAnomOnly = false; recPage = 1; viewSessions(); });
   $$("[data-theme-toggle]").forEach(b =>
     b.addEventListener("click", () => { toggleTheme(); syncThemeButtons(); }));
   syncThemeButtons();
@@ -777,11 +801,12 @@ async function replaySession(id) {
         <button class="ghost" data-rp="next" title="下一帧">⏭</button>
         <input class="rp-range" type="range" min="1" max="${data.total}" value="1">
         <span class="rp-count">1 / ${data.total}</span>
-        <select class="rp-speed">
+        <select class="rp-speed" title="倍速播放：1×=1秒/帧，倍速越高间隔越短">
           <option value="2000">0.5×</option>
           <option value="1000" selected>1×</option>
           <option value="500">2×</option>
-          <option value="250">4×</option>
+          <option value="333">3×</option>
+          <option value="200">5×</option>
         </select>
         <button class="ghost rp-recenter" data-rp="recenter" title="把窗口移回屏幕中央">⌖</button>
         <button class="ghost rp-fs" data-rp="fs" title="全屏">⛶</button>
@@ -982,9 +1007,8 @@ async function replayVideoSession(id) {
       <div class="video-replay-tools">
         <label>录屏片段 <select class="video-replay-segments">${opts}</select></label>
         <label>播放速度 <select class="video-replay-speed">
-          <option value="0.5">0.5×</option><option value="0.75">0.75×</option>
-          <option value="1" selected>1×</option><option value="1.25">1.25×</option>
-          <option value="1.5">1.5×</option><option value="2">2×</option>
+          <option value="0.5">0.5×</option><option value="1" selected>1×</option>
+          <option value="2">2×</option><option value="3">3×</option><option value="5">5×</option>
         </select></label>
         <span class="muted">共 ${segments.length} 段</span>
       </div>
@@ -1064,8 +1088,8 @@ function evidenceLinks(s, f) {
 // ── 用例口述渲染：「测试步骤 / 预期结果」按编号分组，同排两列（左步骤右预期）──
 // 支持多级编号（2.1、2.2）：同一大号下步骤与预期按行配对，多出来的换行、另一侧留空。
 // 无格线纯两列；解析不出两节时退回整块原文。
-const CS_STEP_RE   = /^\s{0,3}#{1,6}\s*(?:测试|操作|执行)?步骤\s*[:：]?\s*$/;
-const CS_EXPECT_RE = /^\s{0,3}#{1,6}\s*(?:预期|期望)结果?\s*[:：]?\s*$/;
+const CS_STEP_RE   = /^\s{0,3}(?:#{1,6}\s*)?(?:测试|操作|执行)?步骤\s*[:：]?\s*$/;
+const CS_EXPECT_RE = /^\s{0,3}(?:#{1,6}\s*)?(?:预期|期望)结果?\s*[:：]?\s*$/;
 const CS_HEAD_RE   = /^\s{0,3}#{1,6}\s/;
 const CS_META_RE   = /^\s*[-*\uFF0D]\s*(?:应用|用例编号|用例类型|优先级|用例模块|模块|作者)\s*[:：]/;
 const CS_ITEM_RE   = /^\s*(\d+(?:[\.．]{1,2}\d+)*)(?:\s*[-~—]\s*(\d+(?:[\.．]{1,2}\d+)*))?(?:([\.．、。)）])\s*)?([\s\S]*)$/
@@ -1091,10 +1115,12 @@ function renderCaseQuote(text) {
   const lines = String(text).split(/\r?\n/);
   const blocks = [];                 // { head: 标题行|null, body: [] }
   let cur = { head: null, body: [] };
+  blocks.push(cur);                  // 首块预置：第一个段头之前的内容（预置条件等）不能丢
   for (const ln of lines) {
-    if (CS_HEAD_RE.test(ln)) blocks.push(cur = { head: ln, body: [] });
+    if (CS_HEAD_RE.test(ln) || CS_STEP_RE.test(ln) || CS_EXPECT_RE.test(ln)) blocks.push(cur = { head: ln, body: [] });
     else cur.body.push(ln);
   }
+  if (blocks[0].head === null && !blocks[0].body.some(l => l.trim())) blocks.shift();
   const kindOf = b => !b.head ? "other"
     : CS_STEP_RE.test(b.head) ? "step"
     : CS_EXPECT_RE.test(b.head) ? "expect" : "other";
@@ -1176,8 +1202,8 @@ async function viewSession(id) {
         开始 ${esc(fmtTime(s.started_at))} → 结束 ${esc(fmtTime(s.finished_at))} · 耗时 ${fmtDuration(durationOf(s))}</div>
       ${s.user_input ? renderCaseQuote(s.user_input) : ""}
       <div class="findings">
-        ${s.findings.map(f => `
-          <div class="finding">${statusChip(f.status)}
+        ${s.findings.map((f, fi) => `
+          <div class="finding"><span class="row-num" title="断言第 ${fi + 1} 条">${fi + 1}</span>${statusChip(f.status)}
             ${f.expect ? `<b>期望</b>${csBreak(f.expect)}` : ""}
             ${f.actual ? `<span class="small">　实际：${csBreak(f.actual)}</span>` : ""}
             ${f.note ? `<div class="small">${esc(f.note)}</div>` : ""}
@@ -1187,7 +1213,7 @@ async function viewSession(id) {
     </div>
     <div class="final-result">
       <span class="final-label">最终结果</span>${statusChip(s.status)} ${reversalChip(s)} ${anomChip(s)}
-      <span class="final-summary">${esc(s.summary || (s.status === "running" ? "执行中…" : "未写结论"))}</span>
+      <span class="final-summary">${csBreak(s.summary || (s.status === "running" ? "执行中…" : "未写结论"))}</span>
     </div>
     ${(() => {
       if (s.status !== "PASS" || !s.reversal_from) return "";
@@ -1211,12 +1237,13 @@ async function viewSession(id) {
     })()}
     <h1 style="font-size:16px;margin:18px 0 12px">执行时间线</h1>
     <div class="timeline">
-      ${s.events.map(e => {
+      ${s.events.map((e, ei) => {
         const act = getAct(e);
         const why = act.why || null;
         return `
         <div class="event ${esc(e.kind)}" id="event-${s.id}-${e.id}">
           <div class="event-head">
+            <span class="row-num" title="时间线第 ${ei + 1} 行">#${ei + 1}</span>
             <span class="event-tool">${kindLabel[e.kind] || esc(e.kind)} · ${esc(e.tool || "")}</span>
             ${e.duration_ms != null ? `<span class="metric">执行 ${fmtDuration(e.duration_ms / 1000)}</span>` : ""}
             ${gaps[e.seq] != null ? `<span class="metric">决策间隔 ${fmtGap(gaps[e.seq])}</span>` : ""}
@@ -1317,7 +1344,9 @@ async function viewCaseLib() {
   }
   const groupNames = [...groups.keys()].sort();
   if (caseFilter !== "all" && !groups.has(caseFilter)) caseFilter = "all";
-  const shown = caseFilter === "all" ? items : (groups.get(caseFilter) || []);
+  const inGrp = caseFilter === "all" ? items : (groups.get(caseFilter) || []);
+  const cq = caseQuery.trim().toLowerCase();
+  const shown = cq ? inGrp.filter(c => String(c.title || c.id || "").toLowerCase().includes(cq)) : inGrp;
 
   const tabs = `
     <div class="tabs">
@@ -1332,6 +1361,11 @@ async function viewCaseLib() {
     <div class="lib-toolbar">
       ${tabs}
       <span style="flex:1"></span>
+      <input type="search" id="case-search" class="rec-search" placeholder="按用例标题搜索…"
+        value="${esc(caseQuery)}" title="标题局部模糊匹配（不区分大小写），点搜索或按回车生效，与模块分类叠加">
+      <button id="case-search-btn">搜索</button>
+      ${cq ? `<button class="ghost sm" id="case-search-clear" title="清除标题搜索">清除</button>
+      <span class="sub">命中 <b>${shown.length}</b>/${inGrp.length} 条</span>` : ""}
       <button id="case-add">+ 添加用例</button>
     </div>
     <div class="list-table">
@@ -1355,7 +1389,9 @@ async function viewCaseLib() {
           <span class="c-act">
             <button class="ghost sm" data-del="${c.id}">删除</button>
           </span>
-        </div>`).join("") || "<div class='lt-empty'>该分类下暂无用例。</div>"}
+        </div>`).join("") || (cq
+          ? `<div class='lt-empty'>没有标题包含"${esc(caseQuery.trim())}"的用例。</div>`
+          : "<div class='lt-empty'>该分类下暂无用例。</div>")}
     </div>`;
 
   $$(".tab", main).forEach(el =>
@@ -1364,6 +1400,16 @@ async function viewCaseLib() {
     el.addEventListener("click", () => openCaseView(el.dataset.id)));
   $$("[data-del]", main).forEach(el =>
     el.addEventListener("click", () => confirmDeleteCase(el.dataset.del)));
+  const cs = $("#case-search");
+  const doCaseSearch = () => { caseQuery = cs ? cs.value : caseQuery; viewCaseLib(); };
+  if (cs) {
+    cs.addEventListener("keydown", ev => { if (ev.key === "Enter") doCaseSearch(); });
+    cs.addEventListener("input", () => { if (!cs.value.trim() && caseQuery) { caseQuery = ""; viewCaseLib(); } });
+  }
+  const csb = $("#case-search-btn");
+  if (csb) csb.addEventListener("click", doCaseSearch);
+  const csc = $("#case-search-clear");
+  if (csc) csc.addEventListener("click", () => { caseQuery = ""; viewCaseLib(); });
   $("#case-add").addEventListener("click", openCaseAdd);
 }
 

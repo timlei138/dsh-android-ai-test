@@ -290,7 +290,9 @@ def all_sessions(include: tuple[str, ...] | None = None,
         r = dict(r)
         r["local_id"] = r.get("id")
         r["run_id"] = r.get("run_id") or ""
-        r["has_video"] = _run_has_video(r["run_id"])
+        # 录屏旗标不在这算：整表 2000 行逐行探测（目录 stat / 冷缓存 ffprobe）
+        # 会把列表首屏拖到分钟级。/api/sessions 分页切片后只对当前页现算。
+        r["has_video"] = False
         r["anomalies"] = _parse_anomalies(r.get("anomalies"))
         out.append(r)
     out.sort(key=lambda r: str(r.get("started_at") or ""), reverse=True)
@@ -299,6 +301,118 @@ def all_sessions(include: tuple[str, ...] | None = None,
         want = {str(x).upper() for x in statuses if x}
         out = [r for r in out if str(r.get("status") or "").upper() in want]
     return out
+
+
+def sessions_page(*, kind: str | None = "test",
+                  include: tuple[str, ...] | None = None,
+                  statuses: list[str] | None = None,
+                  q: str = "", rev: bool = False, anom: bool = False,
+                  page: int = 1, size: int = 50) -> tuple[list[dict], int, int]:
+    """测试记录的服务端分页：过滤（kind/结论/搜索词/反转/异常）、计数、
+    LIMIT/OFFSET 全部下推 SQL。SELECT 列里的关联计数子查询与证据落盘检查
+    天然只对返回的当前页求值 —— 整表 2000 行逐行查的老路（db.list_sessions
+    + 内存过滤）是列表 1 秒多的主因。返回 (本页行, 过滤后总数, 总页数)。
+    size<=0 = 全量（兼容不带分页参数的旧链接）。"""
+    db = _open_db()
+    if db is None:
+        return [], 0, 1
+    conn = db._conn()
+    # 无 LIMIT 的旧链接全量路径：1018 行长文本 ORDER BY 超过 SQLite 512KB
+    # 排序阈值会溢写临时库文件，环境 TEMP 不可用时直接抛
+    # "unable to open database file"。排序放内存（页查询本来就不溢写）。
+    try:
+        conn.execute("PRAGMA temp_store=MEMORY")
+    except Exception:  # noqa: BLE001
+        pass
+    w: list[str] = []
+    prm: list = []
+    if include:
+        w.append("COALESCE(s.kind,'test') IN (%s)" % ",".join("?" * len(include)))
+        prm += list(include)
+    elif kind:
+        w.append("COALESCE(s.kind,'test')=?")
+        prm.append(kind)
+    if statuses:
+        up = [str(x).upper() for x in statuses if x]
+        if up:
+            w.append("UPPER(COALESCE(s.status,'')) IN (%s)" % ",".join("?" * len(up)))
+            prm += up
+    if q:
+        # SQLite LIKE 对 ASCII 天然大小写不敏感；中文本无大小写 —— 与旧前端
+        # matchSession（双方 lower 后包含）口径一致。
+        like = "%" + re.sub(r"([%_\\])", r"\\\1", q) + "%"
+        cond = ["(COALESCE(s.title,'') LIKE ? ESCAPE '\\')",
+                "(('会话 #'||s.id) LIKE ? ESCAPE '\\')",
+                "(LOWER(COALESCE(s.status,'')) LIKE ? ESCAPE '\\')"]
+        qp = [like, like, like]
+        hit = sorted(st for st, als in _SESSION_STATUS_ALIASES.items()
+                     if any(q in a for a in als))
+        if hit:
+            cond.append("UPPER(COALESCE(s.status,'')) IN (%s)" % ",".join("?" * len(hit)))
+            qp += hit
+        w.append("(" + " OR ".join(cond) + ")")
+        prm += qp
+    if rev:
+        w.append("UPPER(COALESCE(s.status,''))='PASS'"
+                 " AND COALESCE(s.reversal_from,'') NOT IN ('','null')")
+    if anom:
+        w.append("COALESCE(s.anomalies,'') NOT IN ('','[]','null')")
+    where = (" WHERE " + " AND ".join(w)) if w else ""
+    total = conn.execute("SELECT COUNT(*) FROM sessions s" + where, prm).fetchone()[0]
+    pages = max(1, -(-total // size)) if size > 0 else 1
+    page = min(max(1, page), pages)
+    sel = ("SELECT s.*, MAX(0, ROUND((julianday(COALESCE(s.finished_at,"
+           " datetime('now','localtime'))) - julianday(s.started_at)) * 86400, 1))"
+           " AS duration_seconds,"
+           " (SELECT COUNT(*) FROM events e WHERE e.session_id=s.id) AS event_count,"
+           " (SELECT COUNT(*) FROM findings f WHERE f.session_id=s.id"
+           "   AND f.status='FAIL') AS fail_count,"
+           " (SELECT COUNT(*) FROM findings f WHERE f.session_id=s.id) AS finding_count"
+           " FROM sessions s") + where + \
+          " ORDER BY COALESCE(s.started_at,'') DESC, s.id DESC"
+    if size > 0:
+        rows = conn.execute(sel + " LIMIT ? OFFSET ?",
+                            prm + [size, (page - 1) * size]).fetchall()
+    else:
+        rows = conn.execute(sel, prm).fetchall()
+    out = []
+    for r in rows:
+        r = dict(r)
+        r["local_id"] = r.get("id")
+        r["run_id"] = r.get("run_id") or ""
+        r["anomalies"] = _parse_anomalies(r.get("anomalies"))
+        # 回放按钮置灰用：至少一帧截图还在磁盘。只对当前页做（旧路径是全表）。
+        evs = conn.execute(
+            "SELECT evidence FROM events WHERE session_id=?"
+            " AND evidence IS NOT NULL AND evidence != '' LIMIT 50",
+            (r["id"],)).fetchall()
+        r["has_evidence"] = any((ROOT / e["evidence"]).is_file() for e in evs)
+        r["stale_run_id"] = run_dir_missing(r.get("run_id"))
+        r["has_video"] = False  # 由 /api/sessions 对当前页现算轻量旗标
+        out.append(r)
+    return out, total, pages
+
+
+_SESSION_STATUS_ALIASES = {
+    "PASS": ["pass", "\u901a\u8fc7", "\u6210\u529f", "\u5408\u683c", "\u5df2\u901a\u8fc7"],
+    "FAIL": ["fail", "\u5931\u8d25", "\u4e0d\u901a\u8fc7", "\u672a\u901a\u8fc7", "\u9519\u8bef"],
+    "BLOCKED": ["blocked", "\u963b\u65ad", "\u963b\u585e", "\u53d7\u963b", "\u65e0\u6cd5\u5224\u5b9a"],
+    "ERROR": ["error", "\u9519\u8bef"],
+    "RUNNING": ["running", "\u6267\u884c\u4e2d", "\u8fd0\u884c\u4e2d", "\u8fdb\u884c\u4e2d"],
+}
+
+
+def _session_match(s: dict, q: str) -> bool:
+    """搜索谓词：标题 / 结论 / 结论中文别名，子串匹配（q 已 lower）。
+    与前端旧版 matchSession 同口径；分页时先过滤再切页，避免假分页。"""
+    title = str(s.get("title") or ("会话 #%s" % s.get("id"))).lower()
+    # 标题与「会话 #id」兜底名都参与匹配 —— 与 sessions_page 的 SQL 口径一致
+    if q in title or q in ("会话 #%s" % s.get("id")).lower():
+        return True
+    st = str(s.get("status") or "").upper()
+    if q in st.lower():
+        return True
+    return any(q in a for a in _SESSION_STATUS_ALIASES.get(st, []))
 
 
 def session_detail(sid: str, include_events: bool = True) -> dict | None:
@@ -330,7 +444,7 @@ def session_detail(sid: str, include_events: bool = True) -> dict | None:
 _VIDEO_FLAG_CACHE: dict[str, tuple[int, bool]] = {}
 
 
-def _run_has_video(run_id: str | None) -> bool:
+def _run_has_video(run_id: str | None, light: bool = False) -> bool:
     if not run_id or not re.fullmatch(r"[\w-]{1,80}", str(run_id)):
         return False
     run_dir = STORAGE_DIR / "run_history" / str(run_id)
@@ -347,14 +461,29 @@ def _run_has_video(run_id: str | None) -> bool:
         signature = video_dir.stat().st_mtime_ns
     except OSError:
         _VIDEO_FLAG_CACHE.pop(str(run_id), None)
+        _VIDEO_FLAG_CACHE.pop(str(run_id) + ":l", None)
         return False
-    key = str(run_id)
+    key = str(run_id) + (":l" if light else "")
     cached = _VIDEO_FLAG_CACHE.get(key)
     if cached is not None and cached[0] == signature:
         return cached[1]
-    answer = _probe_video_dir(video_dir)
+    answer = _probe_video_dir_light(video_dir) if light else _probe_video_dir(video_dir)
     _VIDEO_FLAG_CACHE[key] = (signature, answer)
     return answer
+
+
+def _probe_video_dir_light(video_dir: Path) -> bool:
+    """列表页专用的「有没有录屏」判定：只看 video/ 下是否存在 >1KB 的分片文件。
+    不跑 reconcile、不跑 ffprobe（_validated_segments 每个分片起一次子进程，
+    一页 30 行冷探测就是几分钟——首屏慢的根因）。列表旗标只决定 ▶ 键亮不亮；
+    点播放时 /api/sessions/<id>/video 再做严格校验，真不可播会明确报出来。"""
+    try:
+        for seg in sorted(video_dir.glob("part-*.mp4")):
+            if seg.is_file() and seg.stat().st_size > 1024:
+                return True
+    except OSError:
+        pass
+    return False
 
 
 def _probe_video_dir(video_dir: Path) -> bool:
@@ -1074,11 +1203,31 @@ class Handler(BaseHTTPRequestHandler):
             qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             show_all = qs.get("all", ["0"])[0] in ("1", "true")
             statuses = [x for x in qs.get("status", []) if x] or None
-            sessions = all_sessions(
+            # —— 真·服务端分页：过滤/计数/LIMIT-OFFSET 全部下推 SQL，
+            #    关联子查询与证据落盘检查只对当前页求值（老路径整表装饰，
+            #    是每请求 1 秒多的主因）。不带 size 的旧链接=全量。——
+            q = (qs.get("q", [""])[0] or "").strip().lower()
+            try:
+                size = max(0, int(qs.get("size", ["0"])[0]))
+            except ValueError:
+                size = 0
+            try:
+                page = max(1, int(qs.get("page", ["1"])[0]))
+            except ValueError:
+                page = 1
+            items, total, pages = sessions_page(
                 include=("test", "diag") if show_all else None,
                 kind=None if show_all else "test",
-                statuses=statuses)
-            return self._json({"sessions": sessions,
+                statuses=statuses, q=q,
+                rev=qs.get("rev", ["0"])[0] in ("1", "true"),
+                anom=qs.get("anom", ["0"])[0] in ("1", "true"),
+                page=page, size=size)
+            # 只对当前页做「轻量」录屏探测（纯文件判断，不 spawn ffprobe；
+            # 旧链接不带 size 时=全量轻量，同旧行为但便宜得多）。详情页仍走严格校验。
+            for s in items:
+                s["has_video"] = _run_has_video(s.get("run_id"), light=True)
+            return self._json({"sessions": items,
+                               "total": total, "page": page, "size": size, "pages": pages,
                                "stats": session_stats_all(),
                                "kinds": session_kind_counts_all()})
 
