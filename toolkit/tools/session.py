@@ -34,7 +34,7 @@ from video_recording import start_video_recording, stop_video_recording
 
 # 只有这几条不写盘。其余一律进门先实测 storage 可写性 ——
 # 否则报错点会漂到后面某个不相干的调用上，根本看不出是 storage 的问题。
-_READ_ONLY_CMDS = frozenset({"list", "current", "stats"})
+_READ_ONLY_CMDS = frozenset({"list", "current", "stats", "report"})
 
 # Windows 控制台默认 GBK，中文/特殊符号会炸 → 全部 CLI 输出强制 UTF-8
 try:
@@ -346,6 +346,58 @@ def _checklist(db, session_id: int) -> list[dict]:
 def _pending(items: list[dict]) -> list[dict]:
     """还没记结论的预期（没有对应 finding）—— 就是「没勾的项」。"""
     return [it for it in items if not it.get("status")]
+
+
+# ★ 举证责任在 PASS（2026-12-19）：判据只有预期原文，三条律：
+#   ① 判据只有预期原文（禁"功能等价"：文案不一致就是不符，不是等价）
+#   ② 三态确定（符合→PASS / 不符→FAIL / 验不了→BLOCKED）
+#   ③ 举证责任在 PASS（证明不了就不给 PASS —— FAIL 是正常结果，不扣分）
+# 两道闸都只在 status=PASS 时生效：PASS 是唯一会被"美化"的结论。
+_PASS_CONFLICT_NEG = re.compile(
+    r"(?:未出现|没有出现|未显示|不显示|不存在|看不到|没有看到|未见|未展示|未呈现|找不到|未找到)")
+_PASS_TOK = re.compile(r"[\u300c\u201c\"]([^\u300d\u201d\"]{1,24})[\u300d\u201d\"]")
+_PASS_NEGW = re.compile(
+    r"(?:不显示|不出现|不包含|没有|不展示|不呈现|不含|隐藏|未保留|未出现|不再|不能|不可)")
+
+
+def _pass_hard_conflict(expect: str, actual: str) -> str:
+    """actual 自己说「未出现/不存在 X」而预期要求 X 出现 → 这是 FAIL 不是 PASS。
+
+    只拦真矛盾：预期原文本身要求"不出现 X"（否定词窗口）时不拦。
+    返回拒绝文案；无冲突返回 ""。
+    """
+    if not expect or not actual:
+        return ""
+    for m in _PASS_CONFLICT_NEG.finditer(actual):
+        win = actual[m.end():m.end() + 20]
+        for tok in _PASS_TOK.findall(win):
+            i = expect.find(tok)
+            if i < 0:
+                continue
+            ctx = expect[max(0, i - 16):i] + expect[i + len(tok):i + len(tok) + 10]
+            if _PASS_NEGW.search(ctx):
+                continue  # 预期本身要求它不出现 —— actual 说没出现是合规 PASS
+            return ("actual 自己写「%s%s」，而这条预期要的是「%s」出现 —— "
+                    "这是 FAIL，不是 PASS。判据只有预期原文：不符就改判 FAIL，"
+                    "actual 原样保留，不要圆话。" % (m.group(0), tok, tok))
+    return ""
+
+
+def _pass_missing_literal(expect: str, actual: str) -> str:
+    """预期原文里带「」的字面量，actual 没有提到 → 拒 PASS。
+
+    执行者必须亲手核对这个字面量（一致就写进 actual，不符就 FAIL），
+    不许对预期里的具体值沉默。返回拒绝文案；无缺口返回 ""。
+    """
+    if not expect or not actual:
+        return ""
+    missing = [lit for lit in dict.fromkeys(_PASS_TOK.findall(expect))
+               if lit not in actual]
+    if not missing:
+        return ""
+    return ("预期原文里的字面量 %s 在 actual 里没有核对记录 —— "
+            "举证责任在 PASS：一致就写进 actual，不符就改判 FAIL。"
+            % "、".join("「%s」" % m for m in missing[:5]))
 
 
 def _check_gate(db, session_id: int) -> tuple[dict | None, str]:
@@ -1150,7 +1202,9 @@ def main() -> None:
                    help="清单里第几条预期（1 起，清单见 start 返回的 expect_items）")
     s.add_argument("--expect", default="",
                    help="不想数编号就给预期文本，会自动对到清单里的某一条")
-    s.add_argument("--actual", default="")
+    s.add_argument("--actual", required=True,
+                   help="这条预期的实测结果，必须含实测到的值/文案；"
+                        "不符就判 FAIL，actual 原样写现象")
     s.add_argument("--note", default="")
     s.add_argument("--reversal-why", default="", dest="reversal_why",
                    help="上次 FAIL 这次判 PASS 时必填：为什么翻转的真 PASS 自检理由")
@@ -1236,6 +1290,11 @@ def main() -> None:
     _st.add_argument("--efficiency", type=int, default=None, metavar="SID",
                      help="某个会话的开销：act / observe / swipe / cp_miss / ratio")
     sub.add_parser("current")
+    _rp = sub.add_parser("report",
+                         help="逐条预期对照报告（只读）：expect｜actual｜status，"
+                              "FAIL/BLOCKED 置顶 —— 报告读观察，不读 summary 散文")
+    _rp.add_argument("--id", type=int, default=None, metavar="SID",
+                     help="某个会话（不给则列所有已收尾会话，FAIL/BLOCKED 会话排前）")
     sub.add_parser("devices", help="列出在线 Android 设备（多设备开工第一步）")
     _doc = sub.add_parser("doctor",
                           help="派发前对账：running 会话/会话号/设备锁/拒绝流水 → "
@@ -1749,8 +1808,17 @@ def main() -> None:
                        f"；本次判 PASS 的理由：{_why}")
             _note = f"{_note}；{_marker}" if _note.strip() else _marker
         _expect_text = f"预期{target['label']} {target['text']}".strip()
+        _actual_text = maybe_file(args.actual)
+        if args.status == "PASS":
+            # ★ 举证责任在 PASS：两道闸都在写入前拦（2026-12-19）。
+            _conflict = _pass_hard_conflict(_expect_text, _actual_text)
+            if _conflict:
+                raise SystemExit(_conflict)
+            _gap = _pass_missing_literal(_expect_text, _actual_text)
+            if _gap:
+                raise SystemExit(_gap)
         fid = db.add_finding(sid, args.status, _expect_text,
-                             maybe_file(args.actual), _note,
+                             _actual_text, _note,
                              event_ids=[frame["id"]],
                              expect_id=target["id"], expect_label=target["label"])
         # 勾选本身留一条轻量事件（不带证据），事后能看出"什么时候勾的"。
@@ -2000,6 +2068,29 @@ def main() -> None:
                 summary = (summary + "\n\n【反转说明】本次结论由 %s 翻转为 PASS；"
                            "每条翻转预期的自检理由见对应 finding note 的【翻转自检】标记。"
                            "请复核这次是真通过还是上次误判。" % _rev_from).strip()
+        # ★ 用例级结论由工具算（2026-12-19，三条律之二：三态确定）：
+        #   任一 FAIL → FAIL；无 FAIL 有 BLOCKED → BLOCKED；否则 PASS。
+        #   执行者给的 --status 只是申报，与算出的不符就拒收 —— 结论不许
+        #   由申报覆盖观察（05 那条的教训：actual 写不符、status 盖 PASS）。
+        if args.status in ("PASS", "FAIL", "BLOCKED") and not _session_row.get("terminated"):
+            # 崩溃终态豁免：工具已裁决 FAIL，会话可能根本没有 findings。
+            _fstats = [f.get("status") for f in db.findings_of(sid)]
+            # 一条结论都没有的会话（中途作废 / 清单解析失败）没有派生依据，
+            # 不替它发明一个 PASS —— 保持申报值，交回原有校验链。
+            if _fstats:
+                if "FAIL" in _fstats:
+                    _derived = "FAIL"
+                elif "BLOCKED" in _fstats:
+                    _derived = "BLOCKED"
+                else:
+                    _derived = "PASS"
+                if args.status != _derived:
+                    raise SystemExit(
+                        "--status %s 与各条预期的结论算出的 %s 不一致，拒收。\n"
+                        "  用例级结论由工具按 findings 派生：任一 FAIL→FAIL；"
+                        "无 FAIL 有 BLOCKED→BLOCKED；否则 PASS。\n"
+                        "  改法：按预期逐条 check（不符的那条判 FAIL），"
+                        "再用派生出的结论 finish。" % (args.status, _derived))
         # reversal_from 与结论同事务落库（review Minor-2），不再单独写
         ok = db.finish_session(sid, args.status, summary, args.package,
                                reversal_from=_rev_from)
@@ -2562,6 +2653,43 @@ def main() -> None:
         print(json.dumps(out, ensure_ascii=False, indent=2))
     elif args.cmd == "current":
         print(json.dumps({"session_id": current_session()}, ensure_ascii=False))
+    elif args.cmd == "report":
+        from datetime import datetime as _dt
+
+        def _one(sid: int) -> dict:
+            row = db.get_session(sid) or {}
+            fs = db.findings_of(sid)
+            rows = [{"finding_id": f.get("id"), "expect_id": f.get("expect_id"),
+                     "expect_label": f.get("expect_label"),
+                     "expect": f.get("expect") or "", "status": f.get("status"),
+                     "actual": f.get("actual") or ""} for f in fs]
+            # FAIL/BLOCKED 预期置顶：偏差不可能再藏，它就在眼前
+            rows.sort(key=lambda r: 0 if r["status"] in ("FAIL", "BLOCKED")
+                      else (1 if r["status"] == "PASS" else 2))
+            return {"session_id": sid, "title": row.get("title"),
+                    "status": row.get("status"), "case": row.get("case_ref"),
+                    "device": row.get("device"), "started_at": row.get("started_at"),
+                    "n": len(rows),
+                    "fail": sum(1 for r in rows if r["status"] == "FAIL"),
+                    "blocked": sum(1 for r in rows if r["status"] == "BLOCKED"),
+                    "pass": sum(1 for r in rows if r["status"] == "PASS"),
+                    "findings": rows}
+
+        if args.id is not None:
+            out = {"as_of": _dt.now().isoformat(timespec="seconds"),
+                   "db": str(DB_FILE), "session": _one(args.id)}
+        else:
+            sids = [r["id"] for r in db.list_sessions(limit=100000, kind="test")
+                    if r.get("status") in ("PASS", "FAIL", "BLOCKED")]
+            sess = [_one(s) for s in sids]
+            sess.sort(key=lambda s: (0 if s["status"] == "FAIL" else
+                                     (1 if s["status"] == "BLOCKED" else 2),
+                                     -(s["session_id"] or 0)))
+            out = {"as_of": _dt.now().isoformat(timespec="seconds"),
+                   "db": str(DB_FILE), "note": "FAIL/BLOCKED 会话置顶；"
+                   "每条预期都是 expect｜actual｜status 对照，报告读观察不读 summary",
+                   "sessions": sess}
+        print(json.dumps(out, ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":

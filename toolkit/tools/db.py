@@ -306,7 +306,8 @@ CREATE TABLE IF NOT EXISTS findings(
   expect_label TEXT,
   actual TEXT,
   note TEXT,
-  created_at TEXT
+  created_at TEXT,
+  verdict_source TEXT
 );
 CREATE TABLE IF NOT EXISTS finding_events(
   finding_id INTEGER NOT NULL REFERENCES findings(id),
@@ -394,11 +395,22 @@ class SessionDB:
                          "ALTER TABLE findings ADD COLUMN expect_id INTEGER",
                          "ALTER TABLE findings ADD COLUMN expect_label TEXT",
                          # 单库化的关键列：这次运行属于哪个 uuid
-                         "ALTER TABLE sessions ADD COLUMN run_id TEXT"):
+                         "ALTER TABLE sessions ADD COLUMN run_id TEXT",
+                         # ★ 判定来源：这条 finding 的结论是谁下的
+                         #   agent = 执行者填的（历史全部数据 + 现在的 check）
+                         #   tool  = 工具按规则推导出来的
+                         "ALTER TABLE findings ADD COLUMN verdict_source TEXT"):
                 try:
                     conn.execute(stmt)
                 except sqlite3.OperationalError:
                     pass
+            # 旧数据回填：历史 findings 的结论一律是执行者下的（工具没下过）。
+            # 幂等：只补 NULL 的行，已有值的不动。
+            try:
+                conn.execute(
+                    "UPDATE findings SET verdict_source='agent' WHERE verdict_source IS NULL")
+            except sqlite3.OperationalError:
+                pass
             conn.commit()
             conn.execute("CREATE INDEX IF NOT EXISTS idx_events_call ON events(call_id)")
             self._ensure_seq_unique(conn)
@@ -519,7 +531,8 @@ class SessionDB:
                     actual: str = "", note: str = "", event_id: int | None = None,
                     event_ids: list[int] | None = None,
                     expect_id: int | None = None,
-                    expect_label: str | None = None) -> int:
+                    expect_label: str | None = None,
+                    verdict_source: str = "agent") -> int:
         """记一条断言。
 
         `expect_id` 是**结构化预期编号**（1..N，按用例「预期结果」段的位置序），
@@ -572,9 +585,11 @@ class SessionDB:
                     note = f"{note}；{_suspect}" if note.strip() else _suspect
             cur = self._conn().execute(
                 "INSERT INTO findings (session_id, event_id, status, expect, expect_id,"
-                " expect_label, actual, note, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                " expect_label, actual, note, created_at, verdict_source)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?)",
                 (session_id, ids[0] if ids else None, status, expect, expect_id,
-                 (expect_label or None), actual, note, self._now()))
+                 (expect_label or None), actual, note, self._now(),
+                 verdict_source or "agent"))
             fid = cur.lastrowid
             conn.executemany("INSERT INTO finding_events VALUES (?,?)", [(fid, eid) for eid in ids])
             return fid
