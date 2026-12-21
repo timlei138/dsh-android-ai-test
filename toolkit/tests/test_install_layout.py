@@ -55,6 +55,14 @@ line = "        target: ''\n"
 m = inst.TARGET_RE.match(line.rstrip("\n"))
 check("TARGET_RE 命中空 target 行", bool(m) and m.group(1).strip() == "target:")
 
+# 测试临时目录（tempfile 默认落在 toolkit 根）铺代码时必须跳过，
+# 否则残留目录被整棵拷进新层、拖慢 install。
+check("测试临时目录被跳过（start_guard_/tmp*/fail_closed_ 等）",
+      all(inst._is_test_tmp(n) for n in
+          ("start_guard_abc", "tmp47wh97pn", "fail_closed_x", "webui_guard_y"))
+      and not any(inst._is_test_tmp(n) for n in
+                  ("tools", "tests", "assets", "docs", "webui", "scripts")))
+
 print("=" * 60)
 if FAILS:
     print(f"❌ {len(FAILS)} 项失败：{FAILS}")

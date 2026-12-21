@@ -31,6 +31,7 @@
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
 import os
 import re
@@ -53,6 +54,17 @@ TOP_DIRS = ("plugins", "skills", "scripts")
 # copy_tree 的 skip 按**文件名**匹配、且对整棵子树生效，所以加在这里 = 装机的任何角落都不会
 # 把别人的 JIRA 明文密码拷进新层（skill 自带 jira_config.example.json 作模板）。
 PERSONAL_CFG = "jira_config.json"
+
+# 测试用 tempfile 在 toolkit 根下建的临时目录（默认落点）。铺代码时跳过，
+# 否则残留目录会被整棵拷进新层、拖慢 install 与 test_install_layout。
+TEST_TMP_GLOBS = ("fail_closed_*", "handle_test_*", "occ_test_*", "perm_guard_*",
+                  "serial_pointer_test_*", "start_guard_*", "stats_cli_*",
+                  "webui_guard_*", "tmp*")
+
+
+def _is_test_tmp(name: str) -> bool:
+    return any(fnmatch.fnmatch(name, g) for g in TEST_TMP_GLOBS)
+
 
 if not IS_WIN and sys.stdout.encoding and sys.stdout.encoding.lower() not in ("utf-8", "utf8"):
     try:
@@ -132,14 +144,15 @@ def copy_tree(src: Path, dst: Path, skip: set[str]) -> int:
     n = 0
     dst.mkdir(parents=True, exist_ok=True)
     for item in src.iterdir():
-        if item.name in skip or item.name.endswith(".pyc"):
+        if item.name in skip or item.name.endswith(".pyc") or _is_test_tmp(item.name):
             continue
         target = dst / item.name
         if item.is_symlink() or item.is_file():
             shutil.copy2(item, target)
         else:
             shutil.copytree(item, target, dirs_exist_ok=True,
-                            ignore=shutil.ignore_patterns(*sorted(skip), "*.pyc", "__pycache__"))
+                            ignore=shutil.ignore_patterns(*sorted(skip), "*.pyc",
+                                                        "__pycache__", *TEST_TMP_GLOBS))
         n += 1
     return n
 
