@@ -543,7 +543,7 @@
         - id: android-tools
           name: '@local/dsh-android-tools'
           config:
-            target: 'D:\dsh\android-ai-test-share\toolkit'
+            target: ''
             enabledTools:
               - android_env
               - android_read_file
@@ -937,7 +937,7 @@
         - id: android-tools
           name: '@local/dsh-android-tools'
           config:
-            target: 'D:\dsh\android-ai-test-share\toolkit'
+            target: ''
 
         # ── 压缩 ────────────────────────────────────────────────────────
         #
@@ -960,5 +960,3 @@
                 retainTokens: 20000
             - id: command-compact
               name: '@deepseek-ai/dsh-command-compact'
-
-# touch 190508
