@@ -68,6 +68,7 @@ MODULES = [
     "test_suspect_timeliness.py",
     "test_system_shade.py",
     "test_toast.py",
+    "test_verdict_gates.py",
     "test_webui_guard.py",
 ]
 

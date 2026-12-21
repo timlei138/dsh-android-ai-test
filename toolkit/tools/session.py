@@ -348,58 +348,11 @@ def _pending(items: list[dict]) -> list[dict]:
     return [it for it in items if not it.get("status")]
 
 
-# ★ 举证责任在 PASS（2026-12-19）：判据只有预期原文，三条律：
-#   ① 判据只有预期原文（禁"功能等价"：文案不一致就是不符，不是等价）
-#   ② 三态确定（符合→PASS / 不符→FAIL / 验不了→BLOCKED）
-#   ③ 举证责任在 PASS（证明不了就不给 PASS —— FAIL 是正常结果，不扣分）
-# 两道闸都只在 status=PASS 时生效：PASS 是唯一会被"美化"的结论。
-_PASS_CONFLICT_NEG = re.compile(
-    r"(?:未出现|没有出现|未显示|不显示|不存在|看不到|没有看到|未见|未展示|未呈现|找不到|未找到)")
-_PASS_TOK = re.compile(r"[\u300c\u201c\"]([^\u300d\u201d\"]{1,24})[\u300d\u201d\"]")
-_PASS_NEGW = re.compile(
-    r"(?:不显示|不出现|不包含|没有|不展示|不呈现|不含|隐藏|未保留|未出现|不再|不能|不可)")
-
-
-def _pass_hard_conflict(expect: str, actual: str) -> str:
-    """actual 自己说「未出现/不存在 X」而预期要求 X 出现 → 这是 FAIL 不是 PASS。
-
-    只拦真矛盾：预期原文本身要求"不出现 X"（否定词窗口）时不拦。
-    返回拒绝文案；无冲突返回 ""。
-    """
-    if not expect or not actual:
-        return ""
-    for m in _PASS_CONFLICT_NEG.finditer(actual):
-        win = actual[m.end():m.end() + 20]
-        for tok in _PASS_TOK.findall(win):
-            i = expect.find(tok)
-            if i < 0:
-                continue
-            ctx = expect[max(0, i - 16):i] + expect[i + len(tok):i + len(tok) + 10]
-            if _PASS_NEGW.search(ctx):
-                continue  # 预期本身要求它不出现 —— actual 说没出现是合规 PASS
-            return ("actual 自己写「%s%s」，而这条预期要的是「%s」出现 —— "
-                    "这是 FAIL，不是 PASS。判据只有预期原文：不符就改判 FAIL，"
-                    "actual 原样保留，不要圆话。" % (m.group(0), tok, tok))
-    return ""
-
-
-def _pass_missing_literal(expect: str, actual: str) -> str:
-    """预期原文里带「」的字面量，actual 没有提到 → 拒 PASS。
-
-    执行者必须亲手核对这个字面量（一致就写进 actual，不符就 FAIL），
-    不许对预期里的具体值沉默。返回拒绝文案；无缺口返回 ""。
-    """
-    if not expect or not actual:
-        return ""
-    missing = [lit for lit in dict.fromkeys(_PASS_TOK.findall(expect))
-               if lit not in actual]
-    if not missing:
-        return ""
-    return ("预期原文里的字面量 %s 在 actual 里没有核对记录 —— "
-            "举证责任在 PASS：一致就写进 actual，不符就改判 FAIL。"
-            % "、".join("「%s」" % m for m in missing[:5]))
-
-
+# ★ 判定一次定案：判据只有预期原文；三态确定（PASS/FAIL/BLOCKED）；
+#   判定发生在 check 当下，判完不再改动。
+# check 不做任何语义匹配 —— 判定纪律归 SKILL，工具只留结构性约束：
+# 证据绑当帧、两次勾选间要有新动作、finish 按 findings 派生整条结论
+# （不改单条判定）、翻转要 --reversal-why。
 def _check_gate(db, session_id: int) -> tuple[dict | None, str]:
     """勾选前的两道硬校验，返回 `(当前帧事件, 拒绝原因)`。
 
@@ -1158,7 +1111,7 @@ def main() -> None:
                         "前台会回落到桌面，会把被测包崩溃误判成 other")
     s.add_argument("--related", default="",
                    help="关联包（逗号分隔），其崩溃按被测包同样处置（终止+FAIL）；"
-                        "其它进程崩溃不改结论、只进异常标注（2026-12-04 口径）；"
+                        "其它进程崩溃不改结论、只进异常标注；"
                         "权限框宿主默认已含")
     s.add_argument("--no-restart", action="store_true", dest="no_restart",
                    help="跳过冷启动复位。**默认会 force-stop 并冷启动被测包**，"
@@ -1463,7 +1416,7 @@ def main() -> None:
                 "    session.py reap                # 按 ERROR 收尾回收，不算用例结论\n"
                 "    session.py abandon --id <N> --reason \"设备已离线，残留清理\"\n"
                 "\n"
-                "  （2026-12-03 用户裁决：不提供 --force 绕过；"
+                "  （不提供 --force 绕过；"
                 "清理残留的唯一正路 = reap / abandon / finish --id，由主 Agent 裁决）")
 
         # 只有通过重复会话检查和参数校验后才建运行目录。
@@ -1809,14 +1762,6 @@ def main() -> None:
             _note = f"{_note}；{_marker}" if _note.strip() else _marker
         _expect_text = f"预期{target['label']} {target['text']}".strip()
         _actual_text = maybe_file(args.actual)
-        if args.status == "PASS":
-            # ★ 举证责任在 PASS：两道闸都在写入前拦（2026-12-19）。
-            _conflict = _pass_hard_conflict(_expect_text, _actual_text)
-            if _conflict:
-                raise SystemExit(_conflict)
-            _gap = _pass_missing_literal(_expect_text, _actual_text)
-            if _gap:
-                raise SystemExit(_gap)
         fid = db.add_finding(sid, args.status, _expect_text,
                              _actual_text, _note,
                              event_ids=[frame["id"]],
@@ -2011,7 +1956,7 @@ def main() -> None:
             if _hit and not args.ack_crash:
                 raise SystemExit(
                     "summary 提到崩溃（…%s…）但库里 0 个崩溃事件，却要判 PASS。\n"
-                    "  崩溃该有事件留痕（#367 教训：监视器不在场时零事件放行）。两种可能：\n"
+                    "  崩溃该有事件留痕（监视器不在场时可能零事件）。两种可能：\n"
                     "  ① 真崩了但没被抓到：崩的是被测/关联包 → 结论改 FAIL；"
                     "是其它进程 → 结论可按预期判，但请把崩溃写清并加 --ack-crash 重收；\n"
                     "  ② 措辞误报（如转述\"无崩溃\"）→ 加 --ack-crash 重收（ack 会落库，可审计）。" % _hit)
@@ -2147,7 +2092,7 @@ def main() -> None:
         self_check = []
         if _cs["other"]:
             self_check.append(
-                "⚠️ 会话含 %d 个其它进程崩溃（%s）—— 按 2026-12-04 口径不拖结论，"
+                "⚠️ 会话含 %d 个其它进程崩溃（%s）—— 不拖结论，"
                 "已进异常标注；summary 记得写一行崩溃事实"
                 % (_cs["other"], "、".join(_cs["other_procs"]) or "进程名未记录"))
         # ★ review BUG-7：版本锚点缺失要让 Agent 和 WebUI 都看得见，不能只
