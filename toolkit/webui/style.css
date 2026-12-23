@@ -508,9 +508,11 @@ button.ghost.danger:hover { background: var(--fail-soft); }
 .rec-pager .sub { margin-bottom: 0; }
 /* 用例库标题搜索框：固定短宽（记录页的 .rec-search 长框不受影响） */
 #case-search.rec-search { flex: none; width: 170px; min-width: 120px; max-width: none; padding: 8px 14px; }
-/* 测试记录页搜索框：原 flex 撑到 ~530px，按要求缩到 1/3（固定 177px，
-   不再随窗口拉宽；输入超长关键词时 placeholder 自动省略） */
-#rec-search.rec-search { flex: none; width: 177px; min-width: 140px; max-width: none; }
+/* 测试记录页搜索框：这条线改过两次 —— 原本 flex 撑到 ~530px；按要求缩到 1/3
+   （177px）；2026-12-23 再要求翻倍回 354px。仍是**固定宽度**（flex:none），
+   不随窗口拉宽：拉宽会把右侧统计文字推到看不见的地方，历史上正是这么坏的。
+   再改请连这段注释一起改，别只动数字。 */
+#rec-search.rec-search { flex: none; width: 354px; min-width: 140px; max-width: none; }
 
 /* 搜索框右侧 ✕ 清空按钮：贴在框内右缘，有字才显示（hidden 属性控制） */
 .rec-search-wrap { position: relative; display: inline-flex; flex: none; }

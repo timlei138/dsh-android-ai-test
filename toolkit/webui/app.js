@@ -7,7 +7,7 @@ const main = $("#main");
 let kbCurrent = null;    // 当前编辑的知识卡名
 let caseFilter = "all";  // 用例库当前模块过滤
 let showDiag = false;    // 测试记录是否显示验证/调试会话
-let recQuery = "";       // 测试记录搜索词（标题 / 结论 模糊匹配）
+let recQuery = "";       // 测试记录搜索词（只按标题模糊匹配）
 let recSearchTimer = null; // 输入防抖：停止输入 1s 后自动搜索
 let recStatusFilter = []; // 测试记录结论筛选（多选）：空=不过滤
 let recPage = 1;           // 测试记录当前页（1 起）
@@ -189,6 +189,24 @@ function modal(title, bodyHTML, footerHTML = "") {
   const close = () => el.remove();
   $(".modal-x", el).addEventListener("click", close);
   el.addEventListener("click", ev => { if (ev.target === el) close(); });
+  // 滚轮穿透。遮罩是 `position:fixed; inset:0`，铺满整个视口，而真正可滚的容器是
+  // #main（body 是 overflow:hidden）。回放窗口开着时，鼠标停在"页面其他区域"其实
+  // 都停在遮罩上 —— 滚轮既滚不动遮罩、也传不到 #main，页面看着像被冻住
+  // （实测：轨迹回放 / 录屏回放）。落在窗口内部不接管：那里 .modal-body 自己能滚，
+  // 抢过来反而会破坏窗口内滚动和全屏视频的操作感。
+  // 但"落在遮罩上"不等于"落在空白处"：会话详情页的口述区自己限高可滚（.quote，
+  // max-height:220px），回放窗一开它常从边上露出来 —— 这时事件目标仍是遮罩，
+  // 无脑转给 #main 就变成"想滚那一小块、结果整页跑了"（2026-12-23 实测反馈）。
+  // 所以先按坐标问一句：光标底下压着的是不是某个可滚的小块？
+  //   是 → 只滚那个小块；否 → 才滚整页。与无遮罩时的 quoteWheel 同一套规则。
+  el.addEventListener("wheel", ev => {
+    if (ev.target.closest?.(".modal")) return;
+    const node = scrollableAtPoint(ev.clientX, ev.clientY) || main;
+    const dy = normWheelDelta(node, ev);
+    if (!dy) return;
+    node.scrollTop += dy;
+    ev.preventDefault();
+  }, { passive: false });
   return { el, close };
 }
 
@@ -468,7 +486,7 @@ async function viewDashboard() {
 
 // ══════════════════ 测试记录 ══════════════════
 const STATUS_FILTERS = ["PASS", "FAIL", "BLOCKED", "ERROR"];
-// 搜索谓词（标题/结论/中文别名 子串匹配）已移到服务端 _session_match（webui.py），
+// 搜索谓词（只按标题子串匹配）在服务端：_session_match（webui.py）+ sessions_page 的 SQL，
 // 与分页同路：先过滤、后切页，前端只渲染当前页。
 
 async function viewSessions() {
@@ -500,8 +518,8 @@ async function viewSessions() {
     <h1>测试记录</h1>
     <div class="lib-toolbar rec-toolbar">
       <span class="rec-search-wrap">
-        <input type="search" id="rec-search" class="rec-search" placeholder="按标题或结论搜索…"
-          value="${esc(recQuery)}" title="按标题或结论模糊匹配（不区分大小写），停止输入 1 秒自动搜索">
+        <input type="search" id="rec-search" class="rec-search" placeholder="按标题搜索…"
+          value="${esc(recQuery)}" title="只按标题模糊匹配（不区分大小写），停止输入 1 秒自动搜索；按结论请用最下方的结论筛选">
         <button type="button" id="rec-clear-x" class="rec-clear-x" title="清空搜索"${recQuery ? "" : " hidden"}>✕</button>
       </span>
       <div class="sub rec-stats">正式测试 <b>${testN}</b> 条${diagN ? ` · 验证/调试 <b>${diagN}</b> 条（默认不显示）` : ""}${
@@ -560,7 +578,7 @@ async function viewSessions() {
             <button class="ghost sm danger" data-del="${esc(s.id)}" title="删除该记录及其截图/日志">删除</button>
           </span>
         </div>`).join("") || (q
-          ? `<div class='lt-empty'>没有标题或结论匹配"${esc(recQuery.trim())}"的记录。</div>`
+          ? `<div class='lt-empty'>没有标题匹配"${esc(recQuery.trim())}"的记录。</div>`
           : "<div class='lt-empty'>还没有记录。用 <code>session.py start</code> 开启会话后由 AI 执行用例。</div>")}
     </div>
     <div class="lib-toolbar rec-pager">
@@ -1055,6 +1073,44 @@ function csBreak(t) {
 
 /** 证据跳转后挂在该事件下方的「返回」按钮（回点击前的滚动位置并闪一下来源断言） */
 let _evBack = null;
+/* 「断言 ⇄ 事件」双向跳转共用一个落点校正控制器。
+ * 截图是懒加载的，跳过去之后上方的图还在陆续撑开，所以要跑一个校正循环
+ * （多次瞬时 scrollIntoView + 监听未加载完的图，见正向跳转处注释）。
+ * 旧 bug：点「返回断言位置」时正向循环还活着，每 120ms 把页面拽回事件处，
+ * 和返回的滚动互相打架 —— 表现就是「原地打转、回不去」。
+ * 现在：任何一方发起跳转前先掐掉上一个循环；返回也带自己的短校正。 */
+let _jumpCtl = null;
+function killJumpCtl() {
+  if (!_jumpCtl) return;
+  _jumpCtl.dead = true;
+  if (_jumpCtl.timer) clearTimeout(_jumpCtl.timer);
+  for (const [img, fn] of _jumpCtl.binds) img.removeEventListener("load", fn);
+  _jumpCtl = null;
+}
+function jumpWithSettle(el, block, maxN) {
+  killJumpCtl();
+  const ctl = { dead: false, timer: 0, binds: [] };
+  _jumpCtl = ctl;
+  const settle = () => {
+    if (ctl.dead || !document.body.contains(el)) return;
+    el.scrollIntoView({ block });
+  };
+  settle();
+  let n = 0;
+  const again = () => {
+    if (ctl.dead || !document.body.contains(el) || n++ > maxN) return;
+    settle();
+    ctl.timer = setTimeout(again, 120);
+  };
+  ctl.timer = setTimeout(again, 60);
+  $$("img.shot", main).forEach(img => {
+    if (!img.complete) {
+      const fn = () => settle();
+      img.addEventListener("load", fn, { once: true });
+      ctl.binds.push([img, fn]);
+    }
+  });
+}
 function mountEvBackBtn(el) {
   const oldBtn = document.querySelector(".ev-back");
   if (oldBtn) oldBtn.remove();
@@ -1064,8 +1120,8 @@ function mountEvBackBtn(el) {
   box.querySelector("button").addEventListener("click", () => {
     const a = _evBack && _evBack.a;
     // 页面滚的是 #main 容器（overflow-y:auto），window.scrollTo 对它无效；
-    // scrollIntoView 会滚最近的可滚动祖先，来源断言居中即可。
-    if (a) a.scrollIntoView({ behavior: "smooth", block: "center" });
+    // scrollIntoView 会滚最近的可滚动祖先。先掐正向循环，再把断言滚到居中。
+    if (a) jumpWithSettle(a, "center", 4); else killJumpCtl();
     const fd = a && a.closest(".finding");
     if (fd) { fd.classList.remove("finding-flash"); void fd.offsetWidth; fd.classList.add("finding-flash"); }
   });
@@ -1093,20 +1149,55 @@ const CS_EXPECT_RE = /^\s{0,3}(?:#{1,6}\s*)?(?:预期|期望)结果?\s*[:：]?\s
 const CS_HEAD_RE   = /^\s{0,3}#{1,6}\s/;
 const CS_META_RE   = /^\s*[-*\uFF0D]\s*(?:应用|用例编号|用例类型|优先级|用例模块|模块|作者)\s*[:：]/;
 const CS_ITEM_RE   = /^\s*(\d+(?:[\.．]{1,2}\d+)*)(?:\s*[-~—]\s*(\d+(?:[\.．]{1,2}\d+)*))?(?:([\.．、。)）])\s*)?([\s\S]*)$/
+// 合并/枚举编号：`1/2/3.`、`1、2、3.`、`1,2,3.` —— 原文一条预期同时覆盖多条步骤。
+// 旧版只认单号（`.`/`．`/`、`/`)` 结尾）与 `-~—` 范围，`/` 和枚举列表一个都不认，
+// 于是预期侧解析出 0 项、整条退回单栏原文，左右不能同行（实测 便签_139）。
+// 必须带终止符（.．。、)）），否则 `10、12:00 提醒` 这类时间串会被误当成编号列表。
+const CS_ENUM_RE   = /^\s*((?:\d{1,2}\s*[/、,，]\s*)+\d{1,2})\s*[\.．。)、）]\s*([^\s].*)$/
+const MAX_SPAN     = 12;    // 编号展开上限：防 `1-99.` 之类写法撑出上百行空配对
 
 function csParseItems(bodyLines) {
   const items = [];
+  const pushNums = (nums, text, merged) => {
+    for (const n of nums) items.push({ label: String(n), top: +n, text, merged });
+  };
   for (const ln of bodyLines) {
+    const t = ln.trim();
+    if (!t) continue;                       // 空行不制造条目，也不并入上一条
+    // ① 合并编号 → 按其中每个号展开成同文条目，左右才能逐行对上；
+    //    合并来源留在 merged 字段，前端挂 title 说明，不伪装成多条独立预期。
+    const em = t.match(CS_ENUM_RE);
+    if (em) {
+      const nums = [...new Set((em[1].match(/\d{1,2}/g) || []).map(Number))].sort((a, b) => a - b);
+      if (nums.length > 1 && nums.length <= MAX_SPAN) {
+        pushNums(nums, em[2], em[1].replace(/\s+/g, ""));
+        continue;
+      }
+    }
     const m = ln.match(CS_ITEM_RE);
     // 归一化守卫：纯数字无分隔符（10:00、2026 等时间/年份）不当条号；首段最长 2 位
-    let item = null;
     if (m && /^\d{1,2}(\.|．|$)/.test(m[1] + (m[3] || "")) && (/[\.．]/.test(m[1]) || m[3])) {
       const norm = s => s.replace(/[\.．]{1,2}/g, ".");
       const label = norm(m[1]) + (m[2] ? "-" + norm(m[2]) : "");
-      item = { label, top: +m[1].split(/[\.．]/)[0], text: m[4] || "" };
+      const top = +m[1].split(/[\.．]/)[0];
+      // ② 范围编号 `1-3.` / `1~3.` / `1—3.`：两端都是纯数字且跨度合理时同样展开
+      if (m[2] && !/[\.．]/.test(m[1]) && !/[\.．]/.test(m[2])) {
+        const a = +m[1], b = +m[2];
+        if (b > a && b - a + 1 <= MAX_SPAN) {
+          const span = []; for (let i = a; i <= b; i++) span.push(i);
+          pushNums(span, m[4] || "", label);
+          continue;
+        }
+      }
+      items.push({ label, top, text: m[4] || "" });
+      continue;
     }
-    if (item) items.push(item);
-    else if (items.length && ln.trim()) items[items.length - 1].text += "\n" + ln.trim();
+    // ③ 无编号行：有前项就续行；**没有前项也要留成一条无 label 的条目**。
+    //    旧版这里 else-if 链断了没人接，首个无编号行被直接丢弃，于是
+    //    「创建闹钟，保存30次 / 闹钟时间到达正常响铃」这种一句话用例解析出 0 项，
+    //    整条退回单栏（实测 时钟_05）。
+    if (items.length) items[items.length - 1].text += "\n" + t;
+    else items.push({ label: "", top: 0, text: t, bare: true });
   }
   return items;
 }
@@ -1131,7 +1222,9 @@ function renderCaseQuote(text) {
     if (k === "step") { if (!stepHead) stepHead = b.head.replace(/^\s*#+\s*/, "").trim(); csParseItems(b.body).forEach(i => steps.push(i)); }
     else if (k === "expect") { if (!expectHead) expectHead = b.head.replace(/^\s*#+\s*/, "").trim(); csParseItems(b.body).forEach(i => exps.push(i)); }
   }
-  if (!steps.length || !exps.length)
+  // 只有**两侧都**解析不出条目才退回整块原文。旧版要求两侧都有，
+  // 于是「步骤未编号 + 预期有编号」（实测 时钟_104）也会整条退回、左右不同行。
+  if (!steps.length && !exps.length)
     return `<div class="quote">用例口述：${esc(text)}</div>`;   // 退回原样
   const groups = new Map();          // 大号 -> { L:[步骤项], R:[预期项] }
   const add = (arr, side) => arr.forEach(i => {
@@ -1139,9 +1232,14 @@ function renderCaseQuote(text) {
     groups.get(i.top)[side].push(i);
   });
   add(steps, "L"); add(exps, "R");
-  const cell = it => `<span class="cs-cell">` +
-    (it ? `${it.label ? `<i class="cs-k">${esc(it.label)}</i> ` : ""}${esc(it.text)}` : "") +
-    `</span>`;
+  const cell = it => {
+    if (!it) return `<span class="cs-cell"></span>`;
+    // 未编号 → 占位圆点；合并/范围编号 → title 里写明原文写法，免得被读成多条独立预期
+    const k = it.label
+      ? `<i class="cs-k"${it.merged ? ` title="原文合并编号 ${esc(it.merged)}：这条同时覆盖这些步骤"` : ""}>${esc(it.label)}</i> `
+      : `<i class="cs-k" title="原文未编号">·</i> `;
+    return `<span class="cs-cell">${k}${esc(it.text)}</span>`;
+  };
   const rows = [...groups.keys()].sort((x, y) => x - y).map(tp => {
     const g = groups.get(tp);
     let out = "";
@@ -1159,6 +1257,41 @@ function renderCaseQuote(text) {
     `<span class="cs-h">${esc(expectHead || "预期结果")}</span></div>` +
     rows + `</div></div>`;
 }
+
+// ── 用例口述区：滚轮只滚这一块，滚到边界也不把滚动链交给页面 ──────────────
+// .quote 自身是 `max-height:220px; overflow-y:auto`（style.css L164）。原生行为是
+// 「内部滚到底 → 顺势滚整页」，读用例时页面被带着跑，左右两列刚对上的行马上就错位。
+// 这里就地接管：可滚的只滚自己，到边界也拦住（preventDefault），页面保持不动。
+// 内容本来就放得下（不可滚）时不拦 —— 否则鼠标停在这块上页面反而滚不走。
+// 用 body 委托：#main 每次切页都整块 innerHTML 重渲染，逐个元素绑会丢。
+function normWheelDelta(node, ev) {
+  return ev.deltaMode === 1 ? ev.deltaY * 16                 // 行模式
+       : ev.deltaMode === 2 ? ev.deltaY * node.clientHeight  // 页模式
+       : ev.deltaY;                                          // 像素（默认）
+}
+// 光标底下（视口坐标）压着的是不是一个「自己能滚」的块。
+// 不能直接 elementFromPoint —— 遮罩铺满视口，命中永远是遮罩自己；这里按几何判。
+// 只认限高可滚的口述区；内容本来就放得下的不算（那种情况滚整页才是对的）。
+function scrollableAtPoint(x, y) {
+  if (typeof x !== "number" || typeof y !== "number") return null;
+  for (const q of document.querySelectorAll("#main .quote")) {
+    if (q.scrollHeight <= q.clientHeight + 1) continue;
+    const r = q.getBoundingClientRect();
+    if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return q;
+  }
+  return null;
+}
+function quoteWheel(ev) {
+  const q = ev.target.closest?.(".quote");
+  if (!q) return false;
+  if (q.scrollHeight <= q.clientHeight + 1) return false;    // 放得下 → 交回页面
+  const dy = normWheelDelta(q, ev);
+  if (!dy) return false;
+  q.scrollTop += dy;          // 已在边界时 scrollTop 不变，但下面照样拦住链式滚动
+  ev.preventDefault();
+  return true;
+}
+document.body.addEventListener("wheel", quoteWheel, { passive: false });
 
 async function viewSession(id) {
   main.innerHTML = "<div class='sub'>加载中…</div>";
@@ -1308,18 +1441,7 @@ async function viewSession(id) {
     el.classList.add("ev-hit");
     _evBack = { a };
     mountEvBackBtn(el);
-    const settle = () => el.scrollIntoView({ block: "start" });
-    settle();
-    let n = 0;
-    const again = () => {
-      if (!document.body.contains(el) || n++ > 12) return;
-      settle();
-      setTimeout(again, 120);
-    };
-    setTimeout(again, 60);
-    $$("img.shot", main).forEach(img => {
-      if (!img.complete) img.addEventListener("load", settle, { once: true });
-    });
+    jumpWithSettle(el, "start", 12);
     history.replaceState(null, "", "#" + el.id);
   });
 }

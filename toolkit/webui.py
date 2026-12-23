@@ -338,20 +338,13 @@ def sessions_page(*, kind: str | None = "test",
             w.append("UPPER(COALESCE(s.status,'')) IN (%s)" % ",".join("?" * len(up)))
             prm += up
     if q:
-        # SQLite LIKE 对 ASCII 天然大小写不敏感；中文本无大小写 —— 与旧前端
-        # matchSession（双方 lower 后包含）口径一致。
+        # 搜索框只按标题匹配（2026-12-22 按用户要求收窄）：序号（`会话 #id` 兜底名）
+        # 与结论都不再参与 —— 搜 "1183" 不会再把 #1180~#1189 全捞出来。
+        # 按结论找记录走 statuses 参数（列表页「按结论筛选」按钮），那条逻辑未动。
+        # SQLite LIKE 对 ASCII 天然大小写不敏感；中文本无大小写。
         like = "%" + re.sub(r"([%_\\])", r"\\\1", q) + "%"
-        cond = ["(COALESCE(s.title,'') LIKE ? ESCAPE '\\')",
-                "(('会话 #'||s.id) LIKE ? ESCAPE '\\')",
-                "(LOWER(COALESCE(s.status,'')) LIKE ? ESCAPE '\\')"]
-        qp = [like, like, like]
-        hit = sorted(st for st, als in _SESSION_STATUS_ALIASES.items()
-                     if any(q in a for a in als))
-        if hit:
-            cond.append("UPPER(COALESCE(s.status,'')) IN (%s)" % ",".join("?" * len(hit)))
-            qp += hit
-        w.append("(" + " OR ".join(cond) + ")")
-        prm += qp
+        w.append("(COALESCE(s.title,'') LIKE ? ESCAPE '\\')")
+        prm.append(like)
     if rev:
         w.append("UPPER(COALESCE(s.status,''))='PASS'"
                  " AND COALESCE(s.reversal_from,'') NOT IN ('','null')")
@@ -393,26 +386,10 @@ def sessions_page(*, kind: str | None = "test",
     return out, total, pages
 
 
-_SESSION_STATUS_ALIASES = {
-    "PASS": ["pass", "\u901a\u8fc7", "\u6210\u529f", "\u5408\u683c", "\u5df2\u901a\u8fc7"],
-    "FAIL": ["fail", "\u5931\u8d25", "\u4e0d\u901a\u8fc7", "\u672a\u901a\u8fc7", "\u9519\u8bef"],
-    "BLOCKED": ["blocked", "\u963b\u65ad", "\u963b\u585e", "\u53d7\u963b", "\u65e0\u6cd5\u5224\u5b9a"],
-    "ERROR": ["error", "\u9519\u8bef"],
-    "RUNNING": ["running", "\u6267\u884c\u4e2d", "\u8fd0\u884c\u4e2d", "\u8fdb\u884c\u4e2d"],
-}
-
-
 def _session_match(s: dict, q: str) -> bool:
-    """搜索谓词：标题 / 结论 / 结论中文别名，子串匹配（q 已 lower）。
-    与前端旧版 matchSession 同口径；分页时先过滤再切页，避免假分页。"""
-    title = str(s.get("title") or ("会话 #%s" % s.get("id"))).lower()
-    # 标题与「会话 #id」兜底名都参与匹配 —— 与 sessions_page 的 SQL 口径一致
-    if q in title or q in ("会话 #%s" % s.get("id")).lower():
-        return True
-    st = str(s.get("status") or "").upper()
-    if q in st.lower():
-        return True
-    return any(q in a for a in _SESSION_STATUS_ALIASES.get(st, []))
+    """搜索谓词：只按标题子串匹配（q 已 lower）—— 与 sessions_page 的 SQL 同口径。
+    序号与结论不参与；按结论筛选用列表页下方的结论筛选按钮。"""
+    return q in str(s.get("title") or "").lower()
 
 
 def session_detail(sid: str, include_events: bool = True) -> dict | None:
@@ -972,10 +949,13 @@ class Handler(BaseHTTPRequestHandler):
         self._json({"error": why}, code)
         return False
 
-    def _send(self, code: int, body: bytes, ctype: str):
+    def _send(self, code: int, body: bytes, ctype: str, extra=None):
         self.send_response(code)
         self.send_header("Content-Type", f"{ctype}; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
+        # extra：个别响应要额外带响应头（下面 _static 用来关缓存）
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
         self.end_headers()
         self.wfile.write(body)
 
@@ -996,7 +976,14 @@ class Handler(BaseHTTPRequestHandler):
         # is_relative_to 而非 startswith：字符串前缀会放过同前缀兄弟目录
         if not fp.is_relative_to(WEBUI_DIR) or not fp.is_file():
             return self._json({"error": "not found"}, 404)
-        self._send(200, fp.read_bytes(), MIME.get(fp.suffix, "application/octet-stream"))
+        # 前端资源必须每次回来校验（2026-12-23）：本服务原来一个校验器都不发
+        # （无 Cache-Control / ETag / Last-Modified），浏览器于是走启发式缓存 ——
+        # 普通刷新只重取主文档，app.js 这种子资源**连问都不问**直接用旧副本。
+        # 实测踩过：改了渲染逻辑，用户刷新几次都说"没生效"，其实服务端早就是新的。
+        # 静态资源就 app.js/echarts 几十 KB 到 1 MB，每次回源换"改了立刻可见"，值。
+        # 只影响 _static（前端代码/样式/首页）；录屏走 _serve_video，缓存不动。
+        self._send(200, fp.read_bytes(), MIME.get(fp.suffix, "application/octet-stream"),
+                   {"Cache-Control": "no-cache"})
 
     def _replay(self, sid):
         """回放数据：把会话里有截图的事件串成"帧"。
