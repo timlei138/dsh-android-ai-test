@@ -21,6 +21,7 @@ import {
   isWithin,
   safeDecode,
 } from "./util.mjs";
+import * as sessions from "./sessions.mjs";
 
 const TARGET_HTML = `<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8"><title>Android 测试控制台 · 未配置</title></head>
@@ -126,9 +127,93 @@ export async function dispatch(req, res, dirs, options = {}) {
   if (isRead) {
     if (p === "/" || p === "/index.html") return serveStatic(res, dirs, "index.html");
     if (p.startsWith("/static/")) return serveStatic(res, dirs, p.slice("/static/".length));
+
+    // ── GET /api/sessions ──────────────────────────────────────
+    if (p === "/api/sessions") {
+      const showAll = ["1", "true"].includes(query.get("all") ?? "0");
+      const statuses = query.getAll("status").filter((x) => x !== "");
+      const q = (query.get("q") ?? "").trim().toLowerCase();
+      const intOr = (name, dflt) => {
+        const raw = query.get(name);
+        if (raw === null || !/^[+-]?\d+$/.test(raw.trim())) return dflt;
+        return Number.parseInt(raw.trim(), 10);
+      };
+      const size = Math.max(0, intOr("size", 0));
+      const page = Math.max(1, intOr("page", 1));
+      const rev = ["1", "true"].includes(query.get("rev") ?? "0");
+      const anom = ["1", "true"].includes(query.get("anom") ?? "0");
+      const { sessions: items, total, pages } = sessions.sessionsPage(dirs, {
+        include: showAll ? ["test", "diag"] : null,
+        kind: showAll ? null : "test",
+        statuses: statuses.length ? statuses : null,
+        q,
+        rev,
+        anom,
+        page,
+        size,
+      });
+      // 只对当前页做「轻量」录屏探测（纯文件判断）
+      for (const s of items) s.has_video = sessions.runHasVideo(dirs, s.run_id, true);
+      return sendJson(res, 200, {
+        sessions: items,
+        total,
+        page,
+        size,
+        pages,
+        stats: sessions.sessionStatsAll(dirs),
+        kinds: sessions.sessionKindCountsAll(dirs),
+      });
+    }
+
+    // ── GET /api/sessions/<sid> ────────────────────────────────
+    {
+      const m = p.match(/^\/api\/sessions\/([^/]+)$/);
+      if (m) {
+        const sid = safeDecode(m[1]);
+        if (sid === null) return sendJson(res, 404, { error: "not found" });
+        const s = sessions.sessionDetail(dirs, sid);
+        return sendJson(res, s ? 200 : 404, s || { error: "not found" });
+      }
+    }
   }
 
-  // ── 其余路由由后续任务挂载（T3–T6）──────────────────────────
+  // ── POST ────────────────────────────────────────────────────
+  if (method === "POST") {
+    // POST /api/sessions/<sid>/kind
+    {
+      const m = p.match(/^\/api\/sessions\/([^/]+)\/kind$/);
+      if (m) {
+        const sid = safeDecode(m[1]);
+        if (sid === null) return sendJson(res, 404, { error: "not found" });
+        let data;
+        try {
+          data = await readJsonBody(req);
+        } catch (err) {
+          if (err instanceof BadBody) return sendJson(res, 400, { error: "bad body" });
+          throw err;
+        }
+        const ok = sessions.setSessionKind(dirs, sid, String(data.kind || ""));
+        return sendJson(res, ok ? 200 : 400, { ok });
+      }
+    }
+  }
+
+  // ── DELETE ──────────────────────────────────────────────────
+  if (method === "DELETE") {
+    // DELETE /api/sessions/<sid>（?evidence=0|false 保留磁盘证据）
+    {
+      const m = p.match(/^\/api\/sessions\/([^/]+)$/);
+      if (m) {
+        const sid = safeDecode(m[1]);
+        if (sid === null) return sendJson(res, 404, { error: "not found" });
+        const keepEv = ["0", "false"].includes(query.get("evidence") ?? "");
+        const r = sessions.deleteSession(dirs, sid, !keepEv);
+        return sendJson(res, r.ok ? 200 : 404, r);
+      }
+    }
+  }
+
+  // ── 其余路由由后续任务挂载（T4–T6）──────────────────────────
   // 方法不匹配：对已知静态路径给出 405；其它一律 404 JSON（与旧 webui 对齐）。
   if (!isRead && (p === "/" || p === "/index.html" || p.startsWith("/static/"))) {
     return sendJson(res, 405, { error: "method not allowed" });
