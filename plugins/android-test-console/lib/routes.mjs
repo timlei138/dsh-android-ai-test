@@ -23,6 +23,7 @@ import {
 } from "./util.mjs";
 import * as sessions from "./sessions.mjs";
 import * as cases from "./cases.mjs";
+import * as vision from "./vision.mjs";
 
 const TARGET_HTML = `<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8"><title>Android 测试控制台 · 未配置</title></head>
@@ -70,7 +71,7 @@ export function createHandler(dirs, options = {}) {
   const logger = options.logger || console;
   return async function handler(req, res) {
     try {
-      await dispatch(req, res, dirs, { prefix, logger });
+      await dispatch(req, res, dirs, { prefix, logger, fetchImpl: options.fetchImpl });
     } catch (err) {
       try {
         logger.error?.("[android-test-console] handler error:", err && err.stack ? err.stack : err);
@@ -237,6 +238,26 @@ export async function dispatch(req, res, dirs, options = {}) {
         return sendJson(res, r.status, r.body);
       }
     }
+
+    // ── GET /api/vision ────────────────────────────────────────
+    if (p === "/api/vision") {
+      return sendJson(res, 200, vision.publicVision(dirs));
+    }
+
+    // ── GET /api/modules ───────────────────────────────────────
+    if (p === "/api/modules") {
+      return sendJson(res, 200, { modules: cases.moduleStats(dirs) });
+    }
+
+    // ── GET /api/dashboard ─────────────────────────────────────
+    if (p === "/api/dashboard") {
+      return sendJson(res, 200, {
+        overview: cases.caseOverview(dirs),
+        modules: cases.moduleStats(dirs),
+        recent: sessions.runStatsAll(dirs, 3),
+        sessions: sessions.sessionStatsAll(dirs),
+      });
+    }
   }
 
   // ── POST ────────────────────────────────────────────────────
@@ -321,6 +342,24 @@ export async function dispatch(req, res, dirs, options = {}) {
         const r = cases.writeKnowledge(dirs, name, data.content);
         return sendJson(res, r.status, r.body);
       }
+    }
+
+    // POST /api/vision —— 保存视觉模型配置（api_key 留空 = 保留原值）
+    if (p === "/api/vision") {
+      let data;
+      try {
+        data = await readJsonBody(req);
+      } catch (err) {
+        if (err instanceof BadBody) return sendJson(res, 400, { error: "bad body" });
+        throw err;
+      }
+      vision.updateVision(dirs, data);
+      return sendJson(res, 200, { ok: true });
+    }
+
+    // POST /api/vision/test —— 用已保存配置做连通性验证
+    if (p === "/api/vision/test") {
+      return sendJson(res, 200, await vision.testVision(dirs, options.fetchImpl || fetch));
     }
   }
 
