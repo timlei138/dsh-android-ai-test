@@ -22,6 +22,7 @@ import {
   safeDecode,
 } from "./util.mjs";
 import * as sessions from "./sessions.mjs";
+import * as cases from "./cases.mjs";
 
 const TARGET_HTML = `<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8"><title>Android 测试控制台 · 未配置</title></head>
@@ -175,6 +176,67 @@ export async function dispatch(req, res, dirs, options = {}) {
         return sendJson(res, s ? 200 : 404, s || { error: "not found" });
       }
     }
+
+    // ── GET /api/cases ─────────────────────────────────────────
+    if (p === "/api/cases") {
+      return sendJson(res, 200, { items: cases.scanCaseFiles(dirs) });
+    }
+
+    // ── GET /api/cases/<key> ───────────────────────────────────
+    {
+      const m = p.match(/^\/api\/cases\/([^/]+)$/);
+      if (m) {
+        const key = safeDecode(m[1]);
+        if (key === null) return sendJson(res, 404, { error: "not found" });
+        const items = cases.scanCaseFiles(dirs);
+        const hit = items.find((it) => String(it.id) === key || it.title === key);
+        if (!hit) return sendJson(res, 404, { error: "not found" });
+        return sendJson(res, 200, cases.caseDetail(dirs, hit));
+      }
+    }
+
+    // ── GET /api/knowledge ─────────────────────────────────────
+    if (p === "/api/knowledge") {
+      return sendJson(res, 200, { items: cases.listKnowledge(dirs) });
+    }
+
+    // ── GET /api/knowledge/<name>.md ───────────────────────────
+    {
+      const m = p.match(/^\/api\/knowledge\/(.+\.md)$/);
+      if (m) {
+        const name = safeDecode(m[1]);
+        if (name === null) return sendJson(res, 404, { error: "not found" });
+        const r = cases.readKnowledge(dirs, name);
+        return sendJson(res, r.status, r.body);
+      }
+    }
+
+    // ── GET /api/case-specs ────────────────────────────────────
+    if (p === "/api/case-specs") {
+      return sendJson(res, 200, { items: cases.listCaseSpecs(dirs) });
+    }
+
+    // ── GET /api/case-specs/<title>/rendered ───────────────────
+    {
+      const m = p.match(/^\/api\/case-specs\/(.+)\/rendered$/);
+      if (m) {
+        const title = safeDecode(m[1]);
+        if (title === null) return sendJson(res, 404, { error: "not found" });
+        const r = cases.readSpecRendered(dirs, title);
+        return sendJson(res, r.status, r.body);
+      }
+    }
+
+    // ── GET /api/case-specs/<title> ────────────────────────────
+    {
+      const m = p.match(/^\/api\/case-specs\/(.+)$/);
+      if (m) {
+        const title = safeDecode(m[1]);
+        if (title === null) return sendJson(res, 404, { error: "not found" });
+        const r = cases.readSpec(dirs, title);
+        return sendJson(res, r.status, r.body);
+      }
+    }
   }
 
   // ── POST ────────────────────────────────────────────────────
@@ -196,6 +258,70 @@ export async function dispatch(req, res, dirs, options = {}) {
         return sendJson(res, ok ? 200 : 400, { ok });
       }
     }
+
+    // POST /api/cases —— 新建用例
+    if (p === "/api/cases") {
+      let data;
+      try {
+        data = await readJsonBody(req);
+      } catch (err) {
+        if (err instanceof BadBody) return sendJson(res, 400, { error: "bad body" });
+        throw err;
+      }
+      const r = cases.createCase(dirs, data);
+      return sendJson(res, r.status, r.body);
+    }
+
+    // POST /api/cases/<stem>/content —— 改 md 原文
+    {
+      const m = p.match(/^\/api\/cases\/([^/]+)\/content$/);
+      if (m) {
+        const stem = safeDecode(m[1]);
+        if (stem === null) return sendJson(res, 404, { error: "not found" });
+        let data;
+        try {
+          data = await readJsonBody(req);
+        } catch (err) {
+          if (err instanceof BadBody) return sendJson(res, 400, { error: "bad body" });
+          throw err;
+        }
+        const r = cases.updateCaseContent(dirs, stem, data);
+        return sendJson(res, r.status, r.body);
+      }
+    }
+
+    // POST /api/case-specs/<title> —— 程序化描述只读，一律 403
+    {
+      const m = p.match(/^\/api\/case-specs\/(.+)$/);
+      if (m) {
+        const title = safeDecode(m[1]);
+        if (title === null) return sendJson(res, 404, { error: "not found" });
+        if (!cases.SPEC_NAME_RE.test(title)) return sendJson(res, 400, { error: "bad name" });
+        return sendJson(res, 403, {
+          error: "用例程序化描述为只读，不支持通过 WebUI 修改。如需调整请直接编辑文件并重新渲染。",
+          readonly: true,
+        });
+      }
+    }
+
+    // POST /api/knowledge/<name>.md —— 保存知识库
+    {
+      const m = p.match(/^\/api\/knowledge\/(.+\.md)$/);
+      if (m) {
+        const name = safeDecode(m[1]);
+        if (name === null) return sendJson(res, 404, { error: "not found" });
+        if (!cases.MD_NAME_RE.test(name)) return sendJson(res, 400, { error: "bad name" });
+        let data;
+        try {
+          data = await readJsonBody(req);
+        } catch (err) {
+          if (err instanceof BadBody) return sendJson(res, 400, { error: "bad body" });
+          throw err;
+        }
+        const r = cases.writeKnowledge(dirs, name, data.content);
+        return sendJson(res, r.status, r.body);
+      }
+    }
   }
 
   // ── DELETE ──────────────────────────────────────────────────
@@ -211,9 +337,20 @@ export async function dispatch(req, res, dirs, options = {}) {
         return sendJson(res, r.ok ? 200 : 404, r);
       }
     }
+
+    // DELETE /api/cases/<stem>
+    {
+      const m = p.match(/^\/api\/cases\/([^/]+)$/);
+      if (m) {
+        const stem = safeDecode(m[1]);
+        if (stem === null) return sendJson(res, 404, { error: "not found" });
+        const r = cases.deleteCase(dirs, stem);
+        return sendJson(res, r.status, r.body);
+      }
+    }
   }
 
-  // ── 其余路由由后续任务挂载（T4–T6）──────────────────────────
+  // ── 其余路由由后续任务挂载（T5–T6）──────────────────────────
   // 方法不匹配：对已知静态路径给出 405；其它一律 404 JSON（与旧 webui 对齐）。
   if (!isRead && (p === "/" || p === "/index.html" || p.startsWith("/static/"))) {
     return sendJson(res, 405, { error: "method not allowed" });
