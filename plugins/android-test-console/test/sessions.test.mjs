@@ -41,15 +41,15 @@ function makeDb(dirs) {
 function seed(dirs) {
   const db = makeDb(dirs);
   const ins = db.prepare(
-    "INSERT INTO sessions(run_id,title,package,status,kind,anomalies,reversal_from,started_at,finished_at)" +
-      " VALUES(?,?,?,?,?,?,?,?,?)",
+    "INSERT INTO sessions(run_id,title,package,status,kind,anomalies,reversal_from,started_at,finished_at,device)" +
+      " VALUES(?,?,?,?,?,?,?,?,?,?)",
   );
   // 1: PASS with video + evidence; 2: FAIL with anomalies; 3: running; 4: diag; 5: mock
-  ins.run("run-aaa", "启动应用_03", "com.zui.calendar", "PASS", "test", "[]", "", "2026-12-20T10:00:00", "2026-12-20T10:01:05");
-  ins.run("run-bbb", "图库导入入口_168", "com.zui.calendar", "FAIL", "test", JSON.stringify([{ type: "crash" }, { type: "verdict_flip" }]), "abc", "2026-12-21T09:30:00", "2026-12-21T09:31:00");
-  ins.run("run-ccc", "重要日倒数_03", "com.zui.calendar", "running", "test", "[]", "", "2026-12-22T08:00:00", null);
-  ins.run("run-ddd", "调试会话", "com.zui.calendar", "PASS", "diag", "[]", "", "2026-12-22T07:00:00", "2026-12-22T07:01:00");
-  ins.run("run-eee", "占位样例", "com.zui.calendar", "PASS", "mock", "[]", "", "2026-12-22T06:00:00", "2026-12-22T06:01:00");
+  ins.run("run-aaa", "启动应用_03", "com.zui.calendar", "PASS", "test", "[]", "", "2026-12-20T10:00:00", "2026-12-20T10:01:05", "HA2KABXE");
+  ins.run("run-bbb", "图库导入入口_168", "com.zui.calendar", "FAIL", "test", JSON.stringify([{ type: "crash" }, { type: "verdict_flip" }]), "abc", "2026-12-21T09:30:00", "2026-12-21T09:31:00", "HA24ELYE");
+  ins.run("run-ccc", "重要日倒数_03", "com.zui.calendar", "running", "test", "[]", "", "2026-12-22T08:00:00", null, "HA2KABXE");
+  ins.run("run-ddd", "调试会话", "com.zui.calendar", "PASS", "diag", "[]", "", "2026-12-22T07:00:00", "2026-12-22T07:01:00", "HA24ELYE");
+  ins.run("run-eee", "占位样例", "com.zui.calendar", "PASS", "mock", "[]", "", "2026-12-22T06:00:00", "2026-12-22T06:01:00", "HA2KABXE");
   const ev = db.prepare(
     "INSERT INTO events(session_id,seq,kind,tool,detail,data_json,evidence) VALUES(?,?,?,?,?,?,?)",
   );
@@ -123,6 +123,8 @@ test("T3 /api/sessions 列表：默认只 test、字段、分页、统计", asyn
         annotated: 1,
       });
       assert.deepEqual(r.json.kinds, { test: 3, diag: 1 }, "mock 不计入 kinds");
+      assert.deepEqual(r.json.sns, [{ sn: "HA2KABXE", n: 2 }, { sn: "HA24ELYE", n: 1 }],
+        "SN 下拉：正式测试范围内按会话数降序（不含有 SN 的 mock）");
     } finally {
       await srv.close();
     }
@@ -180,6 +182,32 @@ test("T3 /api/sessions 过滤：all/status/q/rev/anom + 分页", async () => {
       // LIKE 转义：q=% 不匹配全部
       r = await getJson(srv.url("/android-test/api/sessions?q=%25"));
       assert.equal(r.json.total, 0);
+      // SN 过滤：device 即 Android 序列号
+      r = await getJson(srv.url("/android-test/api/sessions?sn=HA2KABXE"));
+      assert.deepEqual(r.json.sessions.map((s) => s.id), [3, 1]);
+      assert.equal(r.json.total, 2);
+      assert.deepEqual(r.json.sns, [{ sn: "HA2KABXE", n: 2 }, { sn: "HA24ELYE", n: 1 }],
+        "SN 选项不随 SN 过滤收缩，仍可切换到其他 SN");
+      r = await getJson(srv.url("/android-test/api/sessions?sn=HA24ELYE"));
+      assert.deepEqual(r.json.sessions.map((s) => s.id), [2]);
+      // SN 过滤与结论 / 分页叠加
+      r = await getJson(srv.url("/android-test/api/sessions?sn=HA2KABXE&status=PASS"));
+      assert.deepEqual(r.json.sessions.map((s) => s.id), [1]);
+      r = await getJson(srv.url("/android-test/api/sessions?sn=HA2KABXE&size=1&page=2"));
+      assert.deepEqual(r.json.sessions.map((s) => s.id), [1]);
+      assert.equal(r.json.pages, 2);
+      // 未知 SN：空列表，选项仍为全量
+      r = await getJson(srv.url("/android-test/api/sessions?sn=NOPE"));
+      assert.equal(r.json.total, 0);
+      assert.deepEqual(r.json.sessions, []);
+      assert.equal(r.json.sns.length, 2);
+      // all=1（含验证/调试）：SN 计数覆盖 diag
+      r = await getJson(srv.url("/android-test/api/sessions?all=1&sn=HA24ELYE"));
+      assert.deepEqual(r.json.sessions.map((s) => s.id), [4, 2]);
+      assert.deepEqual(r.json.sns, [{ sn: "HA24ELYE", n: 2 }, { sn: "HA2KABXE", n: 2 }]);
+      // 空 sn / 前后空白：视同不筛选（路由会 trim）
+      r = await getJson(srv.url("/android-test/api/sessions?sn=%20%20"));
+      assert.equal(r.json.total, 3);
     } finally {
       await srv.close();
     }

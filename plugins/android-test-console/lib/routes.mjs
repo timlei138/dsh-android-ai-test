@@ -61,7 +61,8 @@ export function serveStatic(res, dirs, rel) {
   } catch {
     return sendJson(res, 404, { error: "not found" });
   }
-  return sendBytes(res, 200, body, mimeFor(fp));
+  // 前端资源随 toolkit 更新而更新：禁止浏览器启发式缓存（否则改了 app.js/style.css 刷新仍旧版）。
+  return sendBytes(res, 200, body, mimeFor(fp), { "Cache-Control": "no-cache" });
 }
 
 /**
@@ -175,10 +176,13 @@ export async function dispatch(req, res, dirs, options = {}) {
       const page = Math.max(1, intOr("page", 1));
       const rev = ["1", "true"].includes(query.get("rev") ?? "0");
       const anom = ["1", "true"].includes(query.get("anom") ?? "0");
+      // SN（设备序列号，sessions.device）精确过滤；空 = 全部设备
+      const sn = (query.get("sn") ?? "").trim();
       const { sessions: items, total, pages } = sessions.sessionsPage(dirs, {
         include: showAll ? ["test", "diag"] : null,
         kind: showAll ? null : "test",
         statuses: statuses.length ? statuses : null,
+        sn,
         q,
         rev,
         anom,
@@ -195,6 +199,12 @@ export async function dispatch(req, res, dirs, options = {}) {
         pages,
         stats: sessions.sessionStatsAll(dirs),
         kinds: sessions.sessionKindCountsAll(dirs),
+        // SN 下拉选项：按当前范围（正式测试 / 含验证）统计，不受其他筛选影响，
+        // 这样选中某个 SN 后下拉里仍能看到其余 SN 并随时切换。
+        sns: sessions.sessionSnCounts(dirs, {
+          include: showAll ? ["test", "diag"] : null,
+          kind: showAll ? null : "test",
+        }),
       });
     }
 

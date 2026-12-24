@@ -166,6 +166,7 @@ export function sessionsPage(dirs, opts = {}) {
     kind = "test",
     include = null,
     statuses = null,
+    sn = "",
     q = "",
     rev = false,
     anom = false,
@@ -195,6 +196,13 @@ export function sessionsPage(dirs, opts = {}) {
           w.push(`UPPER(COALESCE(s.status,'')) IN (${up.map(() => "?").join(",")})`);
           prm.push(...up);
         }
+      }
+      // SN 过滤：sessions.device 就是被测 Android 设备的序列号（SN）。
+      // 与下拉选项同口径（TRIM 后精确匹配），避免设备侧写入带空白时筛不中。
+      const snVal = sn == null ? "" : String(sn).trim();
+      if (snVal) {
+        w.push("TRIM(COALESCE(s.device,''))=?");
+        prm.push(snVal);
       }
       if (q) {
         const like = "%" + String(q).replace(/([%_\\])/g, "\\$1") + "%";
@@ -419,6 +427,31 @@ export function sessionKindCountsAll(dirs) {
   const out = {};
   for (const r of rows) out[r.k] = Number(r.n || 0);
   return out;
+}
+
+/** 各设备序列号（sessions.device，即 SN）的会话数；用于测试记录页的 SN 筛选下拉。 */
+export function sessionSnCounts(dirs, { kind = "test", include = null } = {}) {
+  const rows = withReadDb(
+    dirs,
+    (db) => {
+      let sql =
+        "SELECT TRIM(COALESCE(device,'')) AS sn, COUNT(*) AS n FROM sessions" +
+        " WHERE TRIM(COALESCE(device,'')) != ''";
+      const prm = [];
+      if (include && include.length) {
+        sql += ` AND COALESCE(kind,'test') IN (${include.map(() => "?").join(",")})`;
+        prm.push(...include);
+      } else if (kind) {
+        sql += " AND COALESCE(kind,'test')=?";
+        prm.push(kind);
+      }
+      sql += " GROUP BY sn ORDER BY n DESC, sn ASC";
+      return queryAll(db, sql, prm, null);
+    },
+    null,
+  );
+  if (!rows) return [];
+  return rows.map((r) => ({ sn: String(r.sn || ""), n: Number(r.n || 0) }));
 }
 
 /** 最近 N 天每天的执行情况（仪表盘柱状图；只统计 kind='test'）。 */

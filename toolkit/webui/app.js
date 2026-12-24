@@ -20,6 +20,7 @@ let recSize = 50;          // 每页条数（30/50/100，服务端切片）
 let caseQuery = "";        // 用例库标题搜索词（局部模糊，不区分大小写）
 let recReversalOnly = false; // 只看「上次 FAIL/BLOCKED → 这次 PASS」的翻转记录
 let recAnomOnly = false; // 只看带 ⚠ 异常标注（crash/flip/ack…）的会话
+let recSn = "";          // 测试记录按设备序列号（SN = sessions.device）筛选；空=全部设备
 let viewSeq = 0;         // 导航令牌：迟到响应不覆盖当前视图
 
 // ── 主题（浅色 / 深色）──
@@ -38,10 +39,14 @@ function applyTheme(mode) {
   else root.removeAttribute("data-theme");
   syncThemeButtons(mode);
 }
+const THEME_ICONS = {
+  sun: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>',
+  moon: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>',
+};
 function syncThemeButtons(mode) {
   const dark = (mode || getTheme()) === "dark";
   $$("[data-theme-toggle]").forEach(b => {
-    b.textContent = dark ? "☀ 浅色" : "🌙 深色";
+    b.innerHTML = (dark ? THEME_ICONS.sun : THEME_ICONS.moon) + `<span>${dark ? "浅色" : "深色"}</span>`;
     b.title = dark ? "切换到浅色主题" : "切换到深色主题";
     b.setAttribute("aria-label", b.title);
     b.setAttribute("aria-pressed", String(dark));
@@ -365,9 +370,9 @@ async function viewDashboard() {
               <div class="progress-fill blocked" style="width:${m.ran ? (m.blocked || 0) / m.ran * 100 : 0}%"></div>
             </div>
             <div class="mod-legend">
-              <span class="lg"><i style="background:${"#178a50"}"></i>成功 ${m.pass || 0}</span>
-              <span class="lg"><i style="background:${"#d64545"}"></i>失败 ${m.fail || 0}</span>
-              <span class="lg"><i style="background:${"#8250df"}"></i>阻断 ${m.blocked || 0}</span>
+              <span class="lg"><i style="background:var(--pass)"></i>成功 ${m.pass || 0}</span>
+              <span class="lg"><i style="background:var(--fail)"></i>失败 ${m.fail || 0}</span>
+              <span class="lg"><i style="background:var(--blocked)"></i>阻断 ${m.blocked || 0}</span>
             </div>
           </div>`).join("") || "<div class='muted'>暂无用例</div>"}
       </div>
@@ -377,7 +382,10 @@ async function viewDashboard() {
     $("#chart-cases").innerHTML = "<div class='muted'>echarts.min.js 未加载</div>";
     return;
   }
-  const C = { pass: "#178a50", fail: "#d64545", blocked: "#8250df", other: "#b9c0cf" };
+  // 图表配色从 CSS 变量读取：浅色/深色主题各自一套，切换主题时本函数重绘
+  const cssVar = (name, fallback) => (getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback);
+  const C = { pass: cssVar("--pass", "#12805a"), fail: cssVar("--fail", "#cf3f3f"), blocked: cssVar("--blocked", "#7350c9"), other: cssVar("--muted", "#98a1b5") };
+  const TXT = cssVar("--text", "#171b26"), MUTED = cssVar("--muted", "#6b7488"), BORDER = cssVar("--border", "#e5e8ee"), CARD = cssVar("--card", "#ffffff");
 
   // ① 环形图：用例整体成功情况
   const pie = [
@@ -388,11 +396,14 @@ async function viewDashboard() {
   ].filter(x => x.value > 0);
   const c1 = echarts.init($("#chart-cases"));
   c1.setOption({
-    tooltip: { trigger: "item", formatter: "{b}: {c} ({d}%)" },
+    tooltip: { trigger: "item", formatter: "{b}: {c} ({d}%)", backgroundColor: CARD, borderColor: BORDER, textStyle: { color: TXT } },
     series: [{
-      type: "pie", radius: ["52%", "76%"], center: ["50%", "50%"],
-      label: { show: true, formatter: "{b}\n{c}", fontSize: 13, lineHeight: 17 },
-      labelLine: { length: 8, length2: 8 },
+      type: "pie", radius: ["56%", "80%"], center: ["50%", "50%"],
+      itemStyle: { borderColor: CARD, borderWidth: 2 },
+      // 计数交给下方图例展示：不在环外甩标签，避免窄列里文字互相挤压。
+      label: { show: false },
+      labelLine: { show: false },
+      emphasis: { scale: true, scaleSize: 4 },
       data: pie.length ? pie : [{ name: "无用例", value: 1, itemStyle: { color: C.other } }],
     }],
   });
@@ -417,7 +428,8 @@ async function viewDashboard() {
   c2.setOption({
     tooltip: {
       trigger: "axis",
-      axisPointer: { type: "shadow" },
+      axisPointer: { type: "shadow", shadowStyle: { color: "rgba(128, 128, 128, .10)" } },
+      backgroundColor: CARD, borderColor: BORDER, textStyle: { color: TXT },
       formatter: ps => {
         const x = chartDays[ps[0].dataIndex];
         const tot = x.total;
@@ -431,34 +443,35 @@ async function viewDashboard() {
             ${line("成功", x.pass, C.pass)}
             ${line("失败", x.fail, C.fail)}
             ${x.blocked ? line("阻断", x.blocked, C.blocked) : ""}
-            <div style="border-top:1px solid #e6e9ef;margin:6px 0 4px"></div>
+            <div style="border-top:1px solid ${BORDER};margin:6px 0 4px"></div>
             <div style="display:flex;gap:6px"><span style="flex:1">执行总数</span><b>${tot}</b></div>
             <div style="display:flex;gap:6px"><span style="flex:1">成功率</span><b>${rate}%</b></div>
           </div>`;
       },
     },
-    grid: { left: 46, right: 18, top: 24, bottom: 30 },
+    grid: { left: 42, right: 16, top: 26, bottom: 28 },
     xAxis: {
       type: "category",
       data: chartDays.map(x => x.date),
-      axisLabel: { fontSize: 12, color: "#737b90" },
+      axisLabel: { fontSize: 12, color: MUTED },
+      axisLine: { show: true, lineStyle: { color: BORDER } },
       axisTick: { show: false },
     },
     yAxis: {
       type: "value",
       max: yMax,
       interval: yMax / 2,          // 只出 0 / 平均值 / 平均值×2 三档
-      axisLabel: { fontSize: 12, color: "#737b90" },
-      splitLine: { lineStyle: { color: "#eef0f4" } },
+      axisLabel: { fontSize: 12, color: MUTED },
+      splitLine: { lineStyle: { color: BORDER } },
     },
     series: [
       { name: "成功", type: "bar", barMaxWidth: 46, barGap: "10%",
         itemStyle: { color: C.pass, borderRadius: [4, 4, 0, 0] },
-        label: { show: true, position: "top", fontSize: 14, color: "#737b90" },
+        label: { show: true, position: "top", fontSize: 13, color: MUTED },
         data: chartDays.map(x => x.pass) },
       { name: "失败", type: "bar", barMaxWidth: 46,
         itemStyle: { color: C.fail, borderRadius: [4, 4, 0, 0] },
-        label: { show: true, position: "top", fontSize: 14, color: "#737b90" },
+        label: { show: true, position: "top", fontSize: 13, color: MUTED },
         data: chartDays.map(x => x.fail) },
     ],
   });
@@ -487,9 +500,10 @@ async function viewSessions() {
   if (q) push("q=" + encodeURIComponent(q));
   if (recReversalOnly) push("rev=1");
   if (recAnomOnly) push("anom=1");
+  if (recSn) push("sn=" + encodeURIComponent(recSn));
   push("page=" + recPage);
   push("size=" + recSize);
-  const { sessions, kinds, stats,
+  const { sessions, kinds, stats, sns = [],
     total = (sessions || []).length, page = 1, pages = 1 } = await api(url);
   if (seq !== viewSeq) return; // 用户已切走，放弃本次渲染
   const diagN = (kinds && kinds.diag) || 0;
@@ -499,83 +513,100 @@ async function viewSessions() {
     ? ` · 结论筛选 [${recStatusFilter.join("/")}] 命中 <b>${total}</b> 条` : "";
   const rcount = recReversalOnly ? ` · ⚠只看反转 命中 <b>${total}</b> 条` : "";
   const acount = recAnomOnly ? ` · ⚠只看异常 命中 <b>${total}</b> 条` : "";
+  const ncount = recSn ? ` · SN [${esc(recSn)}] 命中 <b>${total}</b> 条` : "";
   const an = (stats && stats.anomaly) || {};
+  // SN 下拉：选项来自服务端按当前显示范围统计的设备 SN；当前选中值若已不在选项里（如切到不含该设备的范围）也补一个兜底项
+  const snList = Array.isArray(sns) ? sns : [];
+  const snOpts = [`<option value="">全部 SN</option>`]
+    .concat(snList.map(x => `<option value="${esc(x.sn)}"${recSn === x.sn ? " selected" : ""}>${esc(x.sn)}（${x.n}）</option>`));
+  if (recSn && !snList.some(x => x.sn === recSn)) {
+    snOpts.push(`<option value="${esc(recSn)}" selected>${esc(recSn)}（无匹配）</option>`);
+  }
 
   main.innerHTML = `
     <h1>测试记录</h1>
+    <div class="sub rec-stats">正式测试 <b>${testN}</b> 条${diagN ? ` · 验证/调试 <b>${diagN}</b> 条（默认不显示）` : ""}${
+      q ? ` · 搜索"${esc(recQuery.trim())}"命中 <b>${total}</b> 条` : ""}${fcount}${rcount}${acount}${ncount}${an.annotated ? ` · ⚠异常标注 <b>${an.annotated}</b>（带崩失败 ${an.fail_with_crash} · 带崩通过 ${an.pass_with_crash} · 翻转 ${an.verdict_flip}）` : ""}</div>
     <div class="lib-toolbar rec-toolbar">
       <span class="rec-search-wrap">
         <input type="search" id="rec-search" class="rec-search" placeholder="按标题或结论搜索…"
           value="${esc(recQuery)}" title="按标题或结论模糊匹配（不区分大小写），停止输入 1 秒自动搜索">
         <button type="button" id="rec-clear-x" class="rec-clear-x" title="清空搜索"${recQuery ? "" : " hidden"}>✕</button>
       </span>
-      <div class="sub rec-stats">正式测试 <b>${testN}</b> 条${diagN ? ` · 验证/调试 <b>${diagN}</b> 条（默认不显示）` : ""}${
-        q ? ` · 搜索"${esc(recQuery.trim())}"命中 <b>${total}</b> 条` : ""}${fcount}${rcount}${acount}${an.annotated ? ` · ⚠异常标注 <b>${an.annotated}</b>（带崩失败 ${an.fail_with_crash} · 带崩通过 ${an.pass_with_crash} · 翻转 ${an.verdict_flip}）` : ""}</div>
+      <label class="rec-sn-wrap" title="按设备序列号（SN）筛选测试记录">
+        <span class="rec-sn-label">SN</span>
+        <select id="rec-sn" aria-label="按设备序列号（SN）筛选">${snOpts.join("")}</select>
+      </label>
+      <span class="rec-grow"></span>
       ${diagN ? `<label class="chk"><input type="checkbox" id="show-diag"${showDiag ? " checked" : ""}>显示验证记录</label>` : ""}
-      <button class="ghost sm theme-toggle" data-theme-toggle title="切换浅色/深色主题">🌙 深色</button>
+      <button class="ghost sm danger rec-batch-del" id="rec-batch-del" disabled
+        title="删除勾选的记录及其截图/日志证据，不可恢复">删除选中</button>
     </div>
     <div class="lib-toolbar rec-toolbar2">
       <div class="rec-filters">
-        <span class="sub rec-flt-label">按结论筛选：</span>
+        <span class="rec-flt-label">按结论筛选</span>
         ${STATUS_FILTERS.map(st => `<button class="stab${recStatusFilter.includes(st) ? " on" : ""}"
           data-st="${st}" title="筛选结论为 ${st} 的记录（可多选）">${statusChip(st)}</button>`).join("")}
         <button class="stab${recReversalOnly ? " on" : ""}" id="rec-reversal-only"
-          title="只看上次 FAIL/BLOCKED、这次 PASS 的翻转记录（这类 PASS 最容易造假）">⚠ 只看反转</button>
+          title="只看上次 FAIL/BLOCKED、这次 PASS 的翻转记录（这类 PASS 最容易造假）">只看反转</button>
         <button class="stab${recAnomOnly ? " on" : ""}" id="rec-anom-only"
-          title="只看带 ⚠ 异常标注的会话（跑中崩溃/结论翻转/人工放行/模型失败/重试）">⚠ 只看异常</button>
-        ${recStatusFilter.length ? `<button class="ghost sm" id="rec-flt-clear" title="清除结论筛选">清除筛选</button>` : ""}
+          title="只看带 ⚠ 异常标注的会话（跑中崩溃/结论翻转/人工放行/模型失败/重试）">只看异常</button>
+        ${(recStatusFilter.length || recReversalOnly || recAnomOnly || recSn) ? `<button class="ghost sm" id="rec-flt-clear" title="清除结论 / 反转 / 异常 / SN 筛选">清除筛选</button>` : ""}
       </div>
-      <button class="ghost sm danger rec-batch-del" id="rec-batch-del" disabled
-        title="删除勾选的记录及其截图/日志证据，不可恢复">🗑 删除选中</button>
     </div>
     <div class="list-table recs">
       <div class="lt-head">
         <span class="c-chk"><input type="checkbox" id="rec-sel-all" title="全选 / 全不选（仅当前列表）"></span>
-        <span class="c-id">#</span>
-        <span class="c-title">标题</span>
+        <span class="c-title">用例 / 记录</span>
         <span class="c-status">结论</span>
-        <span class="c-anom">异常</span>
-        <span class="c-pkg">模块</span>
+        <span class="c-sn">SN</span>
         <span class="c-start">开始时间</span>
-        <span class="c-dur">耗时</span>
-        <span class="c-cnt">事件/断言</span>
         <span class="c-act">操作</span>
       </div>
       ${matched.map(s => `
         <div class="lt-row${s.kind === "diag" ? " diag" : ""}" data-id="${esc(s.id)}">
           <span class="c-chk"><input type="checkbox" class="rec-check" data-id="${esc(s.id)}" title="勾选后可批量删除"></span>
-          <span class="c-id" title="${esc(s.id)}">${esc(sidShort(s.id))}</span>
-          <span class="c-title" title="${esc(s.title || `会话 #${s.id}`)}">
-            ${s.kind === "diag" ? '<span class="tag-diag">验证</span>' : ""}
-            <a class="row-link" data-id="${esc(s.id)}">${esc(s.title || `会话 #${s.id}`)}</a>
-          </span>
+          <div class="c-main">
+            <div class="c-title" title="${esc(s.title || `会话 #${s.id}`)}">
+              ${s.kind === "diag" ? '<span class="tag-diag">验证</span>' : ""}
+              <a class="row-link" data-id="${esc(s.id)}">${esc(s.title || `会话 #${s.id}`)}</a>
+            </div>
+            <div class="c-meta">
+              <span class="c-id" title="记录编号 #${esc(s.id)}">#${esc(sidShort(s.id))}</span>
+              <span class="c-dot">·</span>
+              <span class="c-pkg" title="${esc(s.package || "")}">${esc(pkgShort(s.package))}</span>
+              <span class="c-dot">·</span>
+              <span class="c-dur" title="耗时">耗时 ${fmtDuration(s.duration_seconds)}</span>
+              <span class="c-dot">·</span>
+              <span class="c-cnt" title="事件数 / 断言数">${s.event_count} 事件 / ${s.finding_count} 断言</span>
+              ${hasAnom(s) ? `<span class="c-dot">·</span>${anomCell(s)}` : ""}
+            </div>
+          </div>
           <span class="c-status">${statusChip(s.status)} ${reversalChip(s)}</span>
-          ${anomCell(s)}
-          <span class="c-pkg" title="${esc(s.package || "")}">${esc(pkgShort(s.package))}</span>
+          <span class="c-sn${s.device ? "" : " muted"}" title="${s.device ? `设备 SN：${esc(s.device)}` : "该记录未记录设备 SN"}">${s.device ? esc(s.device) : "—"}</span>
           <span class="c-start">${esc(fmtTime(s.started_at))}</span>
-          <span class="c-dur">${fmtDuration(s.duration_seconds)}</span>
-          <span class="c-cnt">${s.event_count} / ${s.finding_count}</span>
           <span class="c-act">
             <button class="ghost sm" data-replay="${esc(s.id)}"
               ${s.has_evidence ? "" : "disabled"}
-              title="${s.has_evidence ? "回放本次执行的轨迹（截图串播）" : "该记录没有可用的截图，无法回放"}">▶ 轨迹回放</button>
+              title="${s.has_evidence ? "回放本次执行的轨迹（截图串播）" : "该记录没有可用的截图，无法回放"}">轨迹</button>
             <button class="ghost sm" data-video-replay="${esc(s.id)}"
               ${s.has_video ? "" : "disabled"}
-              title="${s.has_video ? "播放本次执行录屏" : "该记录没有可用录屏"}">▶ 录屏回放</button>
+              title="${s.has_video ? "播放本次执行录屏" : "该记录没有可用录屏"}">录屏</button>
             <button class="ghost sm danger" data-del="${esc(s.id)}" title="删除该记录及其截图/日志">删除</button>
           </span>
-        </div>`).join("") || (q
-          ? `<div class='lt-empty'>没有标题或结论匹配"${esc(recQuery.trim())}"的记录。</div>`
+        </div>`).join("") || ((q || recSn || recStatusFilter.length || recReversalOnly || recAnomOnly)
+          ? `<div class='lt-empty'>没有符合当前筛选条件的记录。</div>`
           : "<div class='lt-empty'>还没有记录。用 <code>session.py start</code> 开启会话后由 AI 执行用例。</div>")}
     </div>
-    <div class="lib-toolbar rec-pager">
-      <label class="sub">每页
+    <div class="rec-pager">
+      <label>每页
         <select id="rec-size" title="每页展示条数（换页大小回到第 1 页）">
           ${[30, 50, 100].map(n => `<option value="${n}"${recSize === n ? " selected" : ""}>${n}</option>`).join("")}
         </select> 条</label>
-      <button class="ghost sm" id="rec-prev" ${page <= 1 ? "disabled" : ""} title="上一页">◀ 上一页</button>
-      <span class="sub">第 <b>${page}</b> / ${pages} 页 · 命中 <b>${total}</b> 条</span>
-      <button class="ghost sm" id="rec-next" ${page >= pages ? "disabled" : ""} title="下一页">下一页 ▶</button>
+      <span class="rec-grow"></span>
+      <button class="ghost sm" id="rec-prev" ${page <= 1 ? "disabled" : ""} title="上一页">上一页</button>
+      <span class="rec-pager-info">第 <b>${page}</b> / <b>${pages}</b> 页 · 共 <b>${total}</b> 条</span>
+      <button class="ghost sm" id="rec-next" ${page >= pages ? "disabled" : ""} title="下一页">下一页</button>
     </div>`;
 
   // 分页条：上一页 / 下一页 / 每页条数（换页大小回第 1 页）
@@ -626,7 +657,10 @@ async function viewSessions() {
   }
   const cb = $("#show-diag");
   if (cb) cb.addEventListener("change", () => { showDiag = cb.checked; recPage = 1; viewSessions(); });
-  $$(".stab", main).forEach(btn =>
+  // SN 筛选：选中即查（精确匹配设备序列号）
+  const snSel = $("#rec-sn");
+  if (snSel) snSel.addEventListener("change", () => { recSn = snSel.value; recPage = 1; viewSessions(); });
+  $$(".stab[data-st]", main).forEach(btn =>
     btn.addEventListener("click", () => {
       const st = btn.dataset.st;
       const i = recStatusFilter.indexOf(st);
@@ -640,10 +674,7 @@ async function viewSessions() {
   const anomBtn = $("#rec-anom-only");
   if (anomBtn) anomBtn.addEventListener("click", () => { recAnomOnly = !recAnomOnly; recPage = 1; viewSessions(); });
   const clr = $("#rec-flt-clear");
-  if (clr) clr.addEventListener("click", () => { recStatusFilter = []; recReversalOnly = false; recAnomOnly = false; recPage = 1; viewSessions(); });
-  $$("[data-theme-toggle]").forEach(b =>
-    b.addEventListener("click", () => { toggleTheme(); syncThemeButtons(); }));
-  syncThemeButtons();
+  if (clr) clr.addEventListener("click", () => { recStatusFilter = []; recReversalOnly = false; recAnomOnly = false; recSn = ""; recPage = 1; viewSessions(); });
   $$(".row-link", main).forEach(el =>
     el.addEventListener("click", () => viewSession(el.dataset.id)));
   $$("[data-del]", main).forEach(el =>
@@ -670,7 +701,7 @@ async function viewSessions() {
     const ids = checkedIds();
     if (batchBtn) {
       batchBtn.disabled = !ids.length;
-      batchBtn.textContent = ids.length ? `🗑 删除选中 (${ids.length})` : "🗑 删除选中";
+      batchBtn.textContent = ids.length ? `删除选中（${ids.length}）` : "删除选中";
     }
     if (selAll) selAll.checked = ids.length > 0 && ids.length === $$(".rec-check", main).length;
   };
@@ -1167,7 +1198,10 @@ function renderCaseQuote(text) {
 
 async function viewSession(id) {
   main.innerHTML = "<div class='sub'>加载中…</div>";
-  const s = await api(`/api/sessions/${id}`);  const kindLabel = { observe: "👁 观察", act: "✋ 操作", read: "🔍 读取",
+  let s;
+  try { s = await api(`/api/sessions/${id}`); }
+  catch (e) { main.innerHTML = `<div class="sub">加载失败：${esc(String((e && e.message) || e))}</div>`; return; }
+  const kindLabel = { observe: "观察", act: "操作", read: "读取",
                       note: "📝 备注",
                       state: "⚙️ 状态", logcat: "📎 取证", crash: "💥 崩溃",
                       perm: "🔐 权限", vision: "👀 看图" };
@@ -1197,9 +1231,9 @@ async function viewSession(id) {
     <button class="ghost back">← 返回列表</button>
     <div class="session-playback-actions">
       <button class="ghost" data-replay="${s.id}" ${hasEv ? "" : "disabled"}
-        title="${hasEv ? "回放本次执行的轨迹（截图串播）" : "该记录没有可用的截图，无法回放"}">▶ 轨迹回放</button>
+        title="${hasEv ? "回放本次执行的轨迹（截图串播）" : "该记录没有可用的截图，无法回放"}">轨迹回放</button>
       <button class="ghost" data-video-replay="${s.id}" ${s.has_video ? "" : "disabled"}
-        title="${s.has_video ? "播放本次执行录屏" : "该记录没有可用录屏"}">▶ 录屏回放</button>
+        title="${s.has_video ? "播放本次执行录屏" : "该记录没有可用录屏"}">录屏回放</button>
     </div>
     <div class="detail-head">
       <h1>${esc(s.title || `会话 #${s.id}`)} ${statusChip(s.status)} ${reversalChip(s)} ${anomChip(s)}</h1>
@@ -1724,7 +1758,7 @@ async function viewKnowledge(name) {
     <div class="kb">
       <div class="kb-list">
         ${items.map(i => `
-          <div class="card" data-name="${esc(i.name)}" style="${i.name === kbCurrent ? "border-color:var(--accent)" : ""}">
+          <div class="card" data-name="${esc(i.name)}" style="${i.name === kbCurrent ? "border-color:var(--accent);background:var(--accent-soft)" : ""}">
             <div class="title" style="font-size:13.5px">${esc(i.name)}</div>
             <div class="meta">${i.size} 字节 · ${esc(fmtTime(i.mtime))}</div>
           </div>`).join("")}
@@ -1754,11 +1788,15 @@ activateNav("dashboard");
 viewDashboard();
 
 
-/* ── 常驻主题按钮（sidebar 底部，所有视图都能切换）──
-   viewSessions() 里的按钮是每次重渲染生成的，那边已各自绑定；
-   这里只负责 sidebar 里那个不随视图重建的按钮。 */
+/* ── 常驻主题按钮（顶部导航栏右侧，不随视图重建）──
+   只绑定一次；切换后同步按钮文字/图标；若正在仪表盘则重绘 ECharts（图表色读 CSS 变量）。 */
 (function initGlobalTheme() {
-  // 主题切换按钮现在只在「测试记录」页工具行（viewSessions 里每次重渲染都会绑定），
-  // sidebar 里那个重复的已移除；这里只负责首屏同步按钮文字。
+  $$("[data-theme-toggle]").forEach(b =>
+    b.addEventListener("click", () => {
+      toggleTheme();
+      syncThemeButtons();
+      const active = $(".nav-item.active");
+      if (active && active.dataset.view === "dashboard") viewDashboard();
+    }));
   syncThemeButtons();
 })();

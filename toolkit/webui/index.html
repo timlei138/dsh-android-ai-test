@@ -1,24 +1,35 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Android AI 测试台</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%233565e0'/%3E%3Ctext x='50' y='68' font-size='52' text-anchor='middle' fill='white' font-family='sans-serif'%3E%E2%9C%93%3C/text%3E%3C/svg%3E">
-<link rel="stylesheet" href="static/style.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Android AI 测试台</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='7' fill='%233459e6'/%3E%3Cpath d='M6.5 12.5l3.6 3.6 7.4-7.4' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="static/style.css">
 </head>
 <body>
-<nav id="sidebar">
-  <div class="logo">AI 测试台</div>
-  <a class="nav-item active" data-view="dashboard">仪表盘</a>
-  <a class="nav-item" data-view="sessions">测试记录</a>
-  <a class="nav-item" data-view="cases">用例库</a>
-  <a class="nav-item" data-view="knowledge">知识库</a>
-  <a class="nav-item" data-view="vision">视觉模型</a>
-</nav>
-<main id="main"></main>
-<div id="lightbox" class="hidden"><img id="lightbox-img" alt=""></div>
-<script src="static/echarts.min.js"></script>
-<script src="static/app.js"></script>
+  <header id="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+        </span>
+        <span class="brand-name">AI 测试台</span>
+        <span class="brand-sub">Android</span>
+      </div>
+      <nav class="topnav" aria-label="主导航">
+        <a class="nav-item active" data-view="dashboard">仪表盘</a>
+        <a class="nav-item" data-view="sessions">测试记录</a>
+        <a class="nav-item" data-view="cases">用例库</a>
+        <a class="nav-item" data-view="knowledge">知识库</a>
+        <a class="nav-item" data-view="vision">视觉模型</a>
+      </nav>
+      <button type="button" class="theme-toggle" data-theme-toggle title="切换浅色/深色主题" aria-label="切换浅色/深色主题"></button>
+    </div>
+  </header>
+  <main id="main"></main>
+  <div id="lightbox" class="hidden"><img id="lightbox-img" alt=""></div>
+  <script src="static/echarts.min.js"></script>
+  <script src="static/app.js"></script>
 </body>
 </html>
