@@ -1,0 +1,7 @@
+- insert:
+    - id: android-test-console
+      name: '@local/dsh-android-test-console'
+      config:
+        # 工具层根目录（含 webui/ 与 tools/）。留空时回退到插件目录的 ../../toolkit；
+        # `python install.py --wire` 会把它回填成实际落点。
+        target: ''

@@ -1,0 +1,21 @@
+{
+  "name": "@local/dsh-android-test-console",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Android 测试控制台：把旧 Android AI 测试台的 WebUI 与数据层作为 DSH 插件的 /android-test 前缀路由提供（host 静态站点 + API + 客户端面板）",
+  "main": "./lib/index.mjs",
+  "exports": {
+    ".": "./lib/index.mjs",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}
