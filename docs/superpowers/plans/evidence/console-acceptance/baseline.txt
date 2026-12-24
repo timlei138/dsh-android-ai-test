@@ -1,0 +1,118 @@
+Baseline captured: 2026-12-24 16:56:39 +08:00
+== share_v2 git ==
+HEAD: f6030bc9250d4cbf7b601933df0e23d72514c43e
+branch: share_v2
+status --short: []
+f6030bc feat(android-test-console): T8 wire install.py for 4 targets, README, layout test, /files sensitive-file hardening
+1b58e78 docs(acceptance): align verification protocol paths with acceptance sheet
+d5220ad feat(android-test-console): T7 web client plugin (sidebar entry, main panel, default-preset new session)
+b2fe640 feat(android-test-console): T6 replay, video and storage file serving
+5ffd22b feat(android-test-console): T5 dashboard, modules and vision config APIs
+433f424 docs(acceptance): add verification protocol for Via
+f005a98 feat(android-test-console): T4 cases / case-specs / knowledge APIs
+9be1f17 feat(android-test-console): T3 sessions data layer (node:sqlite) + /api/sessions routes
+== old repo git ==
+share: b2904335cdf8b289b79b87a16d2248c8b41e9da7
+status --short: []
+== old db ==
+
+FullName      : D:\dsh\android-ai-test-share\toolkit\storage\test.db
+Length        : 6332416
+LastWriteTime : 2026/12/19 13:42:00
+
+
+== copy db ==
+
+FullName      : D:\dsh\share_v2\toolkit\storage\test.db
+Length        : 6332416
+LastWriteTime : 2026/12/19 13:42:00
+
+
+== vision sha256 (before) ==
+
+Hash : C6E72F5D47B8C79939911964B2EF1926224A76E1697B6D8E72E37B13960BFCDC
+
+
+== listeners ==
+
+LocalAddress   LocalPort OwningProcess
+------------   --------- -------------
+0.0.0.0              135          2052
+::                   135          2052
+172.28.192.1         139             4
+10.119.143.149       139             4
+::                   445             4
+127.0.0.1           3080        207548
+0.0.0.0             3389         13608
+::                  3389         13608
+127.0.0.1           5037          8788
+0.0.0.0             5040         18980
+::                  5985             4
+127.0.0.1           9592          4904
+::                  9593          4904
+::                  9594          4904
+127.0.0.1          14013         24768
+127.0.0.1          14016         24768
+127.0.0.1          14019         24768
+127.0.0.1          14022         24768
+127.0.0.1          14023         24768
+127.0.0.1          18488         17504
+127.0.0.1          18787        227128
+127.0.0.1          21584          8800
+0.0.0.0            33354         12248
+::                 33370          6400
+0.0.0.0            33370          6400
+0.0.0.0            33888          4572
+::                 47001             4
+127.0.0.1          48075         29316
+::                 49664          1964
+0.0.0.0            49664          1964
+::                 49665          1812
+0.0.0.0            49665          1812
+::                 49666          2768
+0.0.0.0            49666          2768
+::                 49667          3892
+0.0.0.0            49667          3892
+127.0.0.1          49668          5128
+::                 49669          1964
+0.0.0.0            49669          1964
+127.0.0.1          49678          4572
+127.0.0.1          49698          6400
+0.0.0.0            49775         14524
+::                 49775         14524
+0.0.0.0            49788          1916
+::                 49788          1916
+127.0.0.1          49814          4904
+127.0.0.1          50051          6232
+::1                50051          6232
+::                 50089          6484
+127.0.0.1          51799         83632
+127.0.0.1          53479         83632
+127.0.0.1          53496         83632
+127.0.0.1          53517         87052
+127.0.0.1          55344        207548
+127.0.0.1          55345        207548
+127.0.0.1          60010          6256
+127.0.0.1          60012          6256
+127.0.0.1          60014          6256
+127.0.0.1          62522          5128
+
+
+== python procs ==
+(none)
+== 3080 owner ==
+
+ProcessId   : 207548
+Name        : node.exe
+CommandLine : "node"   "C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\dsh\\node_modules\@deepseek-ai\dsh\lib\bin.js" web --no-open
+
+
+== cmdline containing webui.py (excluding this probe shell) ==
+checked: no python.exe/pythonw.exe running; the only matches are the transient pwsh/node runner executing this probe.
+
+===== 环境变更与收尾补充（Via，2026-12-24 18:14 +08:00）=====
+- 约 17:54 原测试窗口 2559542 被用户切到 WPS 在线表格（kdocs「agent测试报告统计」），系统提示有用户交互；Via 停止操作该窗口（未再触碰）。
+- 17:56:55 经 Lead 同意新开 Chrome 窗口完成 AC-10 浏览器探测/AC-11 页面同源核对/AC-12：新 windowId = 10095764（title「DeepSeek Harness - Google Chrome」，bounds 2560,0,1920x1032）。
+- 18:13:53 Via 用 Window.Close 关闭自己的新窗口 10095764；此后 app.getWindows() 仅剩 67592（用户自用窗口，全程未操作）。2559542 此时已不在窗口列表（非 Via 关闭；用户自行关闭/切换）。
+- 新窗口内未发送任何消息；AC-12 composer 已恢复预填；AC-10 补测停在 #51 只读弹窗随窗口关闭。
+- 最终 git：share_v2 HEAD aa9273c，status --short 仅 ?? docs/superpowers/plans/evidence/；旧库/旧仓库见 AC-11。

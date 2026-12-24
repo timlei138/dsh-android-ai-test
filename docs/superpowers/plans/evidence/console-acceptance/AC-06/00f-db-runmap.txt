@@ -1,0 +1,65 @@
+只读 DB+run_history 映射 @ 2026-12-24T09:15:02.573Z  db=D:/dsh/share_v2/toolkit/storage/test.db
+sessions=63; 无 run_history 目录的 id: []; 含 mp4 的会话数: 63
+1 | test | FAIL | com.zui.calendar_新建课程表_176 | 2026-11-29T21:38:12.502 | events=41 ev=35 | run=50de4027-93ed-41f8-8901-1e5d9a8e6c45 | dir=Y files=97 bytes=18955090 mp4=2
+2 | test | FAIL | com.zui.calendar_新建课程表_176 | 2026-11-30T11:04:12.422 | events=66 ev=58 | run=990b169d-e5fd-4883-a4b4-b8881a21cd8d | dir=Y files=150 bytes=38918100 mp4=2
+3 | test | PASS | com.zui.calendar_空课表新建课程_182 | 2026-12-01T16:54:32.526 | events=98 ev=92 | run=038885bc-efaf-4f3a-8c16-0b0ac8a4892f | dir=Y files=249 bytes=53018299 mp4=2
+4 | test | ERROR | com.zui.calendar_新建课程表_176 | 2026-12-01T17:27:07.666 | events=21 ev=16 | run=e4731fd7-0654-4cf1-aa2a-ff4603d58ca3 | dir=Y files=49 bytes=10300201 mp4=1
+5 | test | FAIL | com.zui.calendar_新建课程表_176 | 2026-12-01T17:32:45.284 | events=53 ev=45 | run=7182e693-c30c-48b7-ab39-40e3a1bb31af | dir=Y files=123 bytes=27860084 mp4=1
+6 | test | PASS | 日历_29 新建-生日 | 2026-12-04T14:03:55.708 | events=49 ev=44 | run=14f45e87-fd02-41c0-b9c4-18b0500415c2 | dir=Y files=122 bytes=22512521 mp4=2
+7 | diag | PASS | 核查：生日事件编辑页是否存在重复-每年字段 | 2026-12-04T14:23:20.894 | events=22 ev=20 | run=e8dc95df-6205-4475-8175-968b1af68ab5 | dir=Y files=52 bytes=14175219 mp4=1
+8 | test | FAIL | com.zui.calendar_新建生日_29 | 2026-12-04T16:01:37.039 | events=86 ev=80 | run=92e649d7-2bfb-4305-8a52-c0d3f81ca921 | dir=Y files=223 bytes=42291249 mp4=2
+9 | test | BLOCKED | com.zui.calendar_课程时间设置_175 | 2026-12-08T21:19:29.413 | events=16 ev=15 | run=009e8624-2c06-4e03-b776-2b1504876839 | dir=Y files=47 bytes=10631294 mp4=1
+10 | test | BLOCKED | com.zui.calendar_课程时间设置_175 | 2026-12-08T21:27:18.217 | events=1 ev=1 | run=d56633f2-0028-4fe7-a2c1-d54745ca6eaa | dir=Y files=8 bytes=1598374 mp4=1
+11 | test | PASS | com.zui.calendar_首页布局_05 | 2026-12-10T11:22:20.198 | events=5 ev=2 | run=9b68f302-b50d-4af2-8216-a816b34e23df | dir=Y files=8 bytes=2353540 mp4=1
+12 | test | PASS | com.zui.calendar_更多功能_42 | 2026-12-10T11:24:24.515 | events=12 ev=7 | run=ed285c7a-e982-4d7b-99fc-ada2c0855690 | dir=Y files=23 bytes=7298049 mp4=1
+13 | test | PASS | com.zui.calendar_年视图_51 | 2026-12-10T11:26:35.010 | events=15 ev=10 | run=79e56a60-8ee0-470e-9d8d-18add5838d0b | dir=Y files=29 bytes=17213857 mp4=1
+14 | test | PASS | com.zui.calendar_新建备注_35 | 2026-12-10T11:31:08.452 | events=11 ev=7 | run=29938770-5d0c-4934-be0e-6dc3f2f0661a | dir=Y files=26 bytes=6058341 mp4=1
+15 | test | PASS | com.zui.calendar_搜索事件_40 | 2026-12-10T11:34:37.093 | events=9 ev=6 | run=0f07fe42-1c3a-4547-8d82-91165e8617a7 | dir=Y files=23 bytes=6140894 mp4=1
+16 | diag | BLOCKED | 占用模拟 | 2026-12-10T11:36:07.765 | events=1 ev=0 | run=edde8d99-454a-4df0-8c87-474b4d5710bf | dir=Y files=5 bytes=7535745 mp4=1
+17 | diag | BLOCKED | 占用模拟2 | 2026-12-10T11:41:52.905 | events=2 ev=0 | run=c06d0c92-ce40-4da5-9dca-3c48adc90626 | dir=Y files=5 bytes=4029036 mp4=1
+24 | test | PASS | com.zui.calendar_首页布局_05 | 2026-12-11T14:35:40.912 | events=4 ev=2 | run=b94cf587-8705-443a-b859-cd8f97b0eaa0 | dir=Y files=8 bytes=1937270 mp4=1
+25 | test | PASS | com.zui.calendar_更多功能_42 | 2026-12-11T14:37:35.085 | events=12 ev=7 | run=7178d758-0cd8-465e-b2b1-fe57980597bd | dir=Y files=23 bytes=7704161 mp4=1
+26 | test | PASS | com.zui.calendar_年视图_51 | 2026-12-11T14:40:06.653 | events=15 ev=10 | run=bd2bcefb-edd1-404b-83fd-f1bf3ed8ccba | dir=Y files=32 bytes=16905389 mp4=1
+27 | test | PASS | com.zui.calendar_首页布局_05 | 2026-12-11T14:41:29.146 | events=7 ev=5 | run=e5667f8c-2e8e-4ea9-a3ab-b724277fd8eb | dir=Y files=15 bytes=5669472 mp4=1
+28 | test | PASS | com.zui.calendar_新建备注_35 | 2026-12-11T14:42:57.114 | events=16 ev=12 | run=ba9acf9d-037b-4c02-b726-96c776c5da78 | dir=Y files=41 bytes=9528636 mp4=1
+29 | test | PASS | com.zui.calendar_更多功能_42 | 2026-12-11T14:43:49.654 | events=11 ev=6 | run=d39a5400-3f98-4eeb-b64e-c3433f7c9da6 | dir=Y files=23 bytes=8196855 mp4=1
+30 | test | PASS | com.zui.calendar_年视图_51 | 2026-12-11T14:46:26.605 | events=16 ev=11 | run=27811c77-7b61-4a56-afb7-d6057e5e8853 | dir=Y files=35 bytes=20861441 mp4=1
+31 | test | PASS | com.zui.calendar_搜索事件_40 | 2026-12-11T14:47:01.395 | events=9 ev=6 | run=4ded5ee6-73e5-4670-8e79-f44a0d27890e | dir=Y files=23 bytes=5184598 mp4=1
+32 | test | PASS | com.zui.calendar_新建备注_35 | 2026-12-11T14:51:37.837 | events=11 ev=7 | run=d51ae9b6-7a97-4b20-b50c-4b3e22ff5922 | dir=Y files=26 bytes=6725752 mp4=1
+33 | test | PASS | com.zui.calendar_搜索事件_40 | 2026-12-11T14:53:43.906 | events=11 ev=8 | run=14f8a862-ce46-4e8e-adca-8c35e0b0e084 | dir=Y files=26 bytes=4834522 mp4=1
+34 | test | PASS | com.zui.calendar_新建课程-时间滚轮（用户口述） | 2026-12-11T17:57:42.605 | events=48 ev=41 | run=e04f5ebc-73af-4154-b5d7-15dc9c396cfa | dir=Y files=89 bytes=21602994 mp4=1
+35 | test | PASS | 课程表一键导入01 首次进入课程表引导 | 2026-12-17T19:19:19.246 | events=24 ev=16 | run=902ffb64-05d9-409b-af7a-47fabdfa1a7b | dir=Y files=41 bytes=12964668 mp4=1
+36 | test | PASS | 课程表一键导入02 必要权限拒绝后恢复 | 2026-12-17T19:23:00.907 | events=27 ev=19 | run=34cb7b1f-4b32-4099-915b-3caf6b58cae9 | dir=Y files=59 bytes=23117082 mp4=1
+37 | test | PASS | 课程表一键导入03 离线手动创建课程表 | 2026-12-17T19:27:37.981 | events=44 ev=39 | run=f237b6ca-63d4-4115-9f40-7b787c85867a | dir=Y files=113 bytes=23792097 mp4=1
+38 | test | PASS | 课程表一键导入27 离线图片导入不写入 | 2026-12-17T19:35:20.488 | events=26 ev=21 | run=fbc79638-8925-48ee-96fe-df8e2bd06e12 | dir=Y files=59 bytes=45238763 mp4=1
+39 | test | PASS | 课程表一键导入28 拍照未拍摄直接返回 | 2026-12-17T19:41:55.065 | events=10 ev=7 | run=815afe62-dbc0-4f6d-be94-9108d5873d52 | dir=Y files=23 bytes=19361121 mp4=1
+40 | test | PASS | 课程表一键导入29 相机权限拒绝及恢复 | 2026-12-17T19:44:41.547 | events=21 ev=15 | run=373aad0a-257f-4211-85ab-61163759b8b6 | dir=Y files=50 bytes=34731338 mp4=1
+41 | test | PASS | Excel课程表·图库权限拒绝及恢复 | 2026-12-17T19:52:44.988 | events=19 ev=14 | run=e4e5f7bd-02da-48ae-9bfa-5ede913a28ee | dir=Y files=47 bytes=16289677 mp4=1
+42 | test | PASS | Excel课程表·周次跳转及首周边界 | 2026-12-17T19:57:22.260 | events=72 ev=65 | run=d9cc5e04-3a2b-443e-a8d0-12bdb2a6cb29 | dir=Y files=154 bytes=31963541 mp4=2
+43 | test | PASS | Excel课程表·课表基本信息边界 | 2026-12-17T20:09:30.543 | events=65 ev=52 | run=9cdecdb2-d96c-4c7f-b03d-bcea62ce6ec4 | dir=Y files=138 bytes=32006830 mp4=2
+44 | test | PASS | Excel课程表·周中开课首周限制 | 2026-12-17T20:23:08.516 | events=73 ev=62 | run=40e37c87-e9ea-4332-9bb4-e0a3903a24a7 | dir=Y files=164 bytes=44911389 mp4=2
+45 | test | FAIL | Excel课程表·新建课程字段与保存 | 2026-12-17T20:36:41.475 | events=73 ev=61 | run=32d0f55e-87e7-4d62-9133-fc45f2fc1734 | dir=Y files=134 bytes=33802279 mp4=2
+46 | test | FAIL | Excel课程表·课程名称长度边界 | 2026-12-17T20:53:15.234 | events=29 ev=24 | run=db1ffa56-bc85-42eb-b689-2e00050bfe6b | dir=Y files=64 bytes=17127448 mp4=1
+47 | test | PASS | Excel课程表·课程周次选项联动 | 2026-12-17T20:59:50.075 | events=61 ev=51 | run=baf97658-ede0-46fc-b36f-d828ec34359e | dir=Y files=125 bytes=25772579 mp4=1
+48 | test | FAIL | Excel课程表·课程小节同段限制 | 2026-12-17T21:09:46.817 | events=29 ev=23 | run=aeef0968-dbdd-4485-93b5-f99b481ca42d | dir=Y files=56 bytes=11518618 mp4=1
+49 | test | PASS | Excel课程表·已有课程编辑后回读 | 2026-12-17T21:16:30.821 | events=38 ev=31 | run=cd9f912a-6afa-4ceb-8a51-d80364b729d2 | dir=Y files=87 bytes=19659816 mp4=1
+50 | test | ERROR | Excel课程表·同格追加课程避开占用 | 2026-12-17T21:23:36.089 | events=8 ev=7 | run=b8a1e0f2-cba8-4576-8325-9a37057151d0 | dir=Y files=23 bytes=6012353 mp4=1
+51 | test | PASS | Excel课程表·同格追加课程避开占用重跑 | 2026-12-17T21:26:16.758 | events=57 ev=51 | run=d428854f-578e-4e75-8027-cdef5815f48d | dir=Y files=119 bytes=28884795 mp4=1
+52 | test | PASS | Excel课程表·单格课程删除与回填 | 2026-12-17T21:36:33.794 | events=67 ev=59 | run=b616ad94-44fb-4085-a3db-a607ad34684b | dir=Y files=165 bytes=34787215 mp4=2
+53 | test | ERROR | Excel课程表·切换非本周课程显示 | 2026-12-17T21:47:58.527 | events=25 ev=24 | run=a8862e8c-aed2-4e4a-aa67-dc1cb08871d4 | dir=Y files=59 bytes=15067260 mp4=1
+54 | test | PASS | Excel课程表·切换非本周课程显示重跑 | 2026-12-17T21:53:38.972 | events=71 ev=65 | run=9b389851-f048-48e7-9dc2-db7c2353c6ec | dir=Y files=171 bytes=35463606 mp4=2
+55 | test | PASS | Excel课程表·周末课程隐藏后恢复 | 2026-12-17T22:05:46.967 | events=55 ev=48 | run=8f72b61d-4f6c-4254-a3e3-acbc998d6971 | dir=Y files=118 bytes=27342404 mp4=1
+56 | test | PASS | Excel课程表·开启周末后手动排课 | 2026-12-17T22:15:02.717 | events=46 ev=38 | run=5e5644e5-1b4f-44c3-a6af-be267a2b9164 | dir=Y files=100 bytes=20996950 mp4=1
+57 | test | FAIL | Excel课程表·课程时间设置边界 | 2026-12-17T22:23:37.996 | events=80 ev=71 | run=a5dd52ae-4eed-4410-a380-aaf2b880dfb7 | dir=Y files=184 bytes=40238429 mp4=2
+58 | test | FAIL | Excel课程表·跨时段冲突修正保存 | 2026-12-17T22:39:27.038 | events=60 ev=55 | run=c2ad811a-9e1e-49b5-8f51-a72f97cd40ab | dir=Y files=124 bytes=27875999 mp4=2
+59 | test | FAIL | Excel课程表·晚课跨午夜边界恢复 | 2026-12-17T22:58:35.175 | events=71 ev=65 | run=032c3319-ab9c-47a9-8bca-273b52eaa58c | dir=Y files=151 bytes=37054676 mp4=3
+60 | test | FAIL | Excel课程表·单节调整仅影响同段 | 2026-12-17T23:25:26.566 | events=39 ev=35 | run=62b362c2-0cd1-48a4-b2e3-cff43b6e52d4 | dir=Y files=98 bytes=28245038 mp4=1
+61 | test | FAIL | Excel课程表·新增课表与单选设当前 | 2026-12-17T23:33:44.291 | events=34 ev=25 | run=d317b61f-cb24-4253-be89-39c62e1a5cdc | dir=Y files=71 bytes=13871811 mp4=1
+62 | test | PASS | Excel课程表·取消新建课程不落盘 | 2026-12-17T23:39:53.945 | events=26 ev=22 | run=a1756847-4ab8-4436-8c24-a17df412a03b | dir=Y files=48 bytes=11614834 mp4=1
+63 | test | FAIL | Excel课程表·清除单课表课程数据 | 2026-12-17T23:45:26.104 | events=67 ev=63 | run=189b531d-8272-48ba-9870-d4999a0cf4e8 | dir=Y files=190 bytes=40010975 mp4=2
+64 | test | PASS | Excel课程表·多选删除课表返空态 | 2026-12-17T23:58:10.434 | events=28 ev=21 | run=a0bf3353-def2-4837-8740-f896ed1b94f4 | dir=Y files=68 bytes=13068326 mp4=1
+65 | test | BLOCKED | Excel课程表·图库导入识别编辑保存 | 2026-12-18T00:04:17.185 | events=32 ev=21 | run=c1c5a091-c705-4f36-821f-ce38902bcbf6 | dir=Y files=56 bytes=14008235 mp4=1
+66 | test | BLOCKED | Excel课程表·旧课表覆盖取消和确认 | 2026-12-18T00:11:54.704 | events=46 ev=39 | run=43814a30-ab94-48cf-97d6-0f646f1ef697 | dir=Y files=110 bytes=26966070 mp4=1
+67 | test | BLOCKED | Excel课程表·图库仅导入一张图片 | 2026-12-18T00:21:41.258 | events=20 ev=15 | run=2718dfd3-9464-40da-8459-39bcf376abf3 | dir=Y files=41 bytes=9322400 mp4=1
+68 | test | PASS | Excel课程表·到点课程通知核对 | 2026-12-18T00:26:27.003 | events=53 ev=49 | run=bc4e0d80-543c-4826-865d-d1ea982cad5b | dir=Y files=145 bytes=42388238 mp4=2
+69 | test | FAIL | Excel课程表·课表数量上限保护 | 2026-12-18T00:40:45.402 | events=119 ev=115 | run=b5fe2a9d-661b-4f46-bc65-a833f65988da | dir=Y files=344 bytes=92455425 mp4=2

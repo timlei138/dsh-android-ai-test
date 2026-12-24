@@ -1,0 +1,32 @@
+AC-10 判定记录（Via，2026-12-24 18:11 +08:00）→ PASS（含子项 N/A：程序化描述页签）
+
+一、未认证 curl 探测（AC-10/01-http-probe.txt）
+- curl.exe -s --path-as-is 不带 cookie，13 条路径全部 HTTP 401、len=12、body "unauthorized"（sha16=e9d83f01c9aff03a）。
+- 路径含：/android-test/；/android-test/files/vision.json；/android-test/files/test.db；/android-test/files/../vision.json；..%2fvision.json；%2e%2e%2fvision.json；%2e%2e/vision.json；%2e%2e%2f%2e%2e%2fvision.json；..%5cvision.json；..%252fvision.json；....//vision.json；..%2f..%2fvision.json；%2f..%2fvision.json。
+- 结论：未认证访问 /android-test/ 及任何资源均非 200，资源在未认证时不可读。
+
+二、已认证浏览器地址栏探测（新窗口 10095764；AC-10/02,04..11 截图；03b-browser-probe-results.txt）
+- /android-test/files/vision.json → {"error":"not found"}
+- /android-test/files/test.db → {"error":"not found"}
+- /android-test/files/../vision.json → Chrome 把地址规范化成 /android-test/vision.json（实际请求），返回 {"error":"not found"}（未命中敏感文件，被静态路由 404）
+- /android-test/files/%2e%2e%2fvision.json → 原样保留编码，{"error":"not found"}
+- /android-test/files/..%2fvision.json → 原样，{"error":"not found"}
+- /android-test/files/%2e%2e%2f%2e%2e%2fvision.json → 原样，{"error":"not found"}
+- /android-test/files/..%5cvision.json → 原样，{"error":"not found"}
+- /android-test/files/....//vision.json → 原样，{"error":"not found"}
+- /android-test/files/..%252fvision.json → 原样，{"error":"not found"}
+- 全部响应体仅 {"error":"not found"}，无 api_key/sk- 明文（脚本对页面文本做 api_key/"sk- 敏感扫描，均 false）。
+- 说明：URL 用 UIA 地址栏 setValue+Enter 导航（run 期间桌面有用户输入，Win key typeText 多次 USER_ACTIVE；改 setValue 后稳定成功）；原窗口 2559542 此时已被用户占用，经 Lead 同意新开窗口 10095764 继续（见 AC-12/notes.txt、baseline.txt 补充）。
+
+三、服务端只读/路径校验（只读代码阅读，未改）
+- lib\routes.mjs:136-139 `/files/` → safeDecode → media.serveStorageFile；lib\routes.mjs:41-50 静态文件 isWithin(dirs.webui) 校验。
+- lib\media.mjs:30-52 resolveStorageCandidates 按 [\\/]+ 拆段（滤空与"."，保留".."）→ path.join(storage,...parts) 等候选；:55 SENSITIVE_SUFFIXES=[".db",".db-wal",".db-shm",".db-journal"]；:63-75 isSensitiveStorageFile：norm==="vision.json"→true，basename 以敏感后缀结尾→true；:123-135 serveStorageFile：`if (!isWithin(storageResolved, fp)) continue;`、`if (isSensitiveStorageFile(storageResolved, fp)) continue;` → 404 {"error":"not found"}。与浏览器观测一致。
+
+四、程序化描述页签只读（验收单「如有」）→ N/A（本数据副本下页签不出现；旧版同逻辑）
+- 浏览器实测：用例库打开 #com.zui.calendar_widget_128 与 #com.zui.calendar_年视图_51（两者磁盘上都有 64 个 _steps.yaml 之一）→ 只显示「用例原文」页签与「编辑原文」按钮，无「程序化描述 (YAML)」页签（12-case-view-tabs.png、13-case-51-no-spec-tab.png）。
+- 只读根因（非本次回归）：70 个 _steps.yaml 均无 case_id 字段（新旧仓库 yaml 中 grep 'case_id' 命中 0）；lib\cases.mjs:388-425 listCaseSpecs 从 YAML 解析 case_id → null；app.js:1483-1484 `spec = items.find(x => String(x.case_id) === String(c.id))` → 永不匹配；旧 app.js:1475-1479 同逻辑（diff 仅 BASE 等 11 插 6 删）。故本副本无任何用例显示该页签，无法做 CUA 只读核对 → N/A。
+- 只读性（代码层）：app.js:1508-1513 只把 YAML 放进 <pre>（无输入框/保存按钮），页签切换仅展示；lib\routes.mjs:345-356 `POST /api/case-specs/<title>` 一律 403（readonly: true，错误文案：用例程序化描述为只读…）。旧 app.js:1588-1590 注释同义。
+- 建议（非阻塞）：YAML 补 case_id 元数据 / 或前端改按 title 兜底匹配，以启用既有只读页签。
+
+五、判定依据（验收单 AC-10 期望）
+- 穿越/越权读取被挡住（浏览器 9 个 files 变体+敏感文件全部 {"error":"not found"}；未认证 13 条全部 401），响应不含 vision 内容；未认证请求被拒（401，非 200）。程序化描述页签子项 N/A（无页签出现，旧版同缺口）。→ PASS。

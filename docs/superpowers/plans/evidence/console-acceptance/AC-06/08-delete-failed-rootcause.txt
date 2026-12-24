@@ -1,0 +1,23 @@
+AC-06 删除测试记录 —— 黑盒实测失败 + 只读根因定位（Via，2026-12-24 17:34 +08:00）
+
+一、黑盒操作（Chrome 测试窗口 2559542，http://127.0.0.1:3080 测试控制台 → 测试记录）
+ 1) 勾选「显示验证记录」，用 ScrollItem.ScrollIntoView 滚到 diag 记录 id=17「占用模拟2」(BLOCKED, run c06d0c92-ce40-4da5-9dca-3c48adc90626)。截图 04-before-delete.png：列表「命中 63 条」，行 17 带「验证」标签。
+ 2) 点该行「删除」→ 弹窗截图 04b-delete-modal.png：「删除测试记录 / 确定删除记录 #17 吗？/ 将同时删除该记录的事件流、断言、以及磁盘上的截图与日志证据，不可恢复。被测 App 本身不受影响。/ ☑ 同时删除截图 / 日志文件（默认已勾选）/ 取消 / 确认删除」。
+ 3) 第一次点「确认删除」(坐标 [1392,682])；约 4s 后截图 05-after-delete.png：列表刷新回顶部，仍显示 id=17，头部仍「正式测试 60 条 · 验证/调试 3 条（默认不显示）」，底部「命中 63 条」。
+ 4) 只读核对（06-db-deleted.txt，17:17:05–17:17:16 轮询 6 次）：sessions(id=17)=1、events(17)=2、findings(17)=0、sessions total=63、kinds diag=3/test=60；run_history\c06d0c92-… 目录存在（5 files, 4,029,036 bytes, 含 video）。→ 删除未生效。
+ 5) 第二次改用 UIA invoke(id=42/2558816/4/1743/19/86529「确认删除」)（04d-delete-modal-2.png 为弹窗）；800ms 后截图 05c-after-confirm-800ms.png 显示 iframe「加载中…」（说明确认事件已触发、前端已进入删除后重新拉列表阶段）；3.4s 后截图 05d-after-confirm-3400ms.png：列表回到 id=17 所在行，「命中 63 条」，id 17 仍在；两次全程未见「删除失败」或「已删除…」toast 被截图捕获（toast 仅 2.6s）。
+ 6) 17:25:37 再次只读核对（06-db-deleted.txt AFTER 段）：sessions(id=17)=1、events(17)=2、total=63、run_history 目录仍存在；test.db 主文件 mtime 仍 2026/12/19 13:42:00、length 6332416（只有 -wal/-shm 被触碰）。旧仓库 git status 仍为空、旧库 mtime 仍 2026/12/19 13:42:00。
+ 7) 全程无 500 页面、无报错弹窗；「显示验证记录」过滤、diag 行「验证」标签显示正常。
+
+二、只读根因定位（不改产品数据：把 share_v2\toolkit\storage\test.db 复制到 %TEMP%\via-ac06-scratch 后调用磁盘上的插件模块做对照实验）
+ A) 直接调用 lib/sessions.mjs deleteSession(dirs,'17',true) → {"ok":false,"files":0,"dirs":0}；随后 sessions(17)=1 events(17)=2 total=63，run 目录仍在（复现黑盒现象）。
+ B) 同函数对 test 记录 id=53、id=1（removeEvidence=false）→ 也是 {"ok":false,"files":0,"dirs":0} ⇒ 不是 diag 特有，带子行(events/findings)的记录都删不掉。
+ C) 手动逐步执行 deleteSession 的 SQL（同一临时副本）：BEGIN IMMEDIATE OK → DELETE FROM sessions WHERE id=17 → 抛错：Error: FOREIGN KEY constraint failed；ROLLBACK。
+ D) 表结构（sqlite_master）：events.session_id INTEGER NOT NULL REFERENCES sessions(id)；findings.session_id REFERENCES sessions(id)；finding_events.finding_id REFERENCES findings(id)、event_id REFERENCES events(id)。
+ E) node:sqlite 默认 PRAGMA foreign_keys = 1（新建 DatabaseSync 查询返回 {"foreign_keys":1}）；旧实现是 Python sqlite3（默认 foreign_keys=OFF），故旧库/旧代码下可删。
+ F) 改按子表→父表顺序手动执行（finding_events → findings → events → sessions）在临时副本上全部 OK（changes 0/0/2/1，COMMIT OK）⇒ 根因是 lib/sessions.mjs deleteSession 先 DELETE sessions 再删 events/findings，触发 FK 约束失败，被 catch 后 ROLLBACK 返回 {ok:false}（routes 回 404）。
+
+三、附带观察（前端误导性提示）
+ - app.js confirmDeleteSession 删除后用 GET /api/sessions?all=1&kind=test 核实「是否仍在」。对 diag/验证 记录，该列表本来就不含它 ⇒ stillThere 恒 false；于是后端 404 时会走 else 分支 toast「已删除记录 #17（响应中断，已核实）」/ 或 netOk 为 true 且 r.ok 不为真 → 同样落到该文案。实测未截到该 2.6s toast，但代码路径确定（toolkit/webui/app.js:745-765）。对 test 记录则会正确落到「删除失败：记录 #X 仍存在」。
+
+四、判定：AC-06 删除部分 FAIL（记录、事件、断言、run 目录均未删；功能不可用）。类型切换 UI 子项按 Lead 裁决记 N/A。

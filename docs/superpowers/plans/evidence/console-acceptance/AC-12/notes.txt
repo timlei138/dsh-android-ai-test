@@ -1,0 +1,15 @@
+AC-12 判定记录（Via，2026-12-24 18:11 +08:00）→ PASS
+
+环境说明（重要）：
+- 原定 CUA 测试窗口 2559542 在约 17:54 被用户切到 kdocs 在线文档（新标签「agent测试报告统计」，地址栏 kdocs.cn/l/cb10TILW7JNR）；系统提示有用户/自动程序与其交互，typeText 报 USER_ACTIVE。Via 随即停止操作 2559542，未再触碰。
+- 经 Lead 同意（m00900），17:56:55 用 `Start-Process "C:\Program Files\Google\Chrome\Application\chrome.exe" -ArgumentList '--new-window','http://127.0.0.1:3080/'` 新开窗口；app.getWindows() 得到新 windowId **10095764**（title「DeepSeek Harness - Google Chrome」，bounds 2560,0,1920×1032，与旧测试窗同位置）。AC-10 浏览器探测、AC-11 页面同源核对、AC-12 在此新窗口完成；windowId 2559542 此后未操作；67592 全程未操作（用户自用）。
+- 新窗口 CUA 操作细节：独立 facade（旧 REPL const win 仍指向旧窗，曾误读）；导航用 UIA Edit「地址和搜索栏」setValue(url)+Enter（地址栏 focused 时 typeText 多次 USER_ACTIVE）。
+
+AC-12 步骤与观察：
+1) 刷新/重新导航后入口仍在：新窗口地址栏导航 http://127.0.0.1:3080/ → 等待加载 → 截图 00-home-reloaded.png（DSH hero「探索未至之境」，左侧栏含「测试控制台」入口，chip「Android 用例执行」）；随后读树/invoke 侧栏 Button「测试控制台」→ 右侧显示工具条「测试控制台」+「以此模式新建会话」，iframe 渲染旧测试台仪表盘（用例总数 64、整体成功率 11%、成功7/失败1/阻断1/未执行55、zui.calendar 64 用例·已执行9·78%）。证据 01-console-opened-after-reload.png；地址栏仍 127.0.0.1:3080。→ 刷新后入口仍在、点击可打开。
+2) 控制台→既有会话→再点入口返回：在控制台截图上坐标点击侧栏会话「了解 Android 测试模式」→ 主区切到该会话（对话/轨迹/上下文页签，消息列表渲染正常，composer 聚焦可用；窗口标题「了解 Android 测试模式 — DeepSeek Harness - Google Chrome」）。证据 02-existing-session.png。再 invoke Button「测试控制台」→ 控制台正常重新显示（同 1 的仪表盘，无白屏/报错）。证据 03-console-returned.png。
+3) 控制台「以此模式新建会话」→ 切到新会话页（TreeItem selected=true「新会话」；hero 探索未至之境；工作区 dsh；预设 chip「Android 用例执行」；composer 预填「请根据需求创建一个自动化任务。」；发送按钮可用）。证据 04-new-session-via-console.png。
+4) DSH 原生输入正常（不发送）：对 composer 键盘 typeText「 AC-12输入自检」→ 树中 Edit 值由「请根据需求创建一个自动化任务。\n」变为「请根据需求创建一个自动化任务。 \nAC-12输入自…」（逐字符输入被读取到中间态；截图显示已出现第二行「AC-12输入自」）；全程未点发送按钮、未按 Enter。证据 05-new-session-input-ok.png。随后 Ctrl+A、Backspace、重新输入预填文案，将 composer 恢复为原预填文本（树值「请根据需求创建一个自动化任务。」）；06-composer-restored.png。未产生用户消息（会话仍为空白草稿「新会话」）。
+5) 备注：新窗口中的空白草稿「新会话」（侧栏新条目）为正常预期产物，保留未删；未发送任何消息。新窗口为验收临时窗口，结束时按 Lead 指示处理（关闭或注明保留）。
+
+判定依据（验收单 AC-12 期望）：面板可反复进入（1/2）、刷新后可用（1/2）、DSH 核心界面渲染与输入正常（2/3/4，无全局报错遮罩、样式未崩）→ PASS。

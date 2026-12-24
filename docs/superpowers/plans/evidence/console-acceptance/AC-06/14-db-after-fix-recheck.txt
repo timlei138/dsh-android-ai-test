@@ -1,0 +1,10 @@
+at 2026-12-24T09:44:19.904Z
+tables sessions,sqlite_sequence,events,findings,finding_events
+sessions_total 62
+kinds [{"kind":"diag","n":2},{"kind":"test","n":60}]
+session17 []
+events17 0
+findings17 0
+maxid {"m":69}
+mp4 run dir exists true
+run_history dirs 71 c06d0c92 present: true

@@ -1,0 +1,36 @@
+AC-11 data-state after acceptance: 2026-12-24T10:02:03.725Z
+tables: events,finding_events,findings,sessions,sqlite_sequence
+sessions total: 61
+session kinds: [{"kind":"diag","c":2},{"kind":"test","c":59}]
+max session id: 69
+session 17: []
+events 17: 0
+findings 17: 0
+finding_events 17: 0
+session 11: []
+events 11: 0
+findings 11: 0
+finding_events 11: 0
+anomaly stats test-kind: [{"status":"BLOCKED","c":5},{"status":"ERROR","c":3},{"status":"FAIL","c":14},{"status":"PASS","c":37}]
+vision.json bytes: 125; sha256: c6e72f5d47b8c79939911964b2ef1926224a76e1697b6d8e72e37b13960bfcdc
+vision fields: base_url="https://api.deepseek.com" model="deepseek-flash" api_key_len=35
+com.accept.demo exists: true; entries: []
+cases md files total: 70 (top-dir com.accept.demo files: 0)
+cases md files outside com.zui.calendar: ["other/com.zui.calendar_106.md","other/com.zui.calendar_107.md","other/com.zui.calendar_108.md","other/com.zui.calendar_112.md","other/com.zui.calendar_121.md","other/com.zui.calendar_83.md"]
+knowledge files: ["com.android.settings.md","com.tblenovo.center.md","com.zui.calendar.md","com.zui.launcher.md","com.zui.resolver.md","_system.md"]
+run_history dirs: 69
+run c06d0c92-ce40-4da5-9dca-3c48adc90626 files(5): video/index.json (443), video/part-001.mp4 (4027532), video/recording.json (144), video/stop.flag (0), video/worker.log (917)
+run 9b68f302-b50d-4af2-8216-a816b34e23df files(5): video/index.json (443), video/part-001.mp4 (1534368), video/recording.json (144), video/stop.flag (0), video/worker.log (916)
+AC evidence dirs:
+  AC-01: 1 files
+  AC-02: 2 files
+  AC-03: 8 files
+  AC-04: 10 files
+  AC-05: 14 files
+  AC-06: 34 files
+  AC-07: 7 files
+  AC-08: 4 files
+  AC-09: 10 files
+  AC-10: 9 files
+  AC-11: 2 files
+  AC-12: 0 files

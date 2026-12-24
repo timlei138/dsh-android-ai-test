@@ -1,0 +1,8 @@
+after-save at 2026-12-24T09:52:22.034Z
+vision.json bytes 125 sha256 c6e72f5d47b8c79939911964b2ef1926224a76e1697b6d8e72e37b13960bfcdc
+backup         bytes 125 sha256 c6e72f5d47b8c79939911964b2ef1926224a76e1697b6d8e72e37b13960bfcdc
+identical to backup: true | raw equal: true
+mtime 2026-12-24T09:52:04.160Z
+base_url 24 "https://api.deepseek.com"
+model 14 "deepseek-flash"
+api_key 35 (len only; value redacted)

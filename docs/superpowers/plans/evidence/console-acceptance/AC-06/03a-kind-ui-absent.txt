@@ -1,0 +1,8 @@
+AC-06 步骤1（类型切换）黑盒核查记录 @ 2026-12-24T09:14:21.741Z
+现象：测试控制台「测试记录」列表与「会话详情」均未发现任何类型切换控件（测试↔诊断/验证）。
+1) 列表页（测试记录，默认视图）每行操作仅：Button "▶ 轨迹回放"、Button "▶ 录屏回放"、Button "删除"；顶部/筛选区仅：rec-search、PASS/FAIL/BLOCKED/ERROR 筛选、⚠只看反转、⚠只看异常、删除选中、全选；另有 CheckBox "显示验证记录"(show-diag) 仅用于显示/隐藏 diag 记录。完整控件清单见同目录 tree-list-controls.txt（从无障碍树 iframe 子树提取）。
+2) 勾选「显示验证记录」后（automationId=show-diag，Toggle 后 re-read 树）：列表底部出现 2 条带「验证」标签的记录（id=17 占用模拟2、id=16 占用模拟；另 DB kinds 显示 diag=3），其行内操作同样只有 "▶ 轨迹回放"、"▶ 录屏回放"、"删除"（id 16/17 的轨迹回放为 disabled，helpText="该记录没有可用的截图，无法回放"；录屏回放可点）。无任何「验证/诊断/切换类型/改为正式/标为…」按钮或下拉。截图 AC-06/00e-diag-list.png。
+3) 详情页（点开 id=69 记录，标题「Excel课程表·课表数量上限保护」FAIL）：整页仅 Button "← 返回列表"、Button "▶ 轨迹回放"、Button "▶ 录屏回放"；截图 AC-06/00b-detail-69.png（顶部）。向下滚动 10 屏至证据时间线（AC-06/00c-detail-69-bottom.png）未见任何类型控件。读取详情页整棵无障碍树 1231 行，按关键词 诊断|验证|类型|正式|切为|改为|标为|切换 过滤，命中的仅为步骤理由文本（如「理由：收尾：删除已勾选…」），按钮类仅有「← 返回列表」；无任何 kind 切换控件。
+4) 源码旁证（只读，仅用于说明 UI 无入口，不作为判定依据）：share_v2\toolkit\webui\app.js 全文件搜索 `kind|diag|showDiag`，仅用于筛选显示（show-diag 复选框 line 627-628、数据请求 `?all=1` line 483、行样式/「验证」标签 line 545-549），全文没有任何 set kind 的 POST；与旧仓库 D:\dsh\android-ai-test-share\toolkit\webui\app.js 对比仅 11 insertions/6 deletions，全部为 BASE 前缀/fileUrl 适配，未新增类型切换 UI。README.md line 22/42 声称 API 支持 `POST /api/sessions/<sid>/kind {kind:"test"|"diag"}`，但页面上无触发入口（黑盒无法通过界面完成切换）。
+5) 结论：AC-06 步骤1（界面切换类型并持久化、切回）无法执行——产品 UI 缺少验收单要求的类型切换控件。后端 API 存在与否未通过界面验证；未用 curl 直接写 API（遵守“数据变更只通过 DSHE 页面界面操作”边界）。
+复现：打开 http://127.0.0.1:3080/ → 左侧「测试控制台」→ iframe 左侧「测试记录」→ 观察每行操作；点任一行标题进详情 → 顶部与整页仅「← 返回列表 / ▶ 轨迹回放 / ▶ 录屏回放」；勾「显示验证记录」后 diag 行亦无切换按钮。

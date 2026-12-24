@@ -1,0 +1,193 @@
+AC-11 iframe same-origin code evidence: 2026-12-24 18:02:54 +08:00
+files scanned: lib\cases.mjs, lib\client.js, lib\db.mjs, lib\index.mjs, lib\media.mjs, lib\replay.mjs, lib\routes.mjs, lib\sessions.mjs, lib\util.mjs, lib\video.mjs, lib\vision.mjs, test\cases.test.mjs, test\client.test.mjs, test\dashboard.test.mjs, test\delete-fk.test.mjs, test\helpers.mjs, test\media.test.mjs, test\routes.test.mjs, test\sessions.test.mjs
+
+== lines mentioning iframe / src= / http(s) URL / port in client code ==
+lib\client.js:9: *   - 在 `main` 槽位注册一个 keyed 面板（PANEL_ID），里面是一个全高 iframe 指向
+lib\client.js:10: *     同源的 `/android-test/`（host 插件的静态站点 + API）。
+lib\client.js:35: /** host 插件的静态站点前缀（iframe 同源加载）。 */
+lib\client.js:36: const FRAME_URL = "/android-test/";
+lib\client.js:274: h("iframe", {
+lib\client.js:277: // 不加 sandbox：旧控制台需要同源 fetch / 存储 / 媒体播放 / 剪贴板。
+lib\routes.mjs:4: //   /android-test/、/android-test/index.html、/android-test/static/*  → <target>/webui/*
+lib\routes.mjs:5: //   /android-test/files/*                                            → <storage>/*（Range）
+lib\routes.mjs:6: //   /android-test/api/*                                              → 旧 webui.py 的 JSON API
+lib\routes.mjs:107: // 前缀校验：只接受 /android-test 本身或 /android-test/...
+test\cases.test.mjs:1: // T4：用例 / case-specs / 知识库 API（/android-test/api/...）
+test\cases.test.mjs:73: const r = await getJson(srv.url("/android-test/api/cases"));
+test\cases.test.mjs:142: const r = await getJson(srv.url(`/android-test/api/cases/${encodeURIComponent(key)}`));
+test\cases.test.mjs:148: const y = await getJson(srv.url(`/android-test/api/cases/${encodeURIComponent(`${CAL}_只有描述_77`)}`));
+test\cases.test.mjs:153: const miss = await getJson(srv.url("/android-test/api/cases/no_such_case_01"));
+test\cases.test.mjs:157: const bad = await getJson(srv.url("/android-test/api/cases/..%2F..%2Fpackage.json"));
+test\cases.test.mjs:169: getJson(srv.url("/android-test/api/cases"), {
+test\cases.test.mjs:234: const list = await getJson(srv.url("/android-test/api/cases"));
+test\cases.test.mjs:246: const url = srv.url(`/android-test/api/cases/${encodeURIComponent(stem)}/content`);
+test\cases.test.mjs:278: r = await post({ content: "x" }, srv.url(`/android-test/api/cases/${encodeURIComponent(`${CAL}_只有描述_77`)}/content`));
+test\cases.test.mjs:283: r = await post({ content: "x" }, srv.url("/android-test/api/cases/bad%20name/content"));
+test\cases.test.mjs:286: r = await post({ content: "x" }, srv.url("/android-test/api/cases/..%2F..%2Fevil/content"));
+test\cases.test.mjs:299: const r = await getJson(srv.url(`/android-test/api/cases/${encodeURIComponent(stem)}`), { method: "DELETE" });
+test\cases.test.mjs:311: const again = await getJson(srv.url(`/android-test/api/cases/${encodeURIComponent(stem)}`), { method: "DELETE" });
+test\cases.test.mjs:316: const bad = await getJson(srv.url("/android-test/api/cases/a%20b"), { method: "DELETE" });
+test\cases.test.mjs:319: const bad2 = await getJson(srv.url("/android-test/api/cases/..%2F..%2Ftest.db"), { method: "DELETE" });
+test\cases.test.mjs:332: let r = await getJson(srv.url("/android-test/api/knowledge"));
+test\cases.test.mjs:343: r = await getJson(srv.url("/android-test/api/knowledge/com.zui.calendar.md"));
+test\cases.test.mjs:348: r = await getJson(srv.url("/android-test/api/knowledge/nope.md"));
+test\cases.test.mjs:353: r = await getJson(srv.url("/android-test/api/knowledge/a%20b.md"));
+test\cases.test.mjs:356: r = await getJson(srv.url("/android-test/api/knowledge/..%2F..%2Fevil.md"));
+test\cases.test.mjs:359: r = await getJson(srv.url("/android-test/api/knowledge/sub%2Fa.md"));
+test\cases.test.mjs:364: const post = (body, u = srv.url("/android-test/api/knowledge/com.zui.calendar.md")) =>
+test\cases.test.mjs:375: r = await post({ content: "x" }, srv.url("/android-test/api/knowledge/new_one.md"));
+test\cases.test.mjs:388: r = await post({ content: "x" }, srv.url("/android-test/api/knowledge/bad%20name.md"));
+test\cases.test.mjs:391: r = await post({ content: "x" }, srv.url("/android-test/api/knowledge/..%2Fescape.md"));
+test\cases.test.mjs:404: let r = await getJson(srv.url("/android-test/api/case-specs"));
+test\cases.test.mjs:420: r = await getJson(srv.url(`/android-test/api/case-specs/${encodeURIComponent(it.title)}`));
+test\cases.test.mjs:426: r = await getJson(srv.url(`/android-test/api/case-specs/${encodeURIComponent(it.title)}/rendered`));
+test\cases.test.mjs:430: r = await getJson(srv.url(`/android-test/api/case-specs/${encodeURIComponent(`${CAL}_备注粘贴_146`)}/rendered`));
+test\cases.test.mjs:436: r = await getJson(srv.url(`/android-test/api/case-specs/${encodeURIComponent(`${CAL}_新模块_88`)}/rendered`));
+test\cases.test.mjs:440: r = await getJson(srv.url(`/android-test/api/case-specs/${encodeURIComponent(`${CAL}_只有描述_77`)}/rendered`));
+test\cases.test.mjs:445: r = await getJson(srv.url(`/android-test/api/case-specs/${encodeURIComponent(`${CAL}_只有描述_77`)}`));
+test\cases.test.mjs:450: r = await getJson(srv.url("/android-test/api/case-specs/no_such_spec"));
+test\cases.test.mjs:455: r = await getJson(srv.url("/android-test/api/case-specs/bad%20name"));
+test\cases.test.mjs:458: r = await getJson(srv.url("/android-test/api/case-specs/..%2F..%2Fx/rendered"));
+test\cases.test.mjs:463: r = await getJson(srv.url(`/android-test/api/case-specs/${encodeURIComponent(`${CAL}_只有描述_77`)}`), {
+test\cases.test.mjs:475: r = await getJson(srv.url("/android-test/api/case-specs/bad%20name"), {
+test\cases.test.mjs:493: let r = await getJson(srv.url("/android-test/api/cases"));
+test\cases.test.mjs:496: r = await getJson(srv.url("/android-test/api/case-specs"));
+test\cases.test.mjs:499: r = await getJson(srv.url("/android-test/api/knowledge"));
+test\cases.test.mjs:505: r = await getJson(srv.url("/android-test/api/cases"));
+test\cases.test.mjs:508: r = await getJson(srv.url("/android-test/api/case-specs"));
+test\cases.test.mjs:511: r = await getJson(srv.url("/android-test/api/knowledge"));
+test\cases.test.mjs:515: r = await getJson(srv.url("/android-test/api/knowledge/fresh.md"), {
+test\client.test.mjs:66: const sandbox = {
+test\client.test.mjs:78: vm.runInNewContext(source, sandbox, { filename: "client.js" });
+test\client.test.mjs:217: test("Panel：iframe 同源 /android-test/、无 sandbox；点击按钮按运行时默认 preset 调 startSession", async () => {
+test\client.test.mjs:242: const iframe = find(r.tree, (n) => n.type === "iframe");
+test\client.test.mjs:243: assert.ok(iframe, "Panel 必须渲染 iframe");
+test\client.test.mjs:244: assert.equal(iframe.props.src, "/android-test/");
+test\client.test.mjs:245: assert.equal(iframe.props.title, "测试控制台");
+test\client.test.mjs:246: assert.equal("sandbox" in iframe.props, false, "iframe 不能加 sandbox");
+test\client.test.mjs:251: assert.equal(iframe.props.style.flex, "1 1 auto");
+test\client.test.mjs:252: assert.equal(iframe.props.style.minHeight, 0);
+test\client.test.mjs:253: assert.equal(iframe.props.style.border, 0);
+test\dashboard.test.mjs:81: const r = await getJson(srv.url("/android-test/api/modules"));
+test\dashboard.test.mjs:98: const r = await getJson(srv.url("/android-test/api/dashboard"));
+test\dashboard.test.mjs:138: let r = await getJson(srv.url("/android-test/api/modules"));
+test\dashboard.test.mjs:141: r = await getJson(srv.url("/android-test/api/dashboard"));
+test\dashboard.test.mjs:157: const vurl = srv.url("/android-test/api/vision");
+test\dashboard.test.mjs:177: r = await post({ base_url: " https://vision.example.com/v1/ ", model: " qwen-vl ", api_key: ` ${key} ` });
+test\dashboard.test.mjs:184: JSON.stringify({ base_url: "https://vision.example.com/v1/", model: "qwen-vl", api_key: key }, null, 2),
+test\dashboard.test.mjs:191: assert.equal(r.json.base_url, "https://vision.example.com/v1/");
+test\dashboard.test.mjs:198: r = await post({ base_url: "https://vision.example.com/v1", model: "qwen-vl-2", api_key: "" });
+test\dashboard.test.mjs:203: assert.equal(conf.base_url, "https://vision.example.com/v1");
+test\dashboard.test.mjs:287: await new Promise((resolve) => upstream.listen(0, "127.0.0.1", resolve));
+test\dashboard.test.mjs:288: const upBase = `http://127.0.0.1:${upstream.address().port}/v1`;
+test\dashboard.test.mjs:299: const vurl = srv.url("/android-test/api/vision");
+test\dashboard.test.mjs:300: const turl = srv.url("/android-test/api/vision/test");
+test\dashboard.test.mjs:396: await setConf("ok-model", "sk-test-key", "http://127.0.0.1:1/v1");
+test\delete-fk.test.mjs:258: const r = await getJson(srv.url("/android-test/api/sessions/abc:2"), { method: "DELETE" });
+test\delete-fk.test.mjs:274: const g = await getJson(srv.url("/android-test/api/sessions/abc:2"));
+test\delete-fk.test.mjs:277: const r2 = await getJson(srv.url("/android-test/api/sessions/abc:2"), { method: "DELETE" });
+test\delete-fk.test.mjs:281: const r3 = await getJson(srv.url("/android-test/api/sessions/abc:1?evidence=0"), { method: "DELETE" });
+test\helpers.mjs:38: '<!DOCTYPE html><html><head><link rel="stylesheet" href="static/style.css"></head><body><main id="main"></main><script src="static/app.js"></script></body></html>',
+test\helpers.mjs:59: server.listen(0, "127.0.0.1", resolve);
+test\helpers.mjs:62: const base = `http://127.0.0.1:${addr.port}`;
+test\media.test.mjs:103: const fileUrl = srv.url("/android-test/files/run_history/run-1/video/part-0.mp4");
+test\media.test.mjs:162: r = await fetch(srv.url("/android-test/files/run_history/run-1/evidence/1/a.png"));
+test\media.test.mjs:169: r = await fetch(srv.url("/android-test/files/storage/run_history/run-1/evidence/1/a.png"));
+test\media.test.mjs:175: "/android-test/files/../webui/secret.txt",
+test\media.test.mjs:176: "/android-test/files/%2e%2e/webui/secret.txt",
+test\media.test.mjs:177: "/android-test/files/..%2fwebui%2fsecret.txt",
+test\media.test.mjs:178: "/android-test/files/run_history/../../webui/secret.txt",
+test\media.test.mjs:179: "/android-test/files/../storage2/secret.txt",
+test\media.test.mjs:180: "/android-test/files/storage/../webui/secret.txt",
+test\media.test.mjs:181: "/android-test/files/C:/Windows/win.ini",
+test\media.test.mjs:183: "/android-test/files/run_history/..%2f..%2ftest.db",
+test\media.test.mjs:184: "/android-test/files/storage/..%2f..%2fwebui%2fsecret.txt",
+test\media.test.mjs:185: "/android-test/files/nope.txt",
+test\media.test.mjs:186: "/android-test/files/",
+test\media.test.mjs:197: "/android-test/files/test.db",
+test\media.test.mjs:198: "/android-test/files/storage/test.db",
+test\media.test.mjs:199: "/android-test/files/test.db-wal",
+test\media.test.mjs:200: "/android-test/files/test.db-shm",
+test\media.test.mjs:201: "/android-test/files/TEST.DB",
+test\media.test.mjs:202: "/android-test/files/vision.json",
+test\media.test.mjs:203: "/android-test/files/run_history/run-1/leak.db",
+test\media.test.mjs:211: r = await getJson(srv.url("/android-test/files/run_history/run-1/video/part-0.mp4"), {
+test\media.test.mjs:369: let r = await getJson(srv.url(`/android-test/api/sessions/${s1}/replay`));
+test\media.test.mjs:428: r = await getJson(srv.url(`/android-test/api/sessions/${s2}/replay`));
+test\media.test.mjs:460: r = await getJson(srv.url(`/android-test/api/sessions/${s3}/replay`));
+test\media.test.mjs:468: r = await getJson(srv.url(`/android-test/api/sessions/${s4}/replay`));
+test\media.test.mjs:474: r = await getJson(srv.url("/android-test/api/sessions/99999/replay"));
+test\media.test.mjs:477: r = await getJson(srv.url("/android-test/api/sessions/abc/replay"));
+test\media.test.mjs:570: let r = await getJson(srv.url(`/android-test/api/sessions/${sOk}/video`));
+test\media.test.mjs:592: r = await getJson(srv.url(`/android-test/api/sessions/${sNoDir}/video`));
+test\media.test.mjs:600: r = await getJson(srv.url(`/android-test/api/sessions/${sid}/video`));
+test\media.test.mjs:605: r = await getJson(srv.url(`/android-test/api/sessions/${sNoManifest}/video`));
+test\media.test.mjs:609: r = await getJson(srv.url("/android-test/api/sessions/99999/video"));
+test\media.test.mjs:612: r = await getJson(srv.url("/android-test/api/sessions/xyz/video"));
+test\routes.test.mjs:17: let r = await fetch(srv.url("/android-test/"));
+test\routes.test.mjs:23: r = await fetch(srv.url("/android-test/index.html"));
+test\routes.test.mjs:27: r = await fetch(srv.url("/android-test/static/app.js"));
+test\routes.test.mjs:32: r = await fetch(srv.url("/android-test/static/style.css"));
+test\routes.test.mjs:37: r = await fetch(srv.url("/android-test/"), { method: "HEAD" });
+test\routes.test.mjs:42: test("前缀入口：/android-test 302 到 /android-test/；非本前缀路径 404", async (t) => {
+test\routes.test.mjs:51: assert.equal(r.headers.get("location"), "/android-test/");
+test\routes.test.mjs:68: let r = await fetch(srv.url("/android-test/nope"));
+test\routes.test.mjs:73: r = await fetch(srv.url("/android-test/api/nope"));
+test\routes.test.mjs:77: r = await fetch(srv.url("/android-test/static/missing.js"));
+test\routes.test.mjs:81: r = await fetch(srv.url("/android-test/static/app.js"), { method: "POST", body: "{}" });
+test\routes.test.mjs:96: "/android-test/static/../secret.txt",
+test\routes.test.mjs:97: "/android-test/static/..%2fsecret.txt",
+test\routes.test.mjs:98: "/android-test/static/%2e%2e/secret.txt",
+test\routes.test.mjs:99: "/android-test/static/..%5csecret.txt",
+test\routes.test.mjs:100: "/android-test/static/..%5c..%5csecret.txt",
+test\routes.test.mjs:101: "/android-test/static/%2e%2e%2f%2e%2e%2fsecret.txt",
+test\routes.test.mjs:102: "/android-test/static/..%2fwebui-sibling%2fx.txt",
+test\routes.test.mjs:103: "/android-test/static/sub/../../secret.txt",
+test\routes.test.mjs:111: const r = await fetch(srv.url("/android-test/static/app.js%00.png"));
+test\routes.test.mjs:122: let r = await fetch(srvA.url("/android-test/"));
+test\routes.test.mjs:126: r = await fetch(srvA.url("/android-test/static/app.js"));
+test\routes.test.mjs:128: r = await fetch(srvA.url("/android-test/api/sessions"));
+test\routes.test.mjs:139: r = await fetch(srvB.url("/android-test/"));
+test\routes.test.mjs:141: r = await fetch(srvB.url("/android-test/api/sessions"));
+test\routes.test.mjs:218: await handler({ method: "GET", url: "/android-test/static/app.js" }, res);
+test\sessions.test.mjs:82: const r = await getJson(srv.url("/android-test/api/sessions"));
+test\sessions.test.mjs:142: let r = await getJson(srv.url("/android-test/api/sessions?all=1"));
+test\sessions.test.mjs:146: r = await getJson(srv.url("/android-test/api/sessions?status=PASS&status=FAIL"));
+test\sessions.test.mjs:149: r = await getJson(srv.url("/android-test/api/sessions?q=" + encodeURIComponent("图库")));
+test\sessions.test.mjs:152: r = await getJson(srv.url("/android-test/api/sessions?q=" + encodeURIComponent("通过")));
+test\sessions.test.mjs:155: r = await getJson(srv.url("/android-test/api/sessions?q=" + encodeURIComponent("#3")));
+test\sessions.test.mjs:158: r = await getJson(srv.url("/android-test/api/sessions?rev=1"));
+test\sessions.test.mjs:161: r = await getJson(srv.url("/android-test/api/sessions?anom=1"));
+test\sessions.test.mjs:164: r = await getJson(srv.url("/android-test/api/sessions?size=2&page=1"));
+test\sessions.test.mjs:169: r = await getJson(srv.url("/android-test/api/sessions?size=2&page=2"));
+test\sessions.test.mjs:172: r = await getJson(srv.url("/android-test/api/sessions?size=2&page=99"));
+test\sessions.test.mjs:176: r = await getJson(srv.url("/android-test/api/sessions?size=abc&page=-3"));
+test\sessions.test.mjs:181: r = await getJson(srv.url("/android-test/api/sessions?q=%25"));
+test\sessions.test.mjs:198: let r = await getJson(srv.url("/android-test/api/sessions/abc:1"));
+test\sessions.test.mjs:212: r = await getJson(srv.url("/android-test/api/sessions/2"));
+test\sessions.test.mjs:223: r = await getJson(srv.url("/android-test/api/sessions/uuid-xyz:2"));
+test\sessions.test.mjs:228: r = await getJson(srv.url("/android-test/api/sessions/" + encodeURIComponent(sid)));
+test\sessions.test.mjs:246: let r = await getJson(srv.url("/android-test/api/sessions"));
+test\sessions.test.mjs:255: r = await getJson(srv.url("/android-test/api/sessions/1"));
+test\sessions.test.mjs:257: r = await getJson(srv.url("/android-test/api/sessions/1/kind"), {
+test\sessions.test.mjs:264: r = await getJson(srv.url("/android-test/api/sessions/1"), { method: "DELETE" });
+test\sessions.test.mjs:284: let r = await getJson(srv.url("/android-test/api/sessions/abc:1/kind"), {
+test\sessions.test.mjs:291: r = await getJson(srv.url("/android-test/api/sessions"));
+test\sessions.test.mjs:294: r = await getJson(srv.url("/android-test/api/sessions?all=1"));
+test\sessions.test.mjs:297: r = await getJson(srv.url("/android-test/api/sessions/abc:1/kind"), {
+test\sessions.test.mjs:304: r = await getJson(srv.url("/android-test/api/sessions/abc:1"));
+test\sessions.test.mjs:307: r = await getJson(srv.url("/android-test/api/sessions/abc:999/kind"), {
+test\sessions.test.mjs:315: r = await getJson(srv.url("/android-test/api/sessions/abc:1/kind"), {
+test\sessions.test.mjs:341: let r = await getJson(srv.url("/android-test/api/sessions/999"), { method: "DELETE" });
+test\sessions.test.mjs:345: r = await getJson(srv.url("/android-test/api/sessions/abc:1?evidence=0"), { method: "DELETE" });
+test\sessions.test.mjs:352: r = await getJson(srv.url("/android-test/api/sessions/abc:1"));
+test\sessions.test.mjs:355: r = await getJson(srv.url("/android-test/api/sessions/abc:2"), { method: "DELETE" });
+test\sessions.test.mjs:383: r = await getJson(srv.url("/android-test/api/sessions/abc:2"), { method: "DELETE" });
+
+== exact snippet share_v2\plugins\android-test-console\lib\client.js:35-36, 274-286 ==
+35: /** host 插件的静态站点前缀（iframe 同源加载）。 */
+36: const FRAME_URL = "/android-test/";
+274:           h("iframe", {
+275:             src: FRAME_URL,
+276:             title: PANEL_TITLE,
+277:             // 不加 sandbox：旧控制台需要同源 fetch / 存储 / 媒体播放 / 剪贴板。

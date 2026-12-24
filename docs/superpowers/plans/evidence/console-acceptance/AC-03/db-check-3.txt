@@ -1,0 +1,82 @@
+RECOMPUTED overview: {"total":64,"pass":7,"fail":1,"blocked":1,"error":0,"never_run":55}  successRate(overall)= 10.94%
+executed = 9 ; pass/executed = 77.78%
+
+matched sessions (25):
+  {"id":1,"kind":"test","status":"FAIL","title":"com.zui.calendar_新建课程表_176","stem":"com.zui.calendar_新建课程表_176"}
+  {"id":2,"kind":"test","status":"FAIL","title":"com.zui.calendar_新建课程表_176","stem":"com.zui.calendar_新建课程表_176"}
+  {"id":3,"kind":"test","status":"PASS","title":"com.zui.calendar_空课表新建课程_182","stem":"com.zui.calendar_空课表新建课程_182"}
+  {"id":4,"kind":"test","status":"ERROR","title":"com.zui.calendar_新建课程表_176","stem":"com.zui.calendar_新建课程表_176"}
+  {"id":5,"kind":"test","status":"FAIL","title":"com.zui.calendar_新建课程表_176","stem":"com.zui.calendar_新建课程表_176"}
+  {"id":6,"kind":"test","status":"PASS","title":"日历_29 新建-生日","stem":"com.zui.calendar_新建生日_29"}
+  {"id":8,"kind":"test","status":"FAIL","title":"com.zui.calendar_新建生日_29","stem":"com.zui.calendar_新建生日_29"}
+  {"id":9,"kind":"test","status":"BLOCKED","title":"com.zui.calendar_课程时间设置_175","stem":"com.zui.calendar_课程时间设置_175"}
+  {"id":10,"kind":"test","status":"BLOCKED","title":"com.zui.calendar_课程时间设置_175","stem":"com.zui.calendar_课程时间设置_175"}
+  {"id":11,"kind":"test","status":"PASS","title":"com.zui.calendar_首页布局_05","stem":"com.zui.calendar_首页布局_05"}
+  {"id":12,"kind":"test","status":"PASS","title":"com.zui.calendar_更多功能_42","stem":"com.zui.calendar_更多功能_42"}
+  {"id":13,"kind":"test","status":"PASS","title":"com.zui.calendar_年视图_51","stem":"com.zui.calendar_年视图_51"}
+  {"id":14,"kind":"test","status":"PASS","title":"com.zui.calendar_新建备注_35","stem":"com.zui.calendar_新建备注_35"}
+  {"id":15,"kind":"test","status":"PASS","title":"com.zui.calendar_搜索事件_40","stem":"com.zui.calendar_搜索事件_40"}
+  {"id":24,"kind":"test","status":"PASS","title":"com.zui.calendar_首页布局_05","stem":"com.zui.calendar_首页布局_05"}
+  {"id":25,"kind":"test","status":"PASS","title":"com.zui.calendar_更多功能_42","stem":"com.zui.calendar_更多功能_42"}
+  {"id":26,"kind":"test","status":"PASS","title":"com.zui.calendar_年视图_51","stem":"com.zui.calendar_年视图_51"}
+  {"id":27,"kind":"test","status":"PASS","title":"com.zui.calendar_首页布局_05","stem":"com.zui.calendar_首页布局_05"}
+  {"id":28,"kind":"test","status":"PASS","title":"com.zui.calendar_新建备注_35","stem":"com.zui.calendar_新建备注_35"}
+  {"id":29,"kind":"test","status":"PASS","title":"com.zui.calendar_更多功能_42","stem":"com.zui.calendar_更多功能_42"}
+  {"id":30,"kind":"test","status":"PASS","title":"com.zui.calendar_年视图_51","stem":"com.zui.calendar_年视图_51"}
+  {"id":31,"kind":"test","status":"PASS","title":"com.zui.calendar_搜索事件_40","stem":"com.zui.calendar_搜索事件_40"}
+  {"id":32,"kind":"test","status":"PASS","title":"com.zui.calendar_新建备注_35","stem":"com.zui.calendar_新建备注_35"}
+  {"id":33,"kind":"test","status":"PASS","title":"com.zui.calendar_搜索事件_40","stem":"com.zui.calendar_搜索事件_40"}
+  {"id":40,"kind":"test","status":"PASS","title":"课程表一键导入29 相机权限拒绝及恢复","stem":"com.zui.calendar_新建生日_29"}
+
+unmatched sessions:
+  7 diag PASS 核查：生日事件编辑页是否存在重复-每年字段
+  16 diag BLOCKED 占用模拟
+  17 diag BLOCKED 占用模拟2
+  34 test PASS com.zui.calendar_新建课程-时间滚轮（用户口述）
+  35 test PASS 课程表一键导入01 首次进入课程表引导
+  36 test PASS 课程表一键导入02 必要权限拒绝后恢复
+  37 test PASS 课程表一键导入03 离线手动创建课程表
+  38 test PASS 课程表一键导入27 离线图片导入不写入
+  39 test PASS 课程表一键导入28 拍照未拍摄直接返回
+  41 test PASS Excel课程表·图库权限拒绝及恢复
+  42 test PASS Excel课程表·周次跳转及首周边界
+  43 test PASS Excel课程表·课表基本信息边界
+  44 test PASS Excel课程表·周中开课首周限制
+  45 test FAIL Excel课程表·新建课程字段与保存
+  46 test FAIL Excel课程表·课程名称长度边界
+  47 test PASS Excel课程表·课程周次选项联动
+  48 test FAIL Excel课程表·课程小节同段限制
+  49 test PASS Excel课程表·已有课程编辑后回读
+  50 test ERROR Excel课程表·同格追加课程避开占用
+  51 test PASS Excel课程表·同格追加课程避开占用重跑
+  52 test PASS Excel课程表·单格课程删除与回填
+  53 test ERROR Excel课程表·切换非本周课程显示
+  54 test PASS Excel课程表·切换非本周课程显示重跑
+  55 test PASS Excel课程表·周末课程隐藏后恢复
+  56 test PASS Excel课程表·开启周末后手动排课
+  57 test FAIL Excel课程表·课程时间设置边界
+  58 test FAIL Excel课程表·跨时段冲突修正保存
+  59 test FAIL Excel课程表·晚课跨午夜边界恢复
+  60 test FAIL Excel课程表·单节调整仅影响同段
+  61 test FAIL Excel课程表·新增课表与单选设当前
+  62 test PASS Excel课程表·取消新建课程不落盘
+  63 test FAIL Excel课程表·清除单课表课程数据
+  64 test PASS Excel课程表·多选删除课表返空态
+  65 test BLOCKED Excel课程表·图库导入识别编辑保存
+  66 test BLOCKED Excel课程表·旧课表覆盖取消和确认
+  67 test BLOCKED Excel课程表·图库仅导入一张图片
+  68 test PASS Excel课程表·到点课程通知核对
+  69 test FAIL Excel课程表·课表数量上限保护
+
+per-stem aggregation:
+  com.zui.calendar_新建课程表_176 {"run_count":4,"last_status":"FAIL","last_run_at":"2026-12-01T17:32:45.284","last_session_id":5}
+  com.zui.calendar_空课表新建课程_182 {"run_count":1,"last_status":"PASS","last_run_at":"2026-12-01T16:54:32.526","last_session_id":3}
+  com.zui.calendar_新建生日_29 {"run_count":3,"last_status":"PASS","last_run_at":"2026-12-17T19:44:41.547","last_session_id":40}
+  com.zui.calendar_课程时间设置_175 {"run_count":2,"last_status":"BLOCKED","last_run_at":"2026-12-08T21:27:18.217","last_session_id":10}
+  com.zui.calendar_首页布局_05 {"run_count":3,"last_status":"PASS","last_run_at":"2026-12-11T14:41:29.146","last_session_id":27}
+  com.zui.calendar_更多功能_42 {"run_count":3,"last_status":"PASS","last_run_at":"2026-12-11T14:43:49.654","last_session_id":29}
+  com.zui.calendar_年视图_51 {"run_count":3,"last_status":"PASS","last_run_at":"2026-12-11T14:46:26.605","last_session_id":30}
+  com.zui.calendar_新建备注_35 {"run_count":3,"last_status":"PASS","last_run_at":"2026-12-11T14:51:37.837","last_session_id":32}
+  com.zui.calendar_搜索事件_40 {"run_count":3,"last_status":"PASS","last_run_at":"2026-12-11T14:53:43.906","last_session_id":33}
+
+UI rows for comparison (用例库 top): widget_128 -> null | 一键备份_89 -> null | 年视图_51 -> {"run_count":3,"last_status":"PASS","last_run_at":"2026-12-11T14:46:26.605","last_session_id":30}
