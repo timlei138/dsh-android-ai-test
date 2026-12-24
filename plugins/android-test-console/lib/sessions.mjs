@@ -17,6 +17,7 @@ import {
   dbExists,
 } from "./db.mjs";
 import { isWithin, resolveEvidence, evidenceExists } from "./util.mjs";
+import { reconcileRecording, readManifest, validatedSegments } from "./video.mjs";
 
 // ── 录屏旗标 ─────────────────────────────────────────────────────────
 // run_id -> { sig, answer }；签名取 video/ 目录 mtimeMs —— 录屏写入/收尾会动它，一变就重算。
@@ -40,10 +41,18 @@ function probeVideoDirLight(videoDir) {
 }
 
 /**
- * 严格探测：T6 会升级为 reconcile_recording + _read_manifest + _validated_segments；
- * 当前先按旧代码的兜底分支读 index.json（文件名合法、resolve 后在 video 目录内、>1KB）。
+ * 严格探测（webui.py _probe_video_dir 的移植）：
+ *   1) reconcile_recording → _read_manifest → _validated_segments（ffprobe 校验）非空即 True；
+ *   2) 任何异常/不通过 → 兜底按旧代码读 index.json（文件名合法、resolve 后在 video 目录内、>1KB）。
  */
 export function probeVideoDirFull(dirs, videoDir) {
+  try {
+    reconcileRecording(videoDir);
+    const manifest = readManifest(videoDir);
+    if (validatedSegments(videoDir, manifest).length) return true;
+  } catch {
+    /* Broken/old metadata must not break the session list. */
+  }
   let manifest;
   try {
     manifest = JSON.parse(fs.readFileSync(path.join(videoDir, "index.json"), "utf8"));

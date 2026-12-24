@@ -24,6 +24,8 @@ import {
 import * as sessions from "./sessions.mjs";
 import * as cases from "./cases.mjs";
 import * as vision from "./vision.mjs";
+import * as replay from "./replay.mjs";
+import * as media from "./media.mjs";
 
 const TARGET_HTML = `<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8"><title>Android 测试控制台 · 未配置</title></head>
@@ -71,7 +73,7 @@ export function createHandler(dirs, options = {}) {
   const logger = options.logger || console;
   return async function handler(req, res) {
     try {
-      await dispatch(req, res, dirs, { prefix, logger, fetchImpl: options.fetchImpl });
+      await dispatch(req, res, dirs, { prefix, logger, fetchImpl: options.fetchImpl, videoFileInfoImpl: options.videoFileInfoImpl });
     } catch (err) {
       try {
         logger.error?.("[android-test-console] handler error:", err && err.stack ? err.stack : err);
@@ -129,6 +131,35 @@ export async function dispatch(req, res, dirs, options = {}) {
   if (isRead) {
     if (p === "/" || p === "/index.html") return serveStatic(res, dirs, "index.html");
     if (p.startsWith("/static/")) return serveStatic(res, dirs, p.slice("/static/".length));
+
+    // ── GET /files/<rel> —— storage 下的证据/录屏（mp4 支持 Range）──
+    if (p.startsWith("/files/")) {
+      const rel = safeDecode(p.slice("/files/".length));
+      if (rel === null) return sendJson(res, 404, { error: "not found" });
+      return media.serveStorageFile(req, res, dirs, rel, { headOnly: method === "HEAD" });
+    }
+
+    // ── GET /api/sessions/<sid>/replay ─────────────────────────
+    {
+      const m = p.match(/^\/api\/sessions\/([^/]+)\/replay$/);
+      if (m) {
+        const sid = safeDecode(m[1]);
+        if (sid === null) return sendJson(res, 404, { error: "not found" });
+        const r = replay.replaySession(dirs, sid);
+        return sendJson(res, r.status, r.body);
+      }
+    }
+
+    // ── GET /api/sessions/<sid>/video ──────────────────────────
+    {
+      const m = p.match(/^\/api\/sessions\/([^/]+)\/video$/);
+      if (m) {
+        const sid = safeDecode(m[1]);
+        if (sid === null) return sendJson(res, 404, { error: "not found" });
+        const r = media.videoInfo(dirs, sid, { videoFileInfoImpl: options.videoFileInfoImpl });
+        return sendJson(res, r.status, r.body);
+      }
+    }
 
     // ── GET /api/sessions ──────────────────────────────────────
     if (p === "/api/sessions") {
@@ -389,9 +420,8 @@ export async function dispatch(req, res, dirs, options = {}) {
     }
   }
 
-  // ── 其余路由由后续任务挂载（T5–T6）──────────────────────────
   // 方法不匹配：对已知静态路径给出 405；其它一律 404 JSON（与旧 webui 对齐）。
-  if (!isRead && (p === "/" || p === "/index.html" || p.startsWith("/static/"))) {
+  if (!isRead && (p === "/" || p === "/index.html" || p.startsWith("/static/") || p.startsWith("/files/"))) {
     return sendJson(res, 405, { error: "method not allowed" });
   }
   return sendJson(res, 404, { error: "not found" });
