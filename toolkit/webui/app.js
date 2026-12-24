@@ -24,14 +24,13 @@ let recSn = "";          // 测试记录按设备序列号（SN = sessions.devic
 let viewSeq = 0;         // 导航令牌：迟到响应不覆盖当前视图
 
 // ── 主题（浅色 / 深色）──
+// 默认固定浅色：DSH 本身没有暗色默认，这里也不跟随系统 prefers-color-scheme，
+// 避免用户系统开了深色模式后一进控制台就是黑底。深色仅由用户手动切换后记忆。
 const THEME_KEY = "dsh-theme";
-function systemPrefersDark() {
-  try { return window.matchMedia("(prefers-color-scheme: dark)").matches; } catch { return false; }
-}
 function getTheme() {
   let saved = null;
   try { saved = localStorage.getItem(THEME_KEY); } catch {}
-  return saved === "dark" || saved === "light" ? saved : (systemPrefersDark() ? "dark" : "light");
+  return saved === "dark" ? "dark" : "light";
 }
 function applyTheme(mode) {
   const root = document.documentElement;
