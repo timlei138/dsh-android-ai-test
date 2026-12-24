@@ -279,6 +279,24 @@ $$(".nav-item").forEach(el =>
     (VIEWS[el.dataset.view] || viewDashboard)();
   }));
 
+// ── echarts 按需加载 ──
+// echarts.min.js 约 1MB，同步 <script> 会让整个页面"半天"才出现；
+// 只有仪表盘真正要画图时才拉取。首次加载后缓存在 window.echarts。
+let _echartsLoading = null;
+function loadEcharts() {
+  if (window.echarts) return Promise.resolve();
+  if (!_echartsLoading) {
+    _echartsLoading = new Promise((res, rej) => {
+      const s = document.createElement("script");
+      s.src = "static/echarts.min.js";
+      s.onload = () => res();
+      s.onerror = () => { _echartsLoading = null; rej(new Error("echarts 加载失败")); };
+      document.head.appendChild(s);
+    });
+  }
+  return _echartsLoading;
+}
+
 // ══════════════════ 仪表盘 ══════════════════
 let dashCharts = [];
 async function viewDashboard() {
@@ -379,8 +397,8 @@ async function viewDashboard() {
     </div>`;
 
   if (!window.echarts) {
-    $("#chart-cases").innerHTML = "<div class='muted'>echarts.min.js 未加载</div>";
-    return;
+    try { await loadEcharts(); }
+    catch { $("#chart-cases").innerHTML = "<div class='muted'>echarts 加载失败，图表不可用（其余数据正常）</div>"; return; }
   }
   // 图表配色从 CSS 变量读取：浅色/深色主题各自一套，切换主题时本函数重绘
   const cssVar = (name, fallback) => (getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback);
@@ -1202,9 +1220,8 @@ async function viewSession(id) {
   try { s = await api(`/api/sessions/${id}`); }
   catch (e) { main.innerHTML = `<div class="sub">加载失败：${esc(String((e && e.message) || e))}</div>`; return; }
   const kindLabel = { observe: "观察", act: "操作", read: "读取",
-                      note: "📝 备注",
-                      state: "⚙️ 状态", logcat: "📎 取证", crash: "💥 崩溃",
-                      perm: "🔐 权限", vision: "👀 看图" };
+                      note: "备注", state: "状态", logcat: "取证",
+                      crash: "崩溃", perm: "权限", vision: "看图" };
 
   // 相邻事件时间差 = AI 决策耗时；事件自身 duration_ms = 工具执行耗时
   const ts = e => Date.parse(e.created_at);
@@ -1785,7 +1802,10 @@ async function viewKnowledge(name) {
 }
 
 activateNav("dashboard");
-viewDashboard();
+viewDashboard().finally(() => {
+  const sp = document.getElementById("splash");
+  if (sp) { sp.classList.add("done"); setTimeout(() => sp.remove(), 340); }
+});
 
 
 /* ── 常驻主题按钮（顶部导航栏右侧，不随视图重建）──

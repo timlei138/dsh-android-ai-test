@@ -8,6 +8,13 @@
   <link rel="stylesheet" href="static/style.css">
 </head>
 <body>
+  <!-- 首屏加载动画：echarts 按需加载后首屏即可交互；此层在首次视图渲染完成后淡出 -->
+  <div id="splash" aria-hidden="true">
+    <div class="splash-box">
+      <div class="splash-brand">AI 测试台</div>
+      <div class="splash-bar"><i></i></div>
+    </div>
+  </div>
   <header id="topbar">
     <div class="topbar-inner">
       <div class="brand">
@@ -29,7 +36,6 @@
   </header>
   <main id="main"></main>
   <div id="lightbox" class="hidden"><img id="lightbox-img" alt=""></div>
-  <script src="static/echarts.min.js"></script>
   <script src="static/app.js"></script>
 </body>
 </html>
