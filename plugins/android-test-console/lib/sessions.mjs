@@ -526,13 +526,19 @@ export function deleteSession(dirs, sid, removeEvidence = true) {
       .map((r) => r.evidence)
       .filter(Boolean);
     db.exec("BEGIN IMMEDIATE");
-    const cur = db.prepare("DELETE FROM sessions WHERE id=?").run(localId);
-    db.prepare("DELETE FROM events WHERE session_id=?").run(localId);
+    // 外键顺序（T11）：events/findings 都 REFERENCES sessions(id)，finding_events 又
+    // REFERENCES findings(id) 与 events(id)。旧 webui 的 Python sqlite3 默认 foreign_keys=OFF
+    // 所以随便删；node:sqlite 的 DatabaseSync 默认 foreign_keys=ON，必须先清孙表、再子表、
+    // 最后删 sessions，否则会抛 "FOREIGN KEY constraint failed" 并回滚（表现为删除 404）。
+    // 不靠 PRAGMA foreign_keys=OFF 绕过：约束本来就该由删除顺序满足。
     db.prepare(
       "DELETE FROM finding_events WHERE finding_id IN" +
-        " (SELECT id FROM findings WHERE session_id=?)",
-    ).run(localId);
+        " (SELECT id FROM findings WHERE session_id=?)" +
+        " OR event_id IN (SELECT id FROM events WHERE session_id=?)",
+    ).run(localId, localId);
     db.prepare("DELETE FROM findings WHERE session_id=?").run(localId);
+    db.prepare("DELETE FROM events WHERE session_id=?").run(localId);
+    const cur = db.prepare("DELETE FROM sessions WHERE id=?").run(localId);
     db.exec("COMMIT");
     ok = Number(cur.changes) > 0;
   } catch {
