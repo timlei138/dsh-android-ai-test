@@ -51,6 +51,29 @@ export function resolveStorageCandidates(dirs, relpath) {
   return candidates;
 }
 
+/** storage 内不允许经 /files/ 读出的敏感文件后缀（SQLite 主库/日志/WAL/SHM）。 */
+const SENSITIVE_SUFFIXES = [".db", ".db-wal", ".db-shm", ".db-journal"];
+
+/**
+ * 敏感文件判定（Lead 2026-12-24 加固）：storage 根目录的 `test.db`（及任何
+ * `*.db` / `*.db-wal` / `*.db-shm` / `*.db-journal`）与根目录 `vision.json`
+ * 不走 /files/ 暴露。命中时调用方按「不存在」处理（404 {"error":"not found"}，
+ * 与越界同一响应，不泄露存在性）。证据（png/xml/json/mp4）不受影响。
+ */
+export function isSensitiveStorageFile(storageResolved, fp) {
+  let rel;
+  try {
+    rel = path.relative(path.resolve(storageResolved), path.resolve(fp));
+  } catch {
+    return true;
+  }
+  if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) return false; // 越界由调用方拦截
+  const norm = rel.split(/[\\/]+/).join("/").toLowerCase();
+  if (norm === "vision.json") return true;
+  const base = norm.slice(norm.lastIndexOf("/") + 1);
+  return SENSITIVE_SUFFIXES.some((suffix) => base.endsWith(suffix));
+}
+
 function streamFile(res, fp, start, end) {
   return new Promise((resolve) => {
     let settled = false;
@@ -108,6 +131,8 @@ export async function serveStorageFile(req, res, dirs, relpath, { headOnly = fal
     }
     // is_relative_to 而非字符串前缀：字符串前缀会放过同前缀兄弟目录
     if (!isWithin(storageResolved, fp)) continue;
+    // 数据库 / vision 配置等敏感文件：与「不存在」同一响应（404 not found）
+    if (isSensitiveStorageFile(storageResolved, fp)) continue;
     let st;
     try {
       st = fs.statSync(fp);

@@ -5,7 +5,7 @@
     python3 install.py                          # 装到 <cwd>/dsh-ai-auto-test
     python3 install.py --to <目录>              # 指定落点
     python3 install.py --check                  # 只判定不写东西（先看这台机器该装哪）
-    python3 install.py --wire                   # 顺手把新层里 3 处 config.target 改成落点
+    python3 install.py --wire                   # 顺手把新层里 4 处 config.target 改成落点
     python3 install.py --reuse-venv <旧 .venv>  # 离线：从旧 venv 拷包，不跑 pip
     python3 install.py -- --skip-device-check   # -- 之后的参数原样转给 toolkit/scripts/setup.sh
 
@@ -26,7 +26,7 @@
 1  铺代码：排除 .venv（跨路径即废）与 storage（那是别人的历史）
 2  装依赖：委托 toolkit/scripts/setup.sh|.ps1；或 --reuse-venv 离线拷包
 3  自检：tools/doctor.py 当硬闸门，不过就别开始
-4  --wire：改新层里的 3 处 target；profile 的 link: 在工作区外，只打印不碰
+4  --wire：改新层里的 4 处 target；profile 的 link: 在工作区外，只打印不碰
 """
 from __future__ import annotations
 
@@ -281,13 +281,19 @@ def run_doctor(to: Path) -> int:
 
 # ── 4 挂接 ──────────────────────────────────────────────────────────────────
 TARGET_RE = re.compile(r"^(\s*target:\s*).*$")
+# 带 config.target 的 cordis 补丁（--wire 逐处改写；android-test-console 是
+# Android 测试控制台的 host 插件，同样读 target 找 toolkit/ 静态站点与工具层）。
+WIRE_TARGET_FILES = (
+    "plugins/android-tools-plugin/cordis.patch.yml",
+    "plugins/android-auto-test-preset/preset/cordis.patch.yml",
+    "plugins/android-test-console/cordis.patch.yml",
+)
 
 
 def wire(to: Path) -> None:
     say("4/4 挂到 DSH profile（只改新层里的 config.target；你的 profile 本脚本不碰）")
     hit = 0
-    for rel in ("plugins/android-tools-plugin/cordis.patch.yml",
-                "plugins/android-auto-test-preset/preset/cordis.patch.yml"):
+    for rel in WIRE_TARGET_FILES:
         f = to / rel
         if not f.is_file():
             warn(f"没有 {rel}，跳过")
@@ -332,6 +338,8 @@ def wire(to: Path) -> None:
         print(f'    "@local/dsh-android-tools": "link:{to / "plugins" / "android-tools-plugin"}"')
         print(f'    "@local/dsh-android-auto-test-preset": '
               f'"link:{to / "plugins" / "android-auto-test-preset"}"')
+        print(f'    "@local/dsh-android-test-console": '
+              f'"link:{to / "plugins" / "android-test-console"}"')
     else:
         warn(f"找不到 profile 的 package.json：{pj}（用 DSH_PROFILE 指一下）")
     link_dsh_deps(to)
@@ -400,7 +408,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(add_help=True, description="第一次安装：装进会话工作区")
     ap.add_argument("--to", default=None, help=f"落点，默认 <cwd>/{DEFAULT_NAME}")
     ap.add_argument("--from", dest="frm", default=None, help="源（仓库或 Share 包根），默认脚本所在目录")
-    ap.add_argument("--wire", action="store_true", help="改新层里 3 处 config.target + 补插件的 DSH 依赖链接")
+    ap.add_argument("--wire", action="store_true", help="改新层里 4 处 config.target + 补插件的 DSH 依赖链接")
     ap.add_argument("--reuse-venv", default=None, metavar="VENV", help="离线：从已有 POSIX venv 拷包")
     ap.add_argument("--check", action="store_true", help="只判定落点/工作区/可写性，不写任何东西")
     ap.add_argument("--setup-args", nargs="*", default=None,

@@ -95,6 +95,10 @@ test("T6 /files：mp4 Range 206/416、无 Range 200、非 mp4、HEAD、防穿越
     writeFile(path.join(root, "storage2", "secret.txt"), "secret");
     writeFile(path.join(root, "webui", "secret.txt"), "webui-secret");
     writeFile(path.join(root, "storage", "test.db"), "db-bytes");
+    writeFile(path.join(dirs.storage, "test.db-wal"), "wal-bytes");
+    writeFile(path.join(dirs.storage, "test.db-shm"), "shm-bytes");
+    writeFile(path.join(dirs.storage, "vision.json"), '{"api_key":"sk-secret"}');
+    writeFile(path.join(dirs.storage, "run_history", "run-1", "leak.db"), "leak");
     const srv = await startServer(dirs);
     const fileUrl = srv.url("/android-test/files/run_history/run-1/video/part-0.mp4");
     try {
@@ -185,6 +189,22 @@ test("T6 /files：mp4 Range 206/416、无 Range 200、非 mp4、HEAD、防穿越
         assert.equal(r.status, 404, `应 404：${bad}`);
         const j = await r.json();
         assert.deepEqual(j, { error: "not found" }, `应 JSON 404：${bad}`);
+      }
+
+      // 敏感文件加固：storage 根目录的 db/wal/shm/vision.json 及任何 *.db → 404 not found
+      // （与越界同一响应，不泄露存在性；证据/视频不受影响）
+      for (const sensitive of [
+        "/android-test/files/test.db",
+        "/android-test/files/storage/test.db",
+        "/android-test/files/test.db-wal",
+        "/android-test/files/test.db-shm",
+        "/android-test/files/TEST.DB",
+        "/android-test/files/vision.json",
+        "/android-test/files/run_history/run-1/leak.db",
+      ]) {
+        r = await fetch(srv.url(sensitive));
+        assert.equal(r.status, 404, `敏感文件应 404：${sensitive}`);
+        assert.deepEqual(await r.json(), { error: "not found" }, `敏感文件应 JSON 404：${sensitive}`);
       }
 
       // 非 GET/HEAD 方法 → 405 JSON
