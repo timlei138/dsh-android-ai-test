@@ -33,8 +33,8 @@ CUA（`cua_run_code`）在本机可用：`cua.getCapabilities()`、`cua.getApp('
 
 ## 3. 产物
 
-- 证据：`docs/superpowers/plans/acceptance/evidence/<AC-ID>/step-NN-<描述>.png`（或 `.txt` 命令输出）。截图可直接用 `win.getScreenshot()` 返回的 `path` 复制过去（`Copy-Item`）；也可 `ssh`/shell 保存。
-- 报告：`docs/superpowers/plans/acceptance/REPORT.md`，格式：
+- 证据：`docs/superpowers/plans/evidence/console-acceptance/<AC-ID>/<序号>-<说明>.png`（或 `.txt` 命令输出）。截图可直接用 `win.getScreenshot()` 返回的 `path` 复制过去（`Copy-Item`）；也可 `ssh`/shell 保存。
+- 报告：`docs/superpowers/plans/evidence/console-acceptance/REPORT.md`，格式：
   - 顶部：验收时间、验收对象 commit（`git -C D:\dsh\share_v2 rev-parse HEAD`）、环境说明。
   - 汇总表：`AC-ID | 判定 PASS/FAIL/PARTIAL | 一句话结论 | 证据`。
   - 每项 AC 小节：做了什么（步骤）、看到什么（实际值/截图）、对应验收标准原文判据、判定与证据路径；FAIL 附复现步骤和建议。
