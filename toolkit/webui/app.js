@@ -1,6 +1,11 @@
 /* Android AI 测试台前端（零依赖 vanilla JS + echarts） */
 "use strict";
 
+// 部署前缀：挂在 DSH 的 /android-test 前缀下时带上；旧版根路径（python webui.py）为 ""。
+const BASE = /^\/android-test(?=\/|$)/.test(location.pathname) ? "/android-test" : "";
+// 后端返回的文件地址（/files/... 等）转成当前部署前缀下的 URL。
+const fileUrl = path => (/^[a-z][a-z0-9+.-]*:\/\//i.test(path) ? path : BASE + path);
+
 const $ = (sel, el = document) => el.querySelector(sel);
 const $$ = (sel, el = document) => Array.from(el.querySelectorAll(sel));
 const main = $("#main");
@@ -51,7 +56,7 @@ applyTheme(getTheme());   // 尽早应用，避免首屏闪白
 
 // ── 工具 ──
 async function api(path, opts) {
-  const r = await fetch(path, opts);
+  const r = await fetch(BASE + path, opts);
   if (!r.ok) throw new Error(`${r.status}`);
   return r.json();
 }
@@ -896,7 +901,7 @@ async function replaySession(id) {
     gone.classList.toggle("hidden", !!shownOk);
     // ⚠️ 用 visibility 而非 display：display:none 会让 img 不占位、舞台塌掉
     img.style.visibility = shownOk ? "visible" : "hidden";
-    if (shownOk) img.src = `/files/${shownEv}`;
+    if (shownOk) img.src = fileUrl(`/files/${shownEv}`);
     // ⚠️ 不按每帧原图改舞台 aspect-ratio —— 那正是「播放框忽大忽小」的根因。
     //    舞台比例打开时按会话主流朝向定一次，播放中恒定；图片自己 contain 缩放。
 
@@ -1023,7 +1028,7 @@ async function replayVideoSession(id) {
   const playSegment = i => {
     const segment = segments[i];
     if (!segment) return;
-    player.src = segment.url;
+    player.src = fileUrl(segment.url);
     player.playbackRate = Number(speed.value);
     select.value = String(i);
     player.play().catch(() => {});
@@ -1256,7 +1261,7 @@ async function viewSession(id) {
             return `<div class="crash-box ${esc(c.scope)}">
               ⚠️ ${scopeLabel[c.scope] || c.scope} ${esc(c.type || "CRASH")} · ${esc(c.process || "?")}
               ${c.time ? `· ${esc(c.time)}` : ""}
-              ${c.log_path ? ` · <a href="/files/${esc(c.log_path)}" target="_blank">崩溃前20s日志</a>` : "（无日志）"}
+              ${c.log_path ? ` · <a href="${fileUrl("/files/" + esc(c.log_path))}" target="_blank">崩溃前20s日志</a>` : "（无日志）"}
             </div>`;
           })()}
           ${why ? `<div class="why">理由：${esc(why)}</div>` : ""}
@@ -1266,11 +1271,11 @@ async function viewSession(id) {
             if (ev.endsWith(".png") || ev.endsWith(".jpg") || ev.endsWith(".jpeg"))
               // ⚠️ 图可能已被清理（cleanup.py 轮转 / 手工删除）——那时别留个破图，
               // 给个"证据已清理"的占位，记录与文本结果照常保留。
-              return `<img class="shot" loading="lazy" src="/files/${esc(ev)}"
+              return `<img class="shot" loading="lazy" src="${fileUrl("/files/" + esc(ev))}"
                 onerror="this.outerHTML='<div class=&quot;ev-gone&quot;>🖼 证据已清理（${esc(ev.split("/").pop())}）</div>'">`;
             const name = ev.split("/").pop();
             const dl = e.kind === "logcat" || ev.endsWith(".log");
-            return `<div class="ev-file">📎 <a href="/files/${esc(ev)}"
+            return `<div class="ev-file">📎 <a href="${fileUrl("/files/" + esc(ev))}"
               target="_blank"${dl ? " download" : ""}>${esc(name)}</a></div>`;
           })()}
         </div>`;
