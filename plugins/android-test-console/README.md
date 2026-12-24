@@ -86,7 +86,7 @@ plugins/android-test-console/
 │   ├── video.mjs         录屏 manifest 校验 / video_file_info / ffprobe 探测（video_recording.py 移植）
 │   ├── media.mjs         /files Range 服务、/video 分片列表、敏感文件拦截
 │   └── client.js         **浏览器端**入口：window.__ModuleLoader__.load({id, factory})
-├── test/*.test.mjs       node:test 单测（40 项）
+├── test/*.test.mjs       node:test 单测（44 项）
 └── README.md
 ```
 
@@ -210,7 +210,7 @@ cd ..\..
 python toolkit\tests\test_install_layout.py
 ```
 
-当前：**40 项全部通过**（routes 9 / sessions 7 / cases 8 / dashboard 5 / media 5 / client 6）。
+当前：**44 项全部通过**（routes 9 / sessions 7 / cases 8 / dashboard 5 / media 5 / client 6 / delete-fk 4）。
 测试全部用临时目录 fixture（`test/helpers.mjs`：临时 target + 最小 schema 的 sqlite + 临时 HTTP 服务），
 不读真实 storage、不写仓库内文件；`test/video` 的 ffprobe 用例在无 ffprobe 时跳过真实探测断言。
 
