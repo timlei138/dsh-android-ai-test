@@ -382,6 +382,11 @@ class SessionDB:
                          # ★ 异常标注（用户提案 2026-12-04）：结论四档不动，这一列把
                          #   "跑的过程中特殊情况"聚在会话级（跑中崩溃/结论翻转/人工 ack…）
                          "ALTER TABLE sessions ADD COLUMN anomalies TEXT NOT NULL DEFAULT '[]'",
+                         # ★ A1 会话属主（2026-12-24 #983 双写事故）：start 生成 owner_token，
+                         #   设备调用句柄须为 `sid:owner_token`。token 只经 start 的 stdout 流向
+                         #   开启它的那个进程 —— 只从库里/队列/日志"知道会话号"的进程，
+                         #   从此写不进这条会话（act/check/finish 全拒）。NULL=旧会话，不校验。
+                         "ALTER TABLE sessions ADD COLUMN owner_token TEXT",
         # ★ review BUG-5：previous_case_run 每次 check 都查一次，
         #   ORDER BY id DESC 在无索引时是全表扫描。用例数会话数上去后
         #   就能感知。两条部分索引（SQLite 不支持 IF NOT EXISTS 对索引
@@ -429,7 +434,8 @@ class SessionDB:
     # ── 写 ──────────────────────────────────────────────────────
     def start_session(self, title: str, user_input: str, device: str | None = None,
                       case_id: int | None = None, kind: str = "test",
-                      run_id: str | None = None) -> int:
+                      run_id: str | None = None,
+                      owner_token: str | None = None) -> int:
         """开一个会话。run_id 不传时自动取当前运行目录名。
 
         run_id 是单库的主隔离维度：同一个 uuid 下的会话（正常只有一个，
@@ -442,8 +448,9 @@ class SessionDB:
             run_id = rec.name if rec is not None else None
         cur = self._conn().execute(
             "INSERT INTO sessions (run_id, title, user_input, device, case_id,"
-            " kind, started_at) VALUES (?,?,?,?,?,?,?)",
-            (run_id, title, user_input, device, case_id, kind, self._now()))
+            " kind, started_at, owner_token) VALUES (?,?,?,?,?,?,?,?)",
+            (run_id, title, user_input, device, case_id, kind, self._now(),
+             owner_token))
         self._conn().commit()
         return cur.lastrowid
 

@@ -127,7 +127,13 @@ def main() -> None:
     p.add_argument("--serial", default=None)
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    sub.add_parser("input_method_status", help="查看系统输入法、软键盘的整体状态")
+    s = sub.add_parser("input_method_status", help="查看系统输入法、软键盘的整体状态")
+    # ★ B2 修（2026-12-25）：输入法状态是系统级、与包名无关；但本文件其他
+    #   子命令都收 --package，调用方习惯性带上会 unrecognized argument 报错。
+    #   收下并忽略，帮助文案写明。
+    s.add_argument("--package", default=None,
+                   help="可选；输入法状态是系统级的与包名无关，此参数收下即忽略"
+                        "（仅为调用口径统一）")
 
     for name in ("grant", "revoke"):
         s = sub.add_parser(name)

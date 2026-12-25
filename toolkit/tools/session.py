@@ -14,6 +14,7 @@ import argparse
 import json
 import os
 import re
+import secrets
 import sys
 from pathlib import Path
 
@@ -237,15 +238,33 @@ def _resolve_expect_id(db, session_id: int, expect_text: str,
     return hit["id"], hit["label"]
 
 
+# ★ A3-#6 修（2026-12-25）：支持「无崩溃/ANR」「无崩溃、无ANR」这类并列 ——
+#   原来否定短语只吃掉「无崩溃」，剩下的「/ANR」再被肯定短语命中 → 误报
+#   （#967/#971 finish 被拒）。否定词后允许分隔符（/ 、 ， 和与及或）链式
+#   吞掉后续同义词，整串一并视为否定表述。
 _CRASH_NEG_RE = re.compile(
     r"(?:无|没有|未(?:发生|见|出现|检测到|捕获|曾)|不存在|不再)[^\n。；;，,]{0,6}?"
-    r"(?:崩溃|闪退|crash|anr|fatal)", re.IGNORECASE)
+    r"(?:崩溃|闪退|crash|anr|fatal)"
+    r"(?:\s*[/、,，和与及或]\s*(?:无|没有|未)?\s*(?:崩溃|闪退|crash|anr|fatal))*",
+    re.IGNORECASE)
 _CRASH_ZERO_RE = re.compile(
     r"crash[_ ]?events?\s*[=:：为]*\s*0"
     r"|(?:no|zero|0)\s*(?:crashes|crash|anrs?)\b"
     r"|0\s*(?:个|条|次)\s*(?:崩溃|crash|anr)",
     re.IGNORECASE)
 _CRASH_POS_RE = re.compile(r"崩溃|闪退|crash|anr|fatal\s+exception", re.IGNORECASE)
+
+
+def _parse_handle(raw) -> tuple[int | None, str | None]:
+    """handle 收 `N` 或 `N:owner_token`（start 返回的 handle 字段原样），
+    返回 (sid, token)。解析不出 sid 时返回 (None, ...)。"""
+    text = str(raw).strip()
+    tok = None
+    if ":" in text:
+        head, _, tail = text.partition(":")
+        text, tok = head.strip(), (tail.strip() or None)
+    text = text.lstrip("#")
+    return (int(text) if text.isdigit() else None), tok
 
 
 def _sid_or_exit(db, args, *, empty_hint: str = "") -> int:
@@ -262,15 +281,31 @@ def _sid_or_exit(db, args, *, empty_hint: str = "") -> int:
     免得下一次调用继续踩；活会话的指针（值不同）一份都不碰。
     """
     raw = getattr(args, "id", None)
-    sid = raw or current_session()
+    sid, src = raw, ("id" if raw else None)
+    if not sid:
+        # ★ B1 修（2026-12-25，多设备实测）：handle 里本来就带精确 sid，
+        #   --id 未显式给出时直接用 handle 的 sid，不再读指针文件 ——
+        #   原来多设备下指针有多份、拒绝猜测，逼执行者 --id 和 --handle
+        #   双传（同一个身份写两遍）。handle 是更强的身份凭证（属主
+        #   token 校验在下面照跑），直接采用即可；指针只作最后兜底。
+        h0 = getattr(args, "handle", None)
+        if h0 is not None:
+            sid = _parse_handle(h0)[0]
+            if sid:
+                src = "handle"
+    if not sid:
+        sid = current_session()
+        if sid:
+            src = "pointer"
     if not sid:
         raise SystemExit(empty_hint or
                          "没有进行中的会话，先 session.py start（或用 --id 指定）")
     _row = db.get_session(sid)
     if _row is None:
-        if raw:
-            raise SystemExit(f"会话 #{sid} 在库里不存在（--id 给错了？）—— "
-                             "看有哪些：session.py list")
+        if src != "pointer":
+            raise SystemExit(
+                f"会话 #{sid} 在库里不存在（{'--id' if src == 'id' else '--handle'} "
+                "给错了？）—— 看有哪些：session.py list")
         n = drop_pointer_value(sid)
         raise SystemExit(
             f"当前会话指针悬空：指针里写着 #{sid}，但库里没有这条会话"
@@ -283,7 +318,7 @@ def _sid_or_exit(db, args, *, empty_hint: str = "") -> int:
     #    机器级指针却还写着 17 —— 下一条不带 --id 的 check 会把结论记到它头上，
     #    报出来的还是那句「解析不出预期结果段」，因为 17 号根本没传过 --case）。
     #   只管指针送来的号：人用 --id 显式点名一条已收尾会话（补记、改判）照旧放行。
-    if not raw and str(_row.get("status")) != "running":
+    if src == "pointer" and str(_row.get("status")) != "running":
         _n = drop_pointer_value(sid)
         raise SystemExit(
             "当前会话指针指向 #%s，可它已经收尾了（status=%s，标题「%s」）——"
@@ -292,14 +327,44 @@ def _sid_or_exit(db, args, *, empty_hint: str = "") -> int:
             "先 session.py list 看谁还在跑；\n"
             "  上一条用例确实结束了，正路是重新 session.py start。"
             % (sid, _row.get("status"), _row.get("title") or "", _n))
-    h = getattr(args, "handle", None)
-    if h is not None and int(h) != int(sid):
+    # ★ B1：handle 送来的号指向已收尾会话 = 句柄失效（与设备调用侧
+    #   handle_rejected 同语义）：拒绝写入，但不动任何指针文件。
+    if src == "handle" and str(_row.get("status")) != "running":
         raise SystemExit(
-            f"--handle {h} 与本次要写入的会话 #{sid} 不是同一条 —— 拒绝。\n"
-            "  句柄是这条用例的排队号，记录只能落在它自己的会话里。\n"
-            f"  确认一下：#{h} 还在跑吗？它已 finish 的话指针已清，"
-            "说明这条用例该重新 start；\n"
-            "  句柄拿错了就先 session.py list 看清楚再动。")
+            "会话 #%s 已不在运行中（status=%s，finished_at=%s）—— 句柄失效，"
+            "拒绝写入。\n"
+            "  收尾过的会话不能再补判定；这条用例该重新 start。\n"
+            "  停手，把本条报错原样报回主 Agent。"
+            % (sid, _row.get("status"), _row.get("finished_at")))
+    h = getattr(args, "handle", None)
+    h_sid, h_tok = (None, None) if h is None else _parse_handle(h)
+    if h is not None:
+        if h_sid is None:
+            raise SystemExit(
+                f"--handle「{h}」格式不对：应为 start 返回的 handle 字段原样"
+                "（`sid` 或 `sid:owner_token`）")
+        if h_sid != int(sid):
+            raise SystemExit(
+                f"--handle {h_sid} 与本次要写入的会话 #{sid} 不是同一条 —— 拒绝。\n"
+                "  句柄是这条用例的排队号，记录只能落在它自己的会话里。\n"
+                f"  确认一下：#{h_sid} 还在跑吗？它已 finish 的话指针已清，"
+                "说明这条用例该重新 start；\n"
+                "  句柄拿错了就先 session.py list 看清楚再动。")
+    # ★ A1 会话属主校验（2026-12-24 #983 双写事故）：带 owner_token 的会话，
+    #   finding/check/findings-batch/finish 必须携带匹配的 `--handle sid:token`。
+    #   token 只在 start 的 stdout 出现过 —— 主 Agent 从库/队列只知道 sid，
+    #   "派第二个执行者接管同一会话"的路在这里第二次被堵（设备调用侧见
+    #   common._set_handle_env）。主 Agent 的清理路径 reap/abandon 不走本函数，
+    #   不需要 token，与 persona「结论只有执行者能写」一致。
+    want = _row.get("owner_token") if _row else None
+    if want and h_tok != want:
+        raise SystemExit(
+            f"会话 #{sid} 开了属主校验：本命令必须带它自己 start 返回的 "
+            f"--handle（形如 {sid}:owner_token）。"
+            f"{'没带 --handle' if h is None else '--handle 的 token 不匹配'} → 拒绝写入。\n"
+            "  token 只出现在开启这条会话那次 start 的输出里；你不是这条会话的"
+            "执行者就不要接管它 —— 停手，把本条报错原样报回主 Agent。\n"
+            "  主 Agent 清理死会话走 reap / abandon（不需要 token）。")
     return sid
 
 
@@ -1135,9 +1200,10 @@ def main() -> None:
                         "（无清单用例走 finding，同样过翻转闸门）")
     s.add_argument("--id", type=int, default=None,
                    help="记录到指定会话（不给就记到当前会话）")
-    s.add_argument("--handle", type=int, default=None,
-                   help="派发话术里的会话句柄（handle=N）：与本次实际写入的会话"
-                        "不一致就直接报错，不给则不校验")
+    s.add_argument("--handle", type=str, default=None,
+                   help="派发话术里的会话句柄（start 返回的 handle 字段原样，"
+                        "形如 N 或 N:owner_token）：与本次写入的会话不一致、"
+                        "或属主 token 不匹配就直接报错；带属主校验的会话必须给")
 
     # ★ 勾 checklist：一个验证点勾一次，证据自动绑当下这一帧。
     #
@@ -1162,9 +1228,10 @@ def main() -> None:
     s.add_argument("--reversal-why", default="", dest="reversal_why",
                    help="上次 FAIL 这次判 PASS 时必填：为什么翻转的真 PASS 自检理由")
     s.add_argument("--id", type=int, default=None, help="指定会话（默认当前）")
-    s.add_argument("--handle", type=int, default=None,
-                   help="派发话术里的会话句柄（handle=N）：与本次实际写入的会话"
-                        "不一致就直接报错，不给则不校验")
+    s.add_argument("--handle", type=str, default=None,
+                   help="派发话术里的会话句柄（start 返回的 handle 字段原样，"
+                        "形如 N 或 N:owner_token）：与本次写入的会话不一致、"
+                        "或属主 token 不匹配就直接报错；带属主校验的会话必须给")
 
     # ★ 批量记断言：一次调用写多条
     #
@@ -1187,9 +1254,10 @@ def main() -> None:
                    help="上次 FAIL 这次含 PASS 时必填：为什么翻转的真 PASS 自检理由"
                         "（与 finding 同一套用例级翻转闸门）")
     s.add_argument("--id", type=int, default=None, help="指定会话（默认当前）")
-    s.add_argument("--handle", type=int, default=None,
-                   help="派发话术里的会话句柄（handle=N）：与本次实际写入的会话"
-                        "不一致就直接报错，不给则不校验")
+    s.add_argument("--handle", type=str, default=None,
+                   help="派发话术里的会话句柄（start 返回的 handle 字段原样，"
+                        "形如 N 或 N:owner_token）：与本次写入的会话不一致、"
+                        "或属主 token 不匹配就直接报错；带属主校验的会话必须给")
 
     s = sub.add_parser("finish")
     s.add_argument("--status", required=True, choices=STATUSES)
@@ -1206,9 +1274,10 @@ def main() -> None:
                    help="（兼容用，收下忽略）设备 serial；finish 不连设备")
     s.add_argument("--id", type=int, default=None,
                    help="收尾指定会话（不给就收尾当前会话）")
-    s.add_argument("--handle", type=int, default=None,
-                   help="派发话术里的会话句柄（handle=N）：与本次实际写入的会话"
-                        "不一致就直接报错，不给则不校验")
+    s.add_argument("--handle", type=str, default=None,
+                   help="派发话术里的会话句柄（start 返回的 handle 字段原样，"
+                        "形如 N 或 N:owner_token）：与本次写入的会话不一致、"
+                        "或属主 token 不匹配就直接报错；带属主校验的会话必须给")
     s.add_argument("--ack-crash", action="store_true", dest="ack_crash",
                    help="summary 里的崩溃字样属误报（库里 0 个 crash 事件时判 PASS 才需要）。"
                         "ack 会作为事件落库，可审计")
@@ -1424,9 +1493,12 @@ def main() -> None:
         os.environ["ANDROID_TEST_RECORD"] = str(_rec)
         print(json.dumps({"record_dir": str(_rec)}, ensure_ascii=False))
 
+        # ★ A1 会话属主：token 在本进程生成、只随本 stdout 输出一次。
+        #   此后设备调用句柄 = f"{sid}:{token}"；check/finish 的 --handle 同值。
+        owner_token = secrets.token_hex(8)
         sid = db.start_session(title, user_input, args.device,
                                kind="diag" if args.diag else "test",
-                               run_id=_rec.name)
+                               run_id=_rec.name, owner_token=owner_token)
         # ★ 写入侧也要按设备走。以前 start 不带 serial（写机器级 current_session），
         #   收尾却按 serial 去清（clear_current(sid, serial=row["device"])）——两头根本
         #   不是同一个文件，机器级那份没人清，盘上就留下一条指向已收尾会话的
@@ -1437,8 +1509,10 @@ def main() -> None:
         #   校验两件事 —— 会话还开着吗、它自己的运行目录是哪个；任一不成立就地
         #   报错、不碰设备、不落证据。运行目录的归属只有 `sessions.run_id` 一个
         #   来源，磁盘上不再有任何"当前目录"指针。
-        print(json.dumps({"sid": sid, "handle": str(sid),
-                          "note": "每次设备调用带 handle=这个sid；会话收尾后句柄即失效"},
+        print(json.dumps({"sid": sid, "handle": f"{sid}:{owner_token}",
+                          "owner_token": owner_token,
+                          "note": "每次设备调用带 handle=这个handle字段原样（sid:owner_token）；"
+                                  "check/finish 的 --handle 同值；会话收尾后句柄即失效"},
                          ensure_ascii=False))
         # ★ 清单 #28：会话已经建好、指针已写，此后任何一步抛异常都会留下
         #   一个没人收尾的 running 会话 + 一条指向它的僵尸指针（并且占着设备）。

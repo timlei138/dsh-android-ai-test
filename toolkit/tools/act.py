@@ -212,6 +212,12 @@ def main() -> None:
     s.add_argument("--from", dest="src", required=True, help="x1,y1")
     s.add_argument("--to", dest="dst", required=True, help="x2,y2")
     s.add_argument("--dur", type=int, default=300, help="毫秒，默认 300")
+    # ★ B3 修（2026-12-25）：连续翻页需求真实存在（多个会话被迫多次调用
+    #   或改用 multi_stage_swipe 绕过）；与 tap 的 --repeat/--gap 同口径。
+    s.add_argument("--repeat", type=int, default=1,
+                   help="重复同一滑动的次数（连续翻页用），默认 1")
+    s.add_argument("--gap", type=int, default=120,
+                   help="repeat 时每次滑动间隔毫秒，默认 120")
     s.add_argument("--via", default=None)
     s.add_argument("--why", default=None)
     s.add_argument("--watch", default=None)
@@ -351,8 +357,17 @@ def _run_action(args, d, swipe_spec, perm_inline, via, why, paths,
         elif args.action == "swipe":
             x1, y1 = xy(args.src)
             x2, y2 = xy(args.dst)
-            timed_call("action", d.swipe, x1, y1, x2, y2, args.dur / 1000)
+            # ★ B3：--repeat 连滑（连续翻页），与 tap 同口径
+            repeat = getattr(args, "repeat", 1) or 1
+            gap = getattr(args, "gap", 120) or 0
+            for i in range(repeat):
+                if i:
+                    time.sleep(gap / 1000)
+                timed_call("action", d.swipe, x1, y1, x2, y2, args.dur / 1000)
             action = {"type": "swipe", "from": [x1, y1], "to": [x2, y2], "dur_ms": args.dur}
+            if repeat > 1:
+                action["repeat"] = repeat
+                action["gap_ms"] = gap
         elif args.action == "drag":
             x1, y1 = xy(args.src)
             x2, y2 = xy(args.dst)
@@ -401,6 +416,9 @@ def _run_action(args, d, swipe_spec, perm_inline, via, why, paths,
                   + ("（追加）" if getattr(args, "append", False) else ""))
     elif args.action == "swipe":
         detail = f"滑动 {args.src} → {args.dst}"
+        _srep = getattr(args, "repeat", 1) or 1
+        if _srep > 1:
+            detail += f" ×{_srep}"
     elif args.action == "drag":
         detail = f"拖动 {args.src} → {args.dst}"
     elif args.action == "multi_stage_swipe":

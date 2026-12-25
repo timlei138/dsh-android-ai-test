@@ -1363,10 +1363,14 @@ def log_auto(kind: str, tool: str, detail: str, data: dict | None = None,
              started_at: str | None = None) -> int | None:
     """Persist an event or explicitly stop; an executed action must not be replayed."""
     sid = None
+    # ★ A2 修（2026-12-25）：stage 原来硬编码 "event_write"，#919/#933 的
+    #   recursion 事故里 sid=None 说明炸点在会话解析阶段，硬编码字段误导排查。
+    _stage = "resolve_session"
     try:
         from db import current_session, get_db
         sid = current_session()
         if sid:
+            _stage = "event_write"
             with stage("event_write"):
                 eid = get_db().log_event(
                     sid, kind, tool, detail,
@@ -1378,21 +1382,27 @@ def log_auto(kind: str, tool: str, detail: str, data: dict | None = None,
             return eid
         return None
     except (OSError, ValueError, TypeError, RuntimeError, sqlite3.Error) as error:
+        import traceback as _tb
         payload = {
             "recording_failed": True, "call_id": CALL_ID, "session_id": sid,
-            "stage": "event_write", "error": str(error),
+            "stage": _stage, "error": str(error),
+            # ★ A2：异常类型 + 完整调用栈落盘。RecursionError 的最深（重复）
+            #   帧在栈尾，保留末 4000 字符足够定位循环点。
+            "error_type": type(error).__name__,
+            "traceback": _tb.format_exc()[-4000:],
             "action_may_have_executed": runtime.EXECUTION_STATE != "not_executed",
             "evidence": evidence,
             "hint": "Do not replay actions. Preserve evidence and resolve incomplete recording.",
         }
-        if sid is not None:
-            try:
-                directory = STORAGE_DIR / "recording_errors" / str(sid)
-                directory.mkdir(parents=True, exist_ok=True)
-                (directory / f"{CALL_ID}.json").write_text(
-                    json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-            except OSError as marker_error:
-                payload["marker_error"] = str(marker_error)
+        # sid=None 时原来完全不落盘（#919/#933 事后无物证可查）→ 归入 _no_session。
+        _err_dir = str(sid) if sid is not None else "_no_session"
+        try:
+            directory = STORAGE_DIR / "recording_errors" / _err_dir
+            directory.mkdir(parents=True, exist_ok=True)
+            (directory / f"{CALL_ID}.json").write_text(
+                json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        except OSError as marker_error:
+            payload["marker_error"] = str(marker_error)
         print(f"Recording failed: {error}", file=sys.stderr)
         emit(False, payload)
         raise SystemExit(1)
@@ -1995,16 +2005,34 @@ def _set_handle_env(raw) -> None:
     没带句柄时什么都不做：归属退到 `storage/current_session` 里那个会话号
     （人工在终端上直接跑工具时的默认落点），同样由库派生运行目录。
     """
-    text = str(raw).strip().lstrip("#")
+    text = str(raw).strip()
+    tok = None
+    if ":" in text:                      # 属主句柄：`sid:owner_token`
+        head, _, tail = text.partition(":")
+        text, tok = head.strip(), (tail.strip() or None)
+    text = text.lstrip("#")
     if not text.isdigit():
-        _reject_handle(f"句柄「{raw}」不是会话编号：`--handle` 只收 session.py start "
-                       f"返回的 sid（纯数字）", raw)
+        _reject_handle(f"句柄「{raw}」不是会话句柄：`--handle` 只收 session.py start "
+                       f"返回的 handle（`sid` 或 `sid:owner_token`）", raw)
         return
     sid = int(text)
     from db import get_db, run_dir_path
     row = get_db().get_session(sid) or {}
     if not row:
         _reject_handle(f"句柄 #{sid} 在库里不存在（会话没建起来，或编号拿错了）", raw)
+    # ★ A1 会话属主校验（2026-12-24 #983 双写事故）：这条会话带 owner_token 时，
+    #   句柄必须带**匹配的** token。token 只在 start 的 stdout 里出现过一次，
+    #   只有开启这条会话的进程拿得到 —— 主 Agent/别的执行者从库里、队列文件、
+    #   日志里只能看到 sid，凭裸 sid 接管写库的路从此堵死。
+    #   旧会话（owner_token 为 NULL）不校验，行为与从前完全一致。
+    want = row.get("owner_token")
+    if want and tok != want:
+        _reject_handle(
+            f"会话 #{sid} 开了属主校验：句柄必须是它自己 start 返回的 "
+            f"`sid:owner_token`（token 只出现在开启这条会话那次 start 的输出里）。"
+            f"当前句柄{'没带 token' if not tok else '的 token 不匹配'} → 本次调用被拒，"
+            f"不碰设备、证据不落任何会话。你不是这条会话的执行者就别接管它 —— "
+            f"停手把本条报错原样报回主 Agent；主 Agent 的清理路径是 reap / abandon", raw)
     status = row.get("status")
     if status != "running":
         _reject_handle(f"会话 #{sid} 已不在运行中（status={status}，"
@@ -2152,8 +2180,9 @@ def _reject_handle(msg: str, raw: str | None) -> None:
     except OSError:
         pass  # 旁路台账，写不进也不能盖掉报错本身
     print(json.dumps({"ok": False, "handle_rejected": True, "error": msg,
-                      "hint": ("先 `session.py start --case <编号>` 拿新 sid，"
-                               "之后每次设备调用都带 handle=<新 sid>")},
+                      "hint": ("先 `session.py start` 拿新会话，取输出里的 "
+                               "`handle` 字段（`sid:owner_token` 整串），之后每次"
+                               "设备调用都带 --handle <handle 原样>")},
                      ensure_ascii=False))
     raise SystemExit(2)
 

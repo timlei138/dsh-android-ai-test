@@ -32,6 +32,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sqlite3
 import sys
 import tempfile
@@ -97,7 +98,11 @@ def _existing_ids(serial: str) -> set[str]:
 
 def cmd_build(args: argparse.Namespace) -> int:
     serial = _safe_serial(args.serial)
-    cases = [c.strip() for c in args.cases.split(",") if c.strip()]
+    # ★ A3-#7 修（2026-12-25）：按逗号**或空白**拆分 —— 原来只按逗号拆，
+    #   调用方传空格分隔串（paste -sd' '）时整串被当成一个巨型编号，
+    #   115 条全变 "(未在 … 找到 …)" 占位行，且占位串里的空格撑坏
+    #   队列文件的空格分列格式（_read_rows 按 split() 读）。
+    cases = [c.strip() for c in re.split(r"[,\s]+", args.cases) if c.strip()]
     if not cases:
         raise ValueError("--cases 为空")
     # 找到每个编号对应的用例文件名（<pkg>_<中文名>_<编号>.md）
@@ -114,7 +119,9 @@ def cmd_build(args: argparse.Namespace) -> int:
     for cid in cases:
         if cid in have:
             continue
-        fname = lookup.get(cid, f"(未在 {args.pkg} 找到 {cid})")
+        # 占位文件名**不能含空格**：队列行按空格分列（todo <cid> <fname>）。
+        fname = lookup.get(cid, f"(未在{args.pkg}找到{cid})")
+        fname = "_".join(fname.split())
         rows.append(["todo", cid, fname])
         have.add(cid)
         added.append(cid)
@@ -215,9 +222,52 @@ def cmd_mark(args: argparse.Namespace) -> int:
     if state == "doing":
         rows[hit] = ["doing", cid, fname, str(int(time.time()))]
     elif state == "done":
-        status = args.status or "UNKNOWN"
-        sid = args.session or "-"
-        rows[hit] = ["done", cid, fname, status, sid]
+        status = (args.status or "UNKNOWN").upper()
+        sid_raw = args.session or "-"
+        sid_num = sid_raw.lstrip("#")
+        # ★ A3 核库（2026-12-24）：done 的三样东西必须与库里对上 ——
+        #   会话号真实存在、归属本设备、结论等于 sessions.status。
+        #   起因：#983 双写事故里，一条**假回报**被照单 mark done（当时会话才
+        #   建 14 秒、findings=0），队列从此与事实脱钩。mark 是队列唯一写入口，
+        #   在这里挡住，比每个调用方自觉可靠。
+        #   有意差异（如会话被看门狗收成 ERROR、用例结论以 findings 为准）走
+        #   --override "<理由>"：理由写进行尾留痕（verify 仍会如实列 mismatch）。
+        problems = []
+        if not sid_num.isdigit():
+            problems.append(f"会话号「{sid_raw}」不是数字：done 必须带执行者回报的真实会话号")
+        else:
+            dbrow = None
+            if DB.exists():
+                con = sqlite3.connect(f"file:{DB.as_posix()}?mode=ro", uri=True)
+                con.row_factory = sqlite3.Row
+                try:
+                    dbrow = con.execute(
+                        "SELECT id,status,device FROM sessions WHERE id=?",
+                        (int(sid_num),)).fetchone()
+                finally:
+                    con.close()
+            else:
+                problems.append(f"数据库不存在：{DB}，无法核库")
+            if DB.exists() and dbrow is None:
+                problems.append(f"会话 #{sid_num} 不在库里：done 的会话号必须真实存在")
+            elif dbrow is not None:
+                if dbrow["device"] not in (None, "", serial):
+                    problems.append(f"会话 #{sid_num} 归属设备 {dbrow['device']} ≠ 本道 {serial}")
+                if dbrow["status"] != status:
+                    problems.append(f"结论不一致：mark 的是 {status}，库里 #{sid_num} 是 {dbrow['status']}")
+        if problems and not args.override:
+            print(json.dumps({
+                "serial": serial, "case": cid, "state": "done", "ok": False,
+                "problems": problems,
+                "hint": ("mark done 现在核库：会话号须真实存在、归属本设备、结论等于库里 "
+                         "sessions.status。确认差异是有意的，加 --override \"<理由>\" 重发；"
+                         "理由会写进队列行留痕。")}, ensure_ascii=False, indent=2))
+            return 1
+        newrow = ["done", cid, fname, status, "#" + sid_num if sid_num.isdigit() else sid_raw]
+        if problems:
+            why = "_".join(str(args.override).split()) or "override未给理由"
+            newrow.append("override:" + why)
+        rows[hit] = newrow
     elif state == "hold":
         rows[hit] = ["hold", cid, fname, args.status or "held"]
     elif state == "todo":
@@ -328,6 +378,8 @@ def main() -> int:
     m.add_argument("state", choices=("todo", "doing", "done", "hold"))
     m.add_argument("status", nargs="?", default=None, help="done: PASS/FAIL；hold: 原因")
     m.add_argument("session", nargs="?", default=None, help="done: #会话号")
+    m.add_argument("--override", default=None,
+                   help="done 核库不过但确认是有意差异时给理由（写进行尾留痕）")
     m.set_defaults(func=cmd_mark)
 
     v = sub.add_parser("verify")
