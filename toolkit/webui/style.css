@@ -89,9 +89,7 @@ body {
   width: 100%; max-width: 1256px; height: 60px; margin: 0 auto; padding: 0 28px;
   display: flex; align-items: center; gap: 28px;
 }
-.brand { display: flex; align-items: center; flex: none; }
-.brand-name { font-size: 15px; font-weight: 650; letter-spacing: 0; white-space: nowrap; }
-.topnav { display: flex; align-items: stretch; gap: 2px; flex: 1; min-width: 0; height: 100%; }
+.topnav { display: flex; align-items: stretch; gap: 2px; flex: 1; min-width: 0; height: 100%; padding-left: 20px; }
 .nav-item {
   position: relative; display: inline-flex; align-items: center; height: 100%; padding: 0 14px;
   border-radius: 0; font-size: 13px; font-weight: 500; color: var(--muted); cursor: pointer;
@@ -702,5 +700,4 @@ select:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px var(--
   .kb-list { width: 100%; flex-direction: row; overflow-x: auto; overflow-y: hidden; }
   .kb-list .card { flex: none; }
   .kb-editor textarea { min-height: 50vh; }
-  .brand-name { display: none; }
 }
