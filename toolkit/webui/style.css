@@ -215,23 +215,34 @@ select:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px var(--
 
 /* ── 仪表盘 ─────────────────────────────────────────────────── */
 .dash-top {
-  display: grid; grid-template-columns: minmax(190px, .82fr) minmax(240px, 1.15fr) minmax(300px, 1.35fr);
+  display: grid; grid-template-columns: 210px minmax(210px, 1fr) minmax(300px, 1.2fr);
   align-items: stretch;
 }
 .dash-seg { display: flex; flex-direction: column; min-width: 0; padding: 4px 24px; }
-.dash-seg.seg-count { padding-left: 2px; justify-content: center; }
+.dash-seg.seg-stat { padding-left: 2px; }
 .dash-seg + .dash-seg { border-left: 1px solid var(--border); }
 .dash-seg .seg-label { font-size: 12.5px; font-weight: 500; color: var(--muted); margin-bottom: 6px; }
-.seg-count .big-num {
-  font-size: 46px; font-weight: 650; line-height: 1.02; letter-spacing: -.025em;
-  color: var(--text); font-variant-numeric: tabular-nums;
+.stat-list { display: flex; flex-direction: column; justify-content: center; flex: 1; min-height: 0; }
+.stat-row {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
+  padding: 7px 0; border-bottom: 1px dashed color-mix(in srgb, var(--border) 80%, transparent);
+  font-size: 13px;
 }
-.seg-count .big-rate { margin-top: 10px; font-size: 13px; color: var(--muted); }
-.seg-count .big-rate b { font-size: 17px; font-weight: 650; letter-spacing: -.01em; }
-.big-rate.lv-a b, .big-rate.lv-b b { color: var(--pass); }
-.big-rate.lv-c b { color: var(--warn); }
-.big-rate.lv-d b { color: var(--fail); }
+.stat-row:last-child { border-bottom: 0; }
+.stat-k { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: 12.5px; }
+.stat-k i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex: none; }
+.stat-v { font-size: 17px; font-weight: 650; color: var(--text); font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.stat-row.stat-total { padding-bottom: 9px; }
+.stat-row.stat-total .stat-v { font-size: 24px; }
+.stat-row.stat-rate { margin-top: 4px; padding-top: 10px; border-top: 1px solid var(--border); }
+.stat-row.stat-rate .stat-k { color: var(--text); font-weight: 550; }
+.stat-row.stat-rate .stat-v { font-size: 20px; }
+.stat-row.stat-rate.lv-a .stat-v, .stat-row.stat-rate.lv-b .stat-v { color: var(--pass); }
+.stat-row.stat-rate.lv-c .stat-v { color: var(--warn); }
+.stat-row.stat-rate.lv-d .stat-v { color: var(--fail); }
 .chart-mid { width: 100%; height: 272px; flex: 1; min-height: 0; }
+/* 中间环形图：无文字图例后环可撑满整列高度 */
+.chart-donut { width: 100%; height: 272px; flex: 1; min-height: 0; }
 .chart-legend-note {
   display: flex; flex-wrap: wrap; gap: 14px; justify-content: flex-start;
   margin-top: 8px; font-size: 12px; color: var(--muted);
@@ -682,12 +693,12 @@ select:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px var(--
 
 /* ── 自适应 ─────────────────────────────────────────────────── */
 @media (max-width: 960px) {
-  .dash-top { grid-template-columns: 1fr 1fr; }
-  .dash-seg.seg-count { grid-column: 1 / -1; padding: 2px 2px 16px; margin-bottom: 16px; border-bottom: 1px solid var(--border); }
+  .dash-top { grid-template-columns: minmax(180px, 210px) 1fr; }
+  .dash-seg.seg-stat { padding: 2px 2px 16px; border-bottom: 1px solid var(--border); }
   .dash-seg + .dash-seg { border-left: 0; }
-  .dash-seg.seg-pie { padding-left: 2px; }
-  .dash-seg.seg-bar { border-left: 1px solid var(--border); }
-  .chart-mid { height: 240px; }
+  .dash-seg.seg-pie { padding-left: 18px; border-left: 1px solid var(--border); }
+  .dash-seg.seg-bar { grid-column: 1 / -1; padding: 16px 2px 2px; border-top: 1px solid var(--border); }
+  .chart-mid, .chart-donut { height: 240px; }
 }
 @media (max-width: 820px) {
   .topbar-inner { gap: 14px; padding: 0 16px; }
