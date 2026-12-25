@@ -355,8 +355,15 @@ async function viewDashboard() {
         </div>
         <div class="dash-seg seg-pie">
           <div class="seg-label">用例整体成功情况</div>
-          <div id="chart-cases" class="chart-mid"></div>
-          <div class="chart-legend-note" id="chart-note"></div>
+          <div class="pie-body">
+            <div id="chart-cases" class="chart-mid"></div>
+            <div class="pie-stats">
+              <div class="pie-row"><span class="pk"><i style="background:var(--pass)"></i>成功</span><span class="pv">${pass}</span></div>
+              <div class="pie-row"><span class="pk"><i style="background:var(--fail)"></i>失败</span><span class="pv">${fail}</span></div>
+              <div class="pie-row"><span class="pk"><i style="background:var(--blocked)"></i>阻断</span><span class="pv">${blocked}</span></div>
+              <div class="pie-row"><span class="pk"><i style="background:var(--muted)"></i>未执行</span><span class="pv">${neverRun}</span></div>
+            </div>
+          </div>
         </div>
         <div class="dash-seg seg-bar">
           <div class="seg-label">最近三天成功 / 失败</div>
@@ -424,12 +431,6 @@ async function viewDashboard() {
     }],
   });
   dashCharts.push(c1);
-  $("#chart-note").innerHTML = `
-    <span class="lg"><i style="background:${C.pass}"></i>成功 ${pass}</span>
-    <span class="lg"><i style="background:${C.fail}"></i>失败 ${fail}</span>
-    <span class="lg"><i style="background:${C.blocked}"></i>阻断 ${blocked}</span>
-    <span class="lg"><i style="background:${C.other}"></i>未执行 ${neverRun}</span>`;
-
   // ② 柱状图：最近三天成功 / 失败次数（横轴=日期，悬停显示成功/失败/成功率）
   const c2 = echarts.init($("#chart-rate"));
   // 纵坐标只标 3 档：0 / 平均值 / 平均值×2。
