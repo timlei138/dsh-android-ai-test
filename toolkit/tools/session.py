@@ -300,7 +300,7 @@ def _sid_or_exit(db, args, *, empty_hint: str = "") -> int:
     if not sid:
         raise SystemExit(empty_hint or
                          "没有进行中的会话，先 session.py start（或用 --id 指定）")
-    _row = db.get_session(sid)
+    _row = db.get_session_row(sid)  # 属主校验要 owner_token：走轻量原始行
     if _row is None:
         if src != "pointer":
             raise SystemExit(

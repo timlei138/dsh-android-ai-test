@@ -118,7 +118,7 @@ def test_missing_and_bad_handle():
         code, out = _rejection(lambda: common._set_handle_env(999999))
         check("库里没有的编号被拒", code == 2 and "在库里不存在" in out, out[:160])
         code, out = _rejection(lambda: common._set_handle_env("abc"))
-        check("非数字句柄被拒（且不当成会话号）", code == 2 and "不是会话编号" in out, out[:160])
+        check("非数字句柄被拒（且不当成会话号）", code == 2 and "不是会话句柄" in out, out[:160])
         sid, rec = _open_case("hash")
         common._set_handle_env(f"#{sid}")
         check("句柄写成 `#42` 也认（剥掉前缀）",

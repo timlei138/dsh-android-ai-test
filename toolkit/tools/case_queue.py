@@ -237,23 +237,36 @@ def cmd_mark(args: argparse.Namespace) -> int:
             problems.append(f"会话号「{sid_raw}」不是数字：done 必须带执行者回报的真实会话号")
         else:
             dbrow = None
+            db_err = None
             if DB.exists():
                 con = sqlite3.connect(f"file:{DB.as_posix()}?mode=ro", uri=True)
                 con.row_factory = sqlite3.Row
                 try:
-                    dbrow = con.execute(
-                        "SELECT id,status,device FROM sessions WHERE id=?",
-                        (int(sid_num),)).fetchone()
+                    # 列探测后按需拼 SELECT：异形库缺 status/device 列时只跳过
+                    # 对应核对（verify 会如实报「无法核对」），mark 自己不崩。
+                    cols = {r[1] for r in con.execute("PRAGMA table_info(sessions)")}
+                    if {"id"} <= cols:
+                        sel = ("id" + (",status" if "status" in cols else "")
+                               + (",device" if "device" in cols else ""))
+                        dbrow = con.execute(
+                            f"SELECT {sel} FROM sessions WHERE id=?",
+                            (int(sid_num),)).fetchone()
+                    else:
+                        db_err = "库里没有可用的 sessions 表，无法核库"
+                except sqlite3.Error as e:
+                    db_err = f"核库失败：{e}"
                 finally:
                     con.close()
             else:
                 problems.append(f"数据库不存在：{DB}，无法核库")
-            if DB.exists() and dbrow is None:
+            if db_err:
+                problems.append(db_err)
+            elif DB.exists() and dbrow is None:
                 problems.append(f"会话 #{sid_num} 不在库里：done 的会话号必须真实存在")
             elif dbrow is not None:
-                if dbrow["device"] not in (None, "", serial):
+                if "device" in dbrow.keys() and dbrow["device"] not in (None, "", serial):
                     problems.append(f"会话 #{sid_num} 归属设备 {dbrow['device']} ≠ 本道 {serial}")
-                if dbrow["status"] != status:
+                if "status" in dbrow.keys() and dbrow["status"] != status:
                     problems.append(f"结论不一致：mark 的是 {status}，库里 #{sid_num} 是 {dbrow['status']}")
         if problems and not args.override:
             print(json.dumps({

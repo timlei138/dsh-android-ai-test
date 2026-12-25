@@ -2017,7 +2017,9 @@ def _set_handle_env(raw) -> None:
         return
     sid = int(text)
     from db import get_db, run_dir_path
-    row = get_db().get_session(sid) or {}
+    # ★ A1（2026-12-25）：属主校验走 get_session_row —— get_session 是展示
+    #   读路径，已剥 owner_token；这里要的就是 token，别改回去。
+    row = get_db().get_session_row(sid) or {}
     if not row:
         _reject_handle(f"句柄 #{sid} 在库里不存在（会话没建起来，或编号拿错了）", raw)
     # ★ A1 会话属主校验（2026-12-24 #983 双写事故）：这条会话带 owner_token 时，

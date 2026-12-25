@@ -215,7 +215,8 @@ def test_handle_mismatch(real_sid):
     blob = _blob(r)
     check("--handle 不再是 unrecognized 参数", "unrecognized" not in blob, blob[:250])
     check("--handle 与实际会话不符 → 非零退出", r.returncode != 0, blob[:250])
-    check("报错点明「句柄不符」", "句柄" in blob, blob[:250])
+    # 6911c68 起报错口径是「--handle 给错了？」（不再单独说「句柄」二字）
+    check("报错点明「句柄不符」", "句柄" in blob or "--handle 给错了" in blob, blob[:250])
     d = _opendb()
     check("不符时一个字都没写进会话", (d.findings_of(real_sid) or []) == [],
           d.findings_of(real_sid))
