@@ -348,37 +348,15 @@ async function viewDashboard() {
 
     <div class="panel">
       <div class="dash-top">
-        <div class="dash-seg seg-stat">
-          <div class="seg-label">用例整体成功情况</div>
-          <div class="stat-list">
-            <div class="stat-row stat-total">
-              <span class="stat-k">用例总数</span>
-              <span class="stat-v">${total}</span>
-            </div>
-            <div class="stat-row">
-              <span class="stat-k"><i style="background:var(--pass)"></i>成功</span>
-              <span class="stat-v">${pass}</span>
-            </div>
-            <div class="stat-row">
-              <span class="stat-k"><i style="background:var(--fail)"></i>失败</span>
-              <span class="stat-v">${fail}</span>
-            </div>
-            <div class="stat-row">
-              <span class="stat-k"><i style="background:var(--blocked)"></i>阻断</span>
-              <span class="stat-v">${blocked}</span>
-            </div>
-            <div class="stat-row">
-              <span class="stat-k"><i style="background:var(--muted)"></i>未执行</span>
-              <span class="stat-v">${neverRun}</span>
-            </div>
-            <div class="stat-row stat-rate ${rateLevel(runPct, total)}">
-              <span class="stat-k">整体成功率</span>
-              <span class="stat-v">${runPct}%</span>
-            </div>
-          </div>
+        <div class="dash-seg seg-count">
+          <div class="seg-label">用例总数</div>
+          <div class="big-num">${total}</div>
+          <div class="big-rate ${rateLevel(runPct, total)}">整体成功率 <b>${runPct}%</b></div>
         </div>
         <div class="dash-seg seg-pie">
-          <div id="chart-cases" class="chart-donut"></div>
+          <div class="seg-label">用例整体成功情况</div>
+          <div id="chart-cases" class="chart-mid"></div>
+          <div class="chart-legend-note" id="chart-note"></div>
         </div>
         <div class="dash-seg seg-bar">
           <div class="seg-label">最近三天成功 / 失败</div>
@@ -425,7 +403,7 @@ async function viewDashboard() {
   const C = { pass: cssVar("--pass", "#12805a"), fail: cssVar("--fail", "#cf3f3f"), blocked: cssVar("--blocked", "#7350c9"), other: cssVar("--muted", "#98a1b5") };
   const TXT = cssVar("--text", "#171b26"), MUTED = cssVar("--muted", "#6b7488"), BORDER = cssVar("--border", "#e5e8ee"), CARD = cssVar("--card", "#ffffff");
 
-  // ① 环形图：用例整体成功情况（左侧数字列已完成计数，环内仅显示成功率，图例交给左列）
+  // ① 环形图：用例整体成功情况
   const pie = [
     { name: "成功", value: pass, itemStyle: { color: C.pass } },
     { name: "失败", value: fail, itemStyle: { color: C.fail } },
@@ -436,8 +414,9 @@ async function viewDashboard() {
   c1.setOption({
     tooltip: { trigger: "item", formatter: "{b}: {c} ({d}%)", backgroundColor: CARD, borderColor: BORDER, textStyle: { color: TXT } },
     series: [{
-      type: "pie", radius: ["64%", "88%"], center: ["50%", "50%"],
+      type: "pie", radius: ["56%", "80%"], center: ["50%", "50%"],
       itemStyle: { borderColor: CARD, borderWidth: 2 },
+      // 计数交给下方图例展示：不在环外甩标签，避免窄列里文字互相挤压。
       label: { show: false },
       labelLine: { show: false },
       emphasis: { scale: true, scaleSize: 4 },
@@ -445,6 +424,12 @@ async function viewDashboard() {
     }],
   });
   dashCharts.push(c1);
+  $("#chart-note").innerHTML = `
+    <span class="lg"><i style="background:${C.pass}"></i>成功 ${pass}</span>
+    <span class="lg"><i style="background:${C.fail}"></i>失败 ${fail}</span>
+    <span class="lg"><i style="background:${C.blocked}"></i>阻断 ${blocked}</span>
+    <span class="lg"><i style="background:${C.other}"></i>未执行 ${neverRun}</span>`;
+
   // ② 柱状图：最近三天成功 / 失败次数（横轴=日期，悬停显示成功/失败/成功率）
   const c2 = echarts.init($("#chart-rate"));
   // 纵坐标只标 3 档：0 / 平均值 / 平均值×2。
