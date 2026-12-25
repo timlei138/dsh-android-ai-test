@@ -45,10 +45,9 @@ const THEME_ICONS = {
 function syncThemeButtons(mode) {
   const dark = (mode || getTheme()) === "dark";
   $$("[data-theme-toggle]").forEach(b => {
-    b.innerHTML = (dark ? THEME_ICONS.sun : THEME_ICONS.moon) + `<span>${dark ? "浅色" : "深色"}</span>`;
+    b.innerHTML = dark ? THEME_ICONS.sun : THEME_ICONS.moon;
     b.title = dark ? "切换到浅色主题" : "切换到深色主题";
     b.setAttribute("aria-label", b.title);
-    b.setAttribute("aria-pressed", String(dark));
   });
 }
 function setTheme(mode) {
@@ -345,7 +344,7 @@ async function viewDashboard() {
   });
 
   main.innerHTML = `
-    <h1>仪表盘</h1>
+    <h1>概览</h1>
 
     <div class="panel">
       <div class="dash-top">

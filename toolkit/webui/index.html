@@ -3,26 +3,22 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Android AI 测试台</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='7' fill='%233459e6'/%3E%3Cpath d='M6.5 12.5l3.6 3.6 7.4-7.4' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <title>Android 测试台</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%230b57d0'/%3E%3Cpath d='M7 9h10M7 15h10' stroke='%23fff' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="static/style.css">
 </head>
 <body>
   <!-- 首屏加载动画：echarts 按需加载后首屏即可交互；此层在首次视图渲染完成后淡出 -->
   <div id="splash" aria-hidden="true">
     <div class="splash-box">
-      <div class="splash-brand">AI 测试台</div>
-      <div class="splash-bar"><i></i></div>
+      <div class="splash-dots"><i></i><i></i><i></i><i></i></div>
+      <div class="splash-brand">正在加载</div>
     </div>
   </div>
   <header id="topbar">
     <div class="topbar-inner">
       <div class="brand">
-        <span class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
-        </span>
-        <span class="brand-name">AI 测试台</span>
-        <span class="brand-sub">Android</span>
+        <span class="brand-name">Android 测试台</span>
       </div>
       <nav class="topnav" aria-label="主导航">
         <a class="nav-item active" data-view="dashboard">仪表盘</a>
@@ -31,7 +27,7 @@
         <a class="nav-item" data-view="knowledge">知识库</a>
         <a class="nav-item" data-view="vision">视觉模型</a>
       </nav>
-      <button type="button" class="theme-toggle" data-theme-toggle title="切换浅色/深色主题" aria-label="切换浅色/深色主题"></button>
+      <button type="button" class="icon-btn" data-theme-toggle title="切换浅色/深色主题" aria-label="切换浅色/深色主题"></button>
     </div>
   </header>
   <main id="main"></main>
