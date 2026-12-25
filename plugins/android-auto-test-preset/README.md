@@ -21,7 +21,7 @@
 | 能力 | 有没有 | 用来干什么 |
 |---|---|---|
 | `subagent`（只能派 `android-executor`，`maxDepth: 1`） | ✅ | 派发，一条用例一个执行者 |
-| `bash` | ✅（可后台） | 只跑：`session.py doctor / devices / list / stats / reap --dry-run`、`case_queue.py`、起 `webui.py`。**不 `start` / `finish`** |
+| `bash` | ✅（可后台） | 只跑：`session.py doctor / devices / list / stats / reap --dry-run`、`case_queue.py`。**不 `start` / `finish`** |
 | 只读文件（read / glob / grep） | ✅ | 读用例 md、SKILL、看运行产物；`write` / `edit` 关闭 |
 | skill | ✅ | 先加载 `android-case-check` 再派发 |
 | `android_*` 工具 | **只有 `android_env`、`android_read_file`** | 工具检查、读用例原文。其余 9 个（act / observe / state / gesture / system / read / vision / layout_check / perm）**按名字关掉**（`android-tools` 的 `enabledTools`） |

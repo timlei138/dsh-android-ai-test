@@ -1,7 +1,0 @@
-AC-05 02 file created check @ 2026-12-24T09:07:04.732Z
-path: D:\dsh\share_v2\toolkit\assets\cases\com.accept.demo
-exists: true
-files:
-com.accept.demo_控制台验收_9001.md | 34 bytes | mtime 2026-12-24T09:06:35.093Z | sha256 40823b99546eecf9fabc194c063c35143dfcd8ccfea5dbb7a1d80b654b43359e
-# 验收临时用例
-验收测试

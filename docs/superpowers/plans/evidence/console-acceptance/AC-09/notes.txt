@@ -1,8 +1,0 @@
-AC-09 视觉模型配置（保存/掩码/哈希不变 + 可选测试连接）—— 实测 PASS（Via 2026-12-24 17:51–17:54 +08:00）
-1) 备份：D:\dsh\share_v2\toolkit\storage\vision.json (125 B, mtime 2026-12-24 16:53:02) → AC-09\vision.json.bak；sha256=c6e72f5d47b8c79939911964b2ef1926224a76e1697b6d8e72e37b13960bfcdc；字段 base_url="https://api.deepseek.com"(24)、model="deepseek-flash"(14)、api_key 长度 35（只记长度/哈希，不落明文）（02-vision-json-before.txt）。
-2) 打开测试控制台 → 视觉模型（03? 初始页已有 AC-09\01-vision-page-initial.png，本次 01-vision-page.png）。UIA：Edit「Base URL」= https://api.deepseek.com；Edit「Model」= deepseek-flash；Edit「API Key」value=unavailable、helpText=sk-5***************************bea7（掩码，非明文）；按钮「测试连接」(vs-test)、「保存」(vs-save)。
-3) 不改任何字段，点「保存」(invoke vs-save @ 17:52:03.8)。900ms/2.4s 截图 03-after-save-900ms.png、04-after-save-2400ms.png；UIA 文本「已保存 2026-12-24 09:52:04」；API Key 仍为 value=unavailable / helpText 掩码 sk-5***bea7。未出现失败/错误文案，未暴露明文 key。
-4) 保存后只读核对（05-vision-json-after-save.txt）：vision.json 125 B，sha256 仍 c6e72f5d…fcdc，与备份逐字节相同（raw equal true），mtime 更新 17:52:04；base_url/model 不变、api_key 长度仍 35 → 留空保存保留原值、内容零改动。
-5) F5 刷新 → 入口仍在 → 重进控制台 → 视觉模型（06-after-reload.png）：Base URL、Model 同前；API Key 仍 unavailable / helpText 掩码 sk-5***bea7（未变明文、未丢失）。
-6) 可选「测试连接」：17:53:1x 点 vs-test；约 4.2s 内显示「连接成功」及 tokens: {"prompt_tokens":219,"completion_tokens":20,"total_tokens":239,...}（made real call to api.deepseek.com）；截图 07-test-connection-result.png。测试后再次 Get-FileHash：vision.json 与备份 sha256 相同（equal True）→ 配置未被测试改动。
-判定：判据满足（保存无报错、配置哈希不变、key 掩码、刷新后仍掩码；测试连接成功为加分项，即使失败也不单独判 FAIL）。无 api_key 明文出现在任何证据中。

@@ -60,9 +60,9 @@ POST   /api/vision                           {base_url, model, api_key?}
 POST   /api/vision/test
 ```
 
-响应体与状态码与旧 `webui.py` 保持一致（D9）。未知路径 → 404 JSON `{"error":"not found"}`；
+响应体与状态码与旧 `webui.py` 保持一致。未知路径 → 404 JSON `{"error":"not found"}`；
 坏 JSON body → 400 `{"error":"bad body"}`；非 GET/HEAD 打静态/文件 → 405 JSON。
-`segments[].url` 仍是 `/files/run_history/...` 相对路径，由前端 `BASE` 拼接（D3/D4）。
+`segments[].url` 仍是 `/files/run_history/...` 相对路径，由前端 `BASE` 拼接：API 全部挂在 `/android-test` 前缀下；`BASE` 适配写在 `app.js` 内部（`/^\/android-test(?=\/|$)/` → `"/android-test"`，否则 `""`）。
 
 ---
 
@@ -107,7 +107,7 @@ export function apply(ctx, config = {}) {
   以便前端相对/绝对 BASE 都落在带斜杠的目录下）；重复注册同 `(kind,path)` 由 DSH 抛错，`ctx.effect` 的
   disposer 负责插件重载时释放。
 - **不写 `auth` 字段** → DSH 默认 `required`：未登录访问由 DSH 自己拒绝，不是匿名路由。
-- 不传 `config.target`（或 `''`）时回退到 `path.resolve(pluginDir, "../../toolkit")`（D6）。
+- 不传 `config.target`（或 `''`）时回退到 `path.resolve(pluginDir, "../../toolkit")`。
   target 无效（缺 `webui/index.html` 或 `tools/`）时：页面 503 可读文本页、API 503 JSON `{error}`，
   启动时 `ctx.logger.warn` 一条，不崩溃、不抛异常。
 - 静态站点直接读 `<target>/webui/*`，**不复制**：旧 `toolkit/webui/` 仍是唯一一份前端。
@@ -132,7 +132,7 @@ export function apply(ctx, config = {}) {
 
 ---
 
-## 3. 数据与路径解析（D5 / D6）
+## 3. 数据与路径解析
 
 **不使用 `process.cwd()`**（DSH 进程的 cwd 不是 toolkit）。
 
@@ -153,7 +153,7 @@ export function apply(ctx, config = {}) {
 
 ---
 
-## 4. 安全边界（D7）
+## 4. 安全边界
 
 - **认证**：`webServer.register` 不传 `auth` → 默认 `required`，由 DSH 会话认证保护；不移植旧 `webui.py`
   的 Host/Origin 守卫（它假定独立监听端口；挂到 DSH 同源后 Host 是 DSH 的，旧守卫会误伤）。
@@ -188,12 +188,12 @@ export function apply(ctx, config = {}) {
   真实数据库与真实 run 目录，Node 侧逐字段比对）。**不要同时**在旧端口起 `webui.py` 与 DSH 插件指向同一
   storage：两边同时写 `test.db` 虽由 SQLite 串行化，但没有必要。
 - 已知差异（有意）：
-  - 不校验 Host/Origin（见 D7）；
+  - 不校验 Host/Origin（认证交给 DSH；见 §4）；
   - 请求体 JSON 解析失败返回 400 `{"error":"bad body"}`（与旧实现同文案）；
   - 日期格式保持旧实现的本地时间 `YYYY-MM-DDTHH:mm:ss`（无时区），由 SQLite `localtime` 语义与 Node 侧格式化保证；
   - `case-specs` 的 YAML `case_id` 用轻量解析（`meta.case_id` 行），不引 YAML 库；解析不到时回退为 null/文件名；
   - 录屏 `video_file_info` 的 ffprobe 探测：有 `ffprobe` 才跑，无则按文件大小等基本校验（同旧实现降级）。
-- 旧 `toolkit/webui/app.js` 与 `index.html` 的唯一改动（T2）：加 `BASE`（`/^\/android-test(?=\/|$)/` → `"/android-test"`，
+- 旧 `toolkit/webui/app.js` 与 `index.html` 的唯一改动：加 `BASE`（`/^\/android-test(?=\/|$)/` → `"/android-test"`，
   否则 `""`），所有 API/文件/静态请求前缀 `BASE`；`index.html` 的静态引用改为相对路径 `static/...`。
   旧独立 webui 下 `BASE === ""`，行为不变。
 
@@ -225,7 +225,7 @@ dashboard/modules、vision 脱敏/留空保留/探活各类错误；回放帧（
 
 ## 7. 安装到 DSH profile / 卸载
 
-### 方式 A：插件管理（推荐，本次 T9 采用）
+### 方式 A：插件管理（推荐）
 
 DSH 的 `plugin_manager` 工具对本地目录执行 `install_bundle`（target = 本插件目录绝对路径），或在 Web 的
 插件管理页面选择本地插件目录。安装后 `list_bundles` 应出现 `@local/dsh-android-test-console` 且 enabled，
@@ -263,12 +263,12 @@ host 行 `android-test-console`。若返回 `restart-required`，需用户重启
 
 ## 8. 已知限制与未在真实运行时验证的假设
 
-- 运行时假设（T9 冒烟已实测通过）：`webServer.register({kind:"prefix"})` 的前缀匹配与默认 auth；
+- 运行时假设（冒烟已实测通过）：`webServer.register({kind:"prefix"})` 的前缀匹配与默认 auth；
   `slots.inject/register` 的 `main` keyed 面板与 `sidebar.panellist` 行（`id` 与 `key` 同名）；`ctx.get("remote")`
   软取；`remote.agentPresets.list()` 返回 `{ok:true,value:{presets:[{id,isDefault,name,broken}]}}`；
   `uiWorkspace.startSession(undefined,{agentPreset})`。
 - `node:sqlite` 只读连接对 WAL 库：若 `-wal` 存在但只读连接无法恢复，会退回旧 webui 的「缺库」降级（只读查询）；
-  不会写库。实际副本（含 `-wal/-shm`）在 T9 已验证能读出真实数据。
+  不会写库。实际副本（含 `-wal/-shm`）在冒烟验证中已能读出真实数据。
 - `case-specs` 的 YAML `case_id` 轻量解析只识别 `meta.case_id` 风格；其它 YAML 结构下 `case_id` 可能为 null。
 - 视觉探活 `POST /api/vision/test` 需要外网/服务可用；失败按旧接口返回 `{ok:false,error,detail?,hint}`，不是插件错误。
 - 回放 `hit_box` 依赖 `dump.xml` 与证据图片同目录且节点 bounds 合法；缺失时 `hit_box=null`（同旧实现）。

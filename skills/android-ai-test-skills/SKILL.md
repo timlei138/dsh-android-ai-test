@@ -332,7 +332,7 @@ android_act(action="tap", x=<x>, y=<y>, via="rid=<目标 rid>", why="点保存")
   ① 应用版本 / 设备 / 用例有没有变？② 有没有人修过这个点、有没有证据？
   ③ 如果什么都没变却"自己好了"，**优先怀疑上次或这次是假 PASS**，不要写一句"再试就好了"糊过去。
 - 理由会被工具原样写进 finding note（带 `【翻转自检】`），`finish` 再写进 summary 和 `_steps.yaml`；
-  WebUI 上这条记录会显示「PASS ⚠反转」黄标，可单独筛选出来复核。
+  记录会带上 `verdict_flip` 异常标注，之后复核时能按它筛出来。
 - **BLOCKED → PASS** 是软提醒：不写 `--reversal-why` 也放行，但同样带标记；
   仍建议写明上次为什么没验成、这次怎么验成了。
 - ERROR → PASS、PASS → PASS 不需要这一步（首次跑、重复通过都不算翻转）。
@@ -959,7 +959,7 @@ android_system(action="rotate", to="landscape")   # 切横竖屏，返回切换�
   记 FAIL（有清单用 `check`，没有用 `finding`）并 `finish --status FAIL` 收尾
 - 其它进程崩溃 → 不打断执行，**也不改结论**：用例按其预期判定（预期全过就是 PASS）。
   工具已自动落 crash.log + crash 事件，`finish` 会把崩溃汇进 `anomalies` 异常标注
-  （列表/详情页有徽章），你在 summary 写一行崩的进程与现象即可
+  （记录的 `anomalies` 字段里能查到），你在 summary 写一行崩的进程与现象即可
 - `anomalies` 不止崩溃一类：`pass_with_crash`（其它进程崩但结论 PASS）/ `fail_with_crash` /
   `verdict_flip`（上次 FAIL 这次 PASS）/ `ack_override`（崩溃词被人工确认）/ `tool_retry`（同目标
   重试过多）/ `llm_error`。徽章 = 「结论成立，但有值得复查的背景」，不是第五种结论
@@ -1062,7 +1062,7 @@ abandon 不覆盖已写的结论」）—— 所以先 finish 再想作废，来
 <py> <tools>/session.py start --title "验证 xx 是否生效" --input "@<说明文件>" --package <包名> --diag
 ```
 
-加上之后：**不进「测试记录」、不计入仪表盘成功率、不导出 `_steps.yaml`**，
+加上之后：**不计入正式用例统计（会话标 `kind=diag`）、不导出 `_steps.yaml`**，
 收尾照样用 `finish`（结论该写还是写，只是不混进用例通过率）。
 
 | 这次跑动是… | 怎么开 |

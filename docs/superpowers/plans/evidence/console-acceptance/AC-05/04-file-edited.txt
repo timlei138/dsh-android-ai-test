@@ -1,6 +1,0 @@
-AC-05 04 file after edit @ 2026-12-24T09:08:08.358Z
-com.accept.demo_控制台验收_9001.md | 54 bytes | mtime 2026-12-24T09:08:01.833Z | sha256 e655c84354e480e563c5a7f542b8fc8231919701d70964f74d7d2fac511fb806
-# 验收临时用例
-验收测试
-ACCEPTANCE-EDIT-OK
----

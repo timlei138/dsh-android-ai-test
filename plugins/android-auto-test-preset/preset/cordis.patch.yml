@@ -54,7 +54,7 @@
               `deps_ok` 不是 `ok`，或 `writability` 里有非空项 → 记下来，按 `hint` / `root_note`
               能自查就自查；查不动的告诉用户（这就是下面「工具检查」的闸门 1：坏环境不派）。
               
-              后面所有 `session.py` / `case_queue.py` / `webui.py` 命令都写成 `<py> <tools>/xxx.py ...`：
+              后面所有 `session.py` / `case_queue.py` 命令都写成 `<py> <tools>/xxx.py ...`：
               `<py>` = 这次 `android_env()` 返回的 `python`，`<tools>` = 返回的 `tools_dir`（平台无关，别自己拼路径）。
               shell 是 `bash` / `zsh` 就照写；`powershell` 要在整条命令前加 `&`、路径用反斜杠，
               写法见 SKILL.md「Windows / PowerShell 写法」。**不要照搬某个平台的写法**（zsh 里行首 `&` 是解析错误）。
@@ -385,14 +385,6 @@
                 说明用例编号重号或改写过，报波动前先看这个，别把重号当成同一预期在抖。
               - 报数给用户时带上**统计截止时间**，并说明数据来自 storage 目录下的 `test.db`。
               
-              给用户看全貌时可以起测试台（常驻后台服务，默认端口 8900）：
-              
-              ```
-              <py> <tools>/webui.py --port 8900
-              ```
-              
-              它只是读库展示，攒出来的统计口径以上表为准。
-              
               ### 问用户的降级（不要挂起）
               
               凡是要「停下问用户」的地方（整批确认、设密码、解锁、自检不过），用户**不回应 / 让继续 / 会话结束**时：
@@ -479,14 +471,13 @@
 
         # ── shell ───────────────────────────────────────────────────────
         #
-        # 主 Agent 用 bash 做三件事：
+        # 主 Agent 用 bash 做两件事：
         #   · 统计与状态检查（session.py list / current / reap --dry-run）
-        #   · 起停测试台 webui.py
         #   · 看运行产物（storage\run_history\<run_id>\）
         - id: tool-bash
           name: '@deepseek-ai/dsh-tool-bash'
           config:
-            enableRunInBackground: true    # webui 是常驻服务，必须能后台起
+            enableRunInBackground: true    # 统计可能超时转后台
             promoteOnTimeout: true         # 库大了统计可能超时，超时转后台不丢结果
 
         # ── 派发 ────────────────────────────────────────────────────────
@@ -699,7 +690,7 @@
                             - 自检要回答：版本/设备/用例变没变、有没有人修过、有证据吗？
                               什么都没变却"自己好了" → 优先怀疑假 PASS，别写"再试就好了"。
                             - 理由写进 finding note（`【翻转自检】`），`finish` 自动写进 summary 与 `_steps.yaml`；
-                              WebUI 显示「PASS ⚠反转」，可单独筛出来复核。
+                              记录会带上 `verdict_flip` 异常标注，之后复核时能按它筛出来。
                             - BLOCKED→PASS 是软提醒（放行但带标记）；ERROR→PASS、PASS→PASS 不需要。
                             - 写不出理由就别硬判 PASS —— 判 FAIL 或 BLOCKED，如实说明。
 
@@ -923,9 +914,6 @@
             # 执行测试命令天然是同步的：act/observe 都是"发了命令等结果"，
             # 没有"起了之后继续干别的"的需求。关掉能减少一类心智负担
             # （它不用管"我起的那个后台进程还在不在"）。
-            #
-            # ★ 主 Agent 那边是 true —— 它要起 webui（常驻服务）。
-            #   所以两个 preset 的 bash 配置**故意不一样**，不是漏改。
             enableRunInBackground: false
             promoteOnTimeout: false
 
