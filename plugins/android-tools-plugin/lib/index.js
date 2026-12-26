@@ -372,7 +372,7 @@ export function apply(ctx, config = {}) {
           type: 'string',
           description: '配合 permAction 的权限类型标记，如 media_images / camera',
         },
-        handle: { type: 'string', description: '会话归属句柄：session.py start 返回的 sid。带上它，证据与事件只认这个会话；句柄失效直接报错、不碰设备' },
+        handle: { type: 'string', description: '会话归属句柄：session.py start 返回的 handle 整串（形如 sid:owner_token，原样照抄）。带上它，证据与事件只认这个会话；句柄失效直接报错、不碰设备' },
         serial: { type: 'string', description: '设备 serial' },
         full: {
           type: 'boolean',
@@ -464,7 +464,7 @@ export function apply(ctx, config = {}) {
         '注意：next 只含可点控件，**不能拿 next 里没有断定某个字段/图标/功能不存在** —— 判断存在性看 texts 与 nodes；' +
         'texts_more>0 说明还有文字没给全，要看全就 full=true；看系统界面（状态栏/通知栏/桌面）加 noFilter=true。',
       parameters: {
-        handle: { type: 'string', description: '会话归属句柄：session.py start 返回的 sid。带上它，证据与事件只认这个会话；句柄失效直接报错、不碰设备' },
+        handle: { type: 'string', description: '会话归属句柄：session.py start 返回的 handle 整串（形如 sid:owner_token，原样照抄）。带上它，证据与事件只认这个会话；句柄失效直接报错、不碰设备' },
         serial: { type: 'string', description: '设备 serial' },
         name: { type: 'string', description: '证据名' },
         noFilter: {
@@ -581,7 +581,7 @@ export function apply(ctx, config = {}) {
       description:
         '对当前屏幕截图做 OCR，返回文字及其坐标（center 可直接当作 android_act 的 x/y）。用于读 toast、Canvas 自绘控件这类 UI 树拿不到的文字。',
       parameters: {
-        handle: { type: 'string', description: '会话归属句柄：session.py start 返回的 sid。带上它，证据与事件只认这个会话；句柄失效直接报错、不碰设备' },
+        handle: { type: 'string', description: '会话归属句柄：session.py start 返回的 handle 整串（形如 sid:owner_token，原样照抄）。带上它，证据与事件只认这个会话；句柄失效直接报错、不碰设备' },
         serial: { type: 'string', description: '设备 serial' },
         name: { type: 'string', description: '证据名' },
         image: {
@@ -637,7 +637,7 @@ export function apply(ctx, config = {}) {
         },
         max_tokens: {
           type: 'number',
-          description: '回答长度上限，默认 2000（这类模型 reasoning 开销大，给小了会返回空回答）',
+          description: '回答长度上限，默认 4000（这类模型 reasoning 开销大，给小了会返回空回答）',
         },
       },
       output: {
@@ -743,7 +743,7 @@ export function apply(ctx, config = {}) {
           description:
             '要撤销的权限，逗号分隔（测「拒绝路径」时用）。短名同样会自动补前缀',
         },
-        handle: { type: 'string', description: '会话归属句柄：session.py start 返回的 sid。授/撤权限是设备写操作，带上它才会归到执行者自己的会话；查询可不带' },
+        handle: { type: 'string', description: '会话归属句柄：session.py start 返回的 handle 整串（形如 sid:owner_token，原样照抄）。授/撤权限是设备写操作，带上它才会归到执行者自己的会话；查询可不带' },
         serial: { type: 'string', description: '设备 serial；只有一台设备时可省略' },
       },
       output: {
@@ -805,7 +805,7 @@ export function apply(ctx, config = {}) {
         handle: {
           type: 'string',
           description:
-            '会话归属句柄：session.py start 返回的 sid。带上它，证据与事件只认这个会话；句柄失效直接报错、不碰设备',
+            '会话归属句柄：session.py start 返回的 handle 整串（形如 sid:owner_token，原样照抄）。带上它，证据与事件只认这个会话；句柄失效直接报错、不碰设备',
         },
         serial: { type: 'string', description: '设备 serial' },
       },
@@ -856,7 +856,7 @@ export function apply(ctx, config = {}) {
         },
         why: { type: 'string', description: '动作理由，记录到时间轴' },
         name: { type: 'string', description: '证据名，如 case85/step07' },
-        handle: { type: 'string', description: '会话归属句柄：session.py start 返回的 sid。带上它，证据与事件只认这个会话；句柄失效直接报错、不碰设备' },
+        handle: { type: 'string', description: '会话归属句柄：session.py start 返回的 handle 整串（形如 sid:owner_token，原样照抄）。带上它，证据与事件只认这个会话；句柄失效直接报错、不碰设备' },
         serial: { type: 'string', description: '多设备时指定设备 serial' },
         settle: { type: 'integer', description: '动作完成后的稳定等待，非负整数毫秒，默认 500；不改变预设动作' },
         expect: { type: 'string', description: '落点检查点，如 activity=XxxActivity 或 rid=xxx' },
@@ -939,7 +939,7 @@ export function apply(ctx, config = {}) {
           type: 'number',
           description: '动作后稳定等待毫秒数，默认 500',
         },
-        handle: { type: 'string', description: '会话归属句柄：session.py start 返回的 sid。带上它，证据与事件只认这个会话；句柄失效直接报错、不碰设备' },
+        handle: { type: 'string', description: '会话归属句柄：session.py start 返回的 handle 整串（形如 sid:owner_token，原样照抄）。带上它，证据与事件只认这个会话；句柄失效直接报错、不碰设备' },
         serial: { type: 'string', description: '设备 serial；只有一台设备时可省略' },
         full: {
           type: 'boolean',

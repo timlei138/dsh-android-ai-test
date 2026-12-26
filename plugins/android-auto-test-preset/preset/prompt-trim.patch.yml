@@ -51,11 +51,11 @@
 - id: deliverable-file-references
   disabled: true
 
-# ── ⑤ 自动压缩已在各 preset 里改成 bili 闸；本预设不用压缩工具 ───────────
-# host 的 compaction-basic / command-compact 是宿主层条目（Web 下已被关）；
-# billion-context 的 bili-native 若关掉，会让 gate 等不到覆盖层而回退到
-# 原版压缩（见其 patch 注释），所以**不动它**；本预设的 executor 组
-# 已用 compaction-basic + command-compact 精确控制（取消主 Agent 的压缩）。
+# ── ⑤ 本文件不动压缩：只关 glob 与无关说明段，压缩策略保持宿主默认 ──────
+# 本补丁**没有关闭任何压缩**，也没有另配 compaction 档位 —— 上下文压缩按
+# 宿主 / profile 原有配置走（billion-context 的 bili-native 等条目原样保留、
+# 不在此文件里增删）。此前注释声称「已用 compaction-basic + command-compact
+# 精确控制（取消主 Agent 的压缩）」，与实际不符，已按实际改写。
 #
 # ⚠️ 注意：compression 工具（compress/decompress/acp_status…）由 billion-context
 #    宿主层提供，无法按 preset 去掉；若要彻底精简需从 dsh.profile.bundles 移除

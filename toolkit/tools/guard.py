@@ -315,6 +315,11 @@ def require_active_session(tool: str, db=None,
 #   `JUDGE_READ_ONLY_TOOLS` 是本工具层在判定段**允许**的工具集合；
 #   `session_stage_guard` 是逐调用点 finer-grained 的补充（同一工具下按子命令分，
 #   例如 state input_method_status / system notifications）。两处都从这里取判定。
+#   注意两处**范围不同**：`session_stage_guard(read_only=True)` 由各只读调用点
+#   自己传（system notifications / state input_method_status 等子命令走这条放行）；
+#   `guard_terminated` 是工具入口的粗粒度闸，只认这里的**工具名**集合 ——
+#   集合外的工具（含只读子命令）在判定段仍被它拒。要放行某只读子命令，改这里是
+#   唯一出处（子命令名需连工具名一起写进集合）并在调用点保持一致。
 JUDGE_READ_ONLY_TOOLS = frozenset({"observe", "read", "vision", "logcat"})
 
 

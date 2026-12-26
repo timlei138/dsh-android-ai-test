@@ -170,11 +170,20 @@
               # ① 建道（文件 storage/queue/<SN>_query.txt，一文件 = 一台设备 = 一条道）
               <py> <tools>/case_queue.py build --serial <SN> --pkg <包名> --cases 89,92,167
               # ② 每次派发前取下一条（同时看各状态计数和卡 20 分钟以上的 doing）
+              #    ⚠️ 会话空闲阈值三档（10 / 20 / 30 分钟）：卡 10 分钟无进展按「长时间没动静」处理，
+              #    超过 20 分钟仍卡在 doing 的队列行要查明，**≥30 分钟自动回收**
+              #    （session.py:1459 AUTO_REAP_IDLE_MIN=30：`start` 遇到空闲 ≥30 分钟的 running
+              #    会话就地按 reap 同款口径回收成 FAIL（有终止标记）/ERROR，落指针、停录屏，
+              #    不计入用例通过率，start 继续；空闲不足 30 分钟仍硬拦）。
               <py> <tools>/case_queue.py next --serial <SN>
               # ③ 派发前标记 doing；④ 子 Agent 回报后，拿着真实会话号和结果标 done
               <py> <tools>/case_queue.py mark --serial <SN> 89 doing
               <py> <tools>/case_queue.py mark --serial <SN> 89 done PASS #461
-              # ⑤ 阶段性对账：done 行核三样：会话号存在、设备归属、结论等于库里 sessions.status；不一致会列在 mismatch 里
+              #    mark done 当场核库（case_queue.py:271-282）：会话号、设备归属、结论要等于库里 sessions.status；
+              #    不一致即拒写（rc=1）——确属有意差异才加 --override "<理由>"，理由写进队列行尾留痕
+              <py> <tools>/case_queue.py mark --serial <SN> 89 done PASS #461 --override "<理由>"
+              # ⑤ 阶段性对账：结论等于库里 sessions.status，done 行要核三样——会话号存在、
+              #    设备归属、结论；不一致会列在 mismatch 里（这步是对账，不替代 ④ 的当场核库）
               <py> <tools>/case_queue.py verify --serial <SN>
               ```
 
@@ -182,9 +191,11 @@
               - **派发前 `mark doing`，子 Agent 完成通知回来后立刻 `mark done`** ——
                 done 的状态只能来自执行者的真实回报，带真实会话号；**不许预写、不许猜、
                 不许"应该跑完了就先标 PASS"**（真 PASS 铁律：文件里写的是 PASS，库里就得有
-                那个会话，**结论要和执行者回报的一致**。`verify` 会拿队列行的结论去对库里的
-                sessions.status，不一致就进 mismatch；但仍要照回报原样标，别靠 `verify` 事后纠错）。
-                mismatch 非空时先查清原因（标错了还是会话号写错了），不要直接汇总。
+                那个会话，**结论要和执行者回报的一致**）。`mark done` **当场核库**
+                （case_queue.py:271-282）：会话号、设备归属、结论任一对不上库即**拒写、rc=1**；
+                确属有意差异才加 `--override "<理由>"` 留痕（理由写进队列行）。
+                `verify` 只做事后对账，不替代当场核库；mismatch 非空时先查清原因
+                （标错了还是会话号写错了），不要直接汇总。
               - 派发循环 = `next` → `doctor --serial` ✅ → `mark doing` → 派发 → 结束回合 →
                 通知回来 → `mark done` → 回到 `next`。**每一步都查文件，不靠记忆**。
               - 一批跑完（或中断恢复后）先 `verify` 对账，再向用户汇总。
@@ -356,8 +367,8 @@
                  - 核什么（精确到页面与字段，不要复述你的怀疑）
                  - 结论口径：证实 / 不成立 / 无法核实，各是什么意思
                  - 不改动现场：不点保存/删除，核完 BACK 退出，设备停在进入时的页面
-              3. 收尾由执行者 finish：
-                 <py> <tools>/session.py finish --status <PASS|FAIL> --summary "核查结论 + 设备停留状态"
+              3. 收尾由执行者 finish（三档 PASS|FAIL|BLOCKED，且必须带 --handle 整串）：
+                 <py> <tools>/session.py finish --handle <N:owner_token> --status <PASS|FAIL|BLOCKED> --summary "核查结论 + 设备停留状态"
               你的事：读他的会话记录与 findings 评估，不看他描述后自己再看一遍屏幕。
               ```
               
@@ -456,7 +467,7 @@
 
         # ── 只读文件工具 ────────────────────────────────────────────────
         #
-        # read / glob / grep 用来读用例 md、读 SKILL.md、看 run_history。
+        # read / grep 用来读用例 md、读 SKILL.md、看 run_history（glob 已在 prompt-trim 关掉）。
         # 主 Agent 不改任何文件，所以 write / edit 必须显式关成 false ——
         # dsh-tool-fs 里这两项默认是 true，只挂插件等于把它们打开。
         - id: tool-fs
@@ -663,7 +674,7 @@
                             这个会话期间的**每一次设备调用**以及 `check` / `finish` / `facts`
                             都带 `handle=该整串`（`android_act` / `android_observe` / `android_read` / `android_state` /
                             `android_gesture` / `android_system`，以及授/撤权限时的 `android_perm`；手敲命令行就是 `--handle N:<owner_token>`）。
-                            只写整数 sid 会被属主校验拒；token 只在 start 的 stdout 出现过，别处（list/webui/队列）都拿不到。
+                            只写整数 sid 会被属主校验拒；token 只在 start 的 stdout 出现过，别处（list/队列）都拿不到。
                             
                             **它管的是证据落谁家。** 归属只有一个来源：**库里的 `sessions.run_id`**。工具拿 sid 回库查两件事
                             —— **这个会话还开着吗**、**它自己的运行目录是哪个**；任一不成立就地报错 `handle_rejected`，
@@ -918,7 +929,7 @@
 
         # ── 只读文件工具 ────────────────────────────────────────────────
         #
-        # read / glob / grep 用来读 SKILL.md、读知识卡、看用例 md。
+        # read / grep 用来读 SKILL.md、读知识卡、看用例 md（glob 已在 prompt-trim 关掉）。
         # 不拿它读 dump.xml 手算坐标 —— android_observe 已经给了结构化结果。
         #
         # ⚠️ write / edit 必须显式写 false（默认是 true）。
