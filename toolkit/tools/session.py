@@ -1003,9 +1003,13 @@ def _finish_judge(db, sid: int, args, summary: str, items: list) -> None:
                                          v["why"] or actual))
     _render = ("判定段逐条结论（%d 条）：\n" % len(_lines)) + "\n".join(_lines)
     final_summary = (summary_txt + "\n\n" if summary_txt else "") + _render
+    # ★ D1：判官判出 PASS 同样是「本次 PASS」，翻转标记与【反转说明】必须和
+    #   执行段 finish --status PASS 同口径算（原来这里写死 reversal_from=None）。
+    _rev_from, final_summary = _compute_reversal(db, sid, _derived,
+                                                 final_summary, row)
     try:
         db.finish_session(sid, _derived, final_summary, args.package,
-                          reversal_from=None)
+                          reversal_from=_rev_from or None)
     except ValueError as _ve:
         _msg = str(_ve)
         _hint = ""
@@ -1013,15 +1017,20 @@ def _finish_judge(db, sid: int, args, summary: str, items: list) -> None:
             _hint = ("终态门禁未过：%s\n  判 BLOCKED 永远可用；请核对逐条结论。" % _msg)
         raise SystemExit((_hint if _hint else _msg))
     db.mark_findings_verdict_source(sid, "judge")   # provisional/agent → judge 统一
-    db.set_session_stage(sid, "execute")   # 终态：阶段复位
+    # 终态：阶段复位 + 解封事实包（D2 终态清封包，与响应 sealed=false 对齐）
+    _reset_warn = _reset_stage_after_terminal(db, sid)
     db.log_event(sid, "judge", "session finish --judge",
                  "判定段落终态：" + _derived,
                  {"status": _derived, "declared": _declared or _derived,
                   "verdicts": {str(k): v["v"] for k, v in verdicts.items()},
-                  "need_evidence": _gaps})
-    out = _finalize_and_emit(db, sid, _derived, final_summary, reversal_from=None,
+                  "need_evidence": _gaps,
+                  **({"reversal_from": _rev_from} if _rev_from else {})})
+    out = _finalize_and_emit(db, sid, _derived, final_summary,
+                             reversal_from=_rev_from or None,
                              ack_crash=bool(getattr(args, "ack_crash", False)),
+                             cleanup_warning=_reset_warn or None,
                              extra={"stage": "execute", "sealed": False,
+                                    "reversal_from": _rev_from or None,
                                     "status": _derived, "verdict_source": "judge",
                                     "auto": False, "derived": _derived,
                                     "declared": _declared or _derived,
@@ -1154,6 +1163,13 @@ def _finalize_and_emit(db, sid: int, status: str, summary: str, *,
         if v is None:
             continue
         out[k] = v
+    # ★ D2「终态清封包」：所有终态路径（正常 finish / finish --judge / abandon /
+    #   reap）都从这里出去 —— 落终态即复位 stage=execute、facts_sealed=0，库与
+    #   响应 / facts --list 的 sealed 口径一致。放在 extra 合并之后，保证对外字段
+    #   不被 extra 里的旧值盖掉；复位失败只记 self_check，不回滚已落的结论。
+    _reset_warn = _reset_stage_after_terminal(db, sid)
+    if _reset_warn:
+        self_check.append(_reset_warn)
     emit(True, out)
     return out
 
@@ -1253,6 +1269,61 @@ def _reversal_context(db, session_id: int) -> dict | None:
             # C-2：上一次可能有一条 auto 旁路留痕（verdict_source=auto）——
             #   本轮走判官封包时把它当对照：同包同结论就不许落终态。
             "prev_auto": prev.get("prev_auto") or None}
+
+
+def _compute_reversal(db, sid: int, status: str, summary: str,
+                      row: dict | None) -> tuple[str, str]:
+    """判 PASS 时算「翻转标记」并把【反转说明】追加进 summary。
+
+    **唯一实现**（D1，2026-12-26）：执行段 `finish --status PASS` 原来在命令体里
+    现算现拼，判定段 `finish --judge --status PASS` 走的是另一条路、`reversal_from`
+    写死 None —— 判官判出来的 PASS 恰好是 AC-04.2 要求留痕的翻转，却没留痕。
+    抽成这个函数给两条路共用。
+
+    返回 `(reversal_from, summary)`：没有翻转返回 `("", summary)`（summary 原样）。
+    读库异常（`_reversal_context` 返回带 error 的上下文）时**静默不翻转** ——
+    这里是终态路径，不能因为查不到上次结论就抛错把会话卡在 running；执行段的
+    「查不到上次结论不许直接 PASS」由 `_reversal_unknown` 在勾选/收尾闸里管。
+    """
+    if status != "PASS":
+        return "", summary
+    try:
+        rc = _reversal_context(db, sid)
+    except Exception:  # noqa: BLE001  终态路径：查不到就当没翻转
+        return "", summary
+    if not rc or rc.get("error") or rc.get("prev_status") not in ("FAIL", "BLOCKED"):
+        return "", summary
+    _cur_ver = str((row or {}).get("app_version") or "")
+    _prev_ver = str(rc.get("prev_version") or "")
+    # 分三档：两边都有且相等=未变；一边空=未知；两边都有且不等=已变（最可疑）。
+    if _cur_ver and _prev_ver:
+        _vtag = "版本未变" if _cur_ver == _prev_ver else "版本已变"
+    else:
+        _vtag = "版本未知"
+    rev = f"{rc['prev_status']}(#{rc['prev_id']})·{_vtag}"
+    summary = (summary + "\n\n【反转说明】本次结论由 %s 翻转为 PASS；"
+               "每条翻转预期的自检理由见对应 finding note 的【翻转自检】标记。"
+               "请复核这次是真通过还是上次误判。" % rev).strip()
+    return rev, summary
+
+
+def _reset_stage_after_terminal(db, sid: int) -> str:
+    """落终态之后复位阶段：解封事实包 + stage=execute（D2，「终态清封包」）。
+
+    响应/`facts --list` 一直报 `sealed:false / stage:execute`，库里却还挂着
+    facts_sealed=1 —— 两条路各说一套（AC-01.6 抓到的就是这种不一致）。这里让
+    库与对外口径对齐。只在 `_finalize_and_emit` 里调，所以所有终态路径
+    （正常 finish / `finish --judge` / abandon / reap）都覆盖到。
+    先记 stage 再解封：`unseal_facts` 不抛，`set_session_stage` 抛则整体算失败。
+
+    返回空串=成功；否则返回警告文案（结论已经落库，复位失败不挡收尾）。
+    """
+    try:
+        db.set_session_stage(sid, "execute")
+        db.unseal_facts(sid)
+    except Exception as e:  # noqa: BLE001  结论已落库，不因复位失败回滚
+        return f"⚠️ 终态阶段复位失败（结论已落库，不影响判定）：{e}"
+    return ""
 
 
 def _reversal_unknown(ctx: dict | None, target_status: str, why: str) -> str:
@@ -3225,23 +3296,8 @@ def main() -> None:
                                for it in _pend)))
         # ★ 翻转落库：本次判 PASS 且存在 FAIL/BLOCKED → PASS，写 reversal_from
         #   标记（webui 用它显示"PASS ⚠反转"），并把反转说明追加进 summary。
-        _rev_from = ""
-        if args.status == "PASS":
-            _rc = _reversal_context(db, sid)
-            if _rc and _rc.get("prev_status") in ("FAIL", "BLOCKED"):
-                _cur_ver = str(_session_row.get("app_version") or "")
-                _prev_ver = str(_rc.get("prev_version") or "")
-                # ★ review BUG-1：原写法两边都空也判"版本已变/未知"，把
-                #   "没测"混进"变了"。分三档：两边都有且相等=未变；一边空=未知；
-                #   两边都有且不等=已变（最可疑）。
-                if _cur_ver and _prev_ver:
-                    _vtag = "版本未变" if _cur_ver == _prev_ver else "版本已变"
-                else:
-                    _vtag = "版本未知"
-                _rev_from = f"{_rc['prev_status']}(#{_rc['prev_id']})·{_vtag}"
-                summary = (summary + "\n\n【反转说明】本次结论由 %s 翻转为 PASS；"
-                           "每条翻转预期的自检理由见对应 finding note 的【翻转自检】标记。"
-                           "请复核这次是真通过还是上次误判。" % _rev_from).strip()
+        _rev_from, summary = _compute_reversal(db, sid, args.status, summary,
+                                               _session_row)
         # ★ 用例级结论由工具算（2026-12-19，三条律之二：三态确定）：
         #   任一 FAIL → FAIL；无 FAIL 有 BLOCKED → BLOCKED；否则 PASS。
         #   执行者给的 --status 只是申报，与算出的不符就拒收 —— 结论不许

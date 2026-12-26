@@ -426,14 +426,24 @@ test("T3 录屏旗标：轻量/严格探测、目录 mtime 缓存失效、非法
     assert.equal(runHasVideo(dirs, "bad id"), false);
     assert.equal(runHasVideo(dirs, "nope"), false);
     const runDir = path.join(dirs.storage, "run_history", "r1");
+    // 缓存签名取 video/ 目录 mtimeMs（毫秒）：同一毫秒内「写完 part 判 true → 删 part
+    // 判 false」会命中旧缓存判 true，这条用例就 flaky 了。显式把目录 mtime 拨到未来,
+    // 保证每次判读签名都不同（不依赖机器时间精度）。
+    const bumpVideoMtime = () => {
+      const t = new Date(Date.now() + 60000 + bumpVideoMtime.n++ * 1000);
+      fs.utimesSync(path.join(runDir, "video"), t, t);
+    };
+    bumpVideoMtime.n = 0;
     fs.mkdirSync(path.join(runDir, "video"), { recursive: true });
     assert.equal(runHasVideo(dirs, "r1", true), false);
     assert.equal(runHasVideo(dirs, "r1", false), false);
     // 小文件（<=1KB）不算
     writeFile(path.join(runDir, "video", "part-0.mp4"), Buffer.alloc(100, 1));
+    bumpVideoMtime();
     assert.equal(runHasVideo(dirs, "r1", true), false);
     // >1KB：轻量 true；无 index.json → 严格 false
     writeFile(path.join(runDir, "video", "part-1.mp4"), Buffer.alloc(4096, 1));
+    bumpVideoMtime();
     assert.equal(runHasVideo(dirs, "r1", true), true);
     assert.equal(runHasVideo(dirs, "r1", false), false);
     // 写 index.json → 严格 true（先删再写，让 video 目录 mtime 变化以触发缓存失效）
@@ -441,6 +451,7 @@ test("T3 录屏旗标：轻量/严格探测、目录 mtime 缓存失效、非法
       const idx = path.join(runDir, "video", "index.json");
       try { fs.unlinkSync(idx); } catch { /* ignore */ }
       writeFile(idx, JSON.stringify(obj));
+      bumpVideoMtime();
     };
     writeIndex({ segments: [{ file: "part-1.mp4" }] });
     assert.equal(runHasVideo(dirs, "r1", false), true);
@@ -452,6 +463,7 @@ test("T3 录屏旗标：轻量/严格探测、目录 mtime 缓存失效、非法
     assert.equal(runHasVideo(dirs, "r1", false), true);
     // 删掉 mp4：缓存应失效（目录 mtime 变了）
     fs.unlinkSync(path.join(runDir, "video", "part-1.mp4"));
+    bumpVideoMtime();
     assert.equal(runHasVideo(dirs, "r1", true), false);
     assert.equal(runHasVideo(dirs, "r1", false), false);
   } finally {

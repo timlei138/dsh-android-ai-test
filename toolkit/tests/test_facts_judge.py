@@ -83,10 +83,12 @@ class _Fx:
         self._tmp.cleanup()
         return False
 
-    def session(self, text: str) -> int:
+    def session(self, text: str, *, version: str = "") -> int:
         sid = self.db.start_session(title="两段式回归", user_input=text,
                                     device="fake", run_id=f"run-{id(self)}")
         self.db.set_package(sid, "com.zui.calendar")
+        if version:
+            self.db.set_app_version(sid, version)
         return sid
 
     def frame(self, sid: int, name: str = "step01", with_evidence: bool = True) -> int:
@@ -298,9 +300,14 @@ def _():
 
 
 # ─────────────────────────────────────────────────────────────── AC-04
-def _sealed_session(fx, *, missing_second=False):
-    """执行段跑通：落卡 → check（每条 check 前要有新带证据帧）→ finish PASS 封包。"""
-    sid = fx.session(TEXT)
+def _sealed_session(fx, *, missing_second=False, version: str = ""):
+    """执行段跑通：落卡 → check（每条 check 前要有新带证据帧）→ finish PASS 封包。
+
+    上一轮 FAIL 之后再 check PASS 会撞「翻转必须 --reversal-why」的勾选闸
+    （_check_gate），所以「上次 FAIL → 本轮 PASS」的场景本夹具走不通；相关用例
+    （D1b/D1d）用「上一轮非 FAIL/BLOCKED（首次 / 上次 PASS / 上次 ERROR）」。
+    """
+    sid = fx.session(TEXT, version=version)
     fx.frame(sid, "step01")
     assert _cli(fx, sid, "facts", "--id", str(sid), "--expect-id", "1",
                 "--observed", "看到入口").returncode == 0
@@ -1131,6 +1138,236 @@ def _():
         r = _cli(fx, sid, "finish", "--id", str(sid), "--judge", "--status", "PASS", "--summary", "x")
         row = fx.db.get_session(sid) or {}
         assert row.get("status") == "running", (r.returncode, row.get("status"))
+
+
+# ───────────────────────────────────────────── D1 / D2（2026-12-26 补）
+def _blocked_session(fx, *, version: str):
+    """同用例落一条终态 BLOCKED 会话（可作下一次 PASS 的翻转基准）。
+
+    用 BLOCKED 而不是 FAIL 当基准：上一轮 FAIL 之后，这一轮的 check PASS 会撞
+    「翻转必须 --reversal-why」的勾选闸，草稿根本出不来；BLOCKED 只是软提醒。
+    """
+    sid = fx.session(TEXT, version=version)
+    fx.frame(sid, "step01")
+    fx.frame(sid, "step02")
+    assert _cli(fx, sid, "facts", "--id", str(sid), "--expect-id", "1",
+                "--missing", "--observed", "进不去页面").returncode == 0
+    fx.frame(sid, "step03")
+    assert _cli(fx, sid, "facts", "--id", str(sid), "--expect-id", "2",
+                "--missing", "--observed", "进不去页面").returncode == 0
+    r = _cli(fx, sid, "finish", "--id", str(sid), "--status", "BLOCKED",
+             "--summary", "前置不成立，进不去页面")
+    assert r.returncode == 0, _out(r)[:500]
+    assert (fx.db.get_session(sid) or {}).get("status") == "BLOCKED"
+    return sid
+
+
+def _fail_session(fx, *, version: str):
+    """同用例落一条终态 FAIL 会话。"""
+    sid = fx.session(TEXT, version=version)
+    fx.frame(sid, "step01")
+    fx.frame(sid, "step02")
+    c1 = _cli(fx, sid, "check", "--id", str(sid), "--expect-id", "1",
+              "--status", "FAIL", "--actual", "页面上没有该入口")
+    assert c1.returncode == 0, _out(c1)[:400]
+    fx.frame(sid, "step03")
+    # 第 2 条也判 FAIL（都 FAIL → 草稿派生 FAIL，finish 照旧直接落终态；
+    # 判官那边「草稿 FAIL 改判 PASS」正是两段式允许的翻转场景）。
+    c2 = _cli(fx, sid, "check", "--id", str(sid), "--expect-id", "2",
+              "--status", "FAIL", "--actual", "还残留一条广告")
+    assert c2.returncode == 0, _out(c2)[:400]
+    r = _cli(fx, sid, "finish", "--id", str(sid), "--status", "FAIL",
+             "--summary", "入口缺失且有广告，用例不通过")
+    assert r.returncode == 0, _out(r)[:500]
+    assert (fx.db.get_session(sid) or {}).get("status") == "FAIL"
+    return sid
+
+
+def _judge_pass(fx, sid):
+    fids = [f["id"] for f in fx.db.facts_of(sid)]
+    return _cli(fx, sid, "finish", "--id", str(sid), "--judge", "--status", "PASS",
+                "--verdicts", _verdicts(**{
+                    "1": ("PASS", fids[0], "页面有入口，与预期一致"),
+                    "2": ("PASS", fids[1], "无广告弹窗")}),
+                "--summary", "判官复核：两条都相符")
+
+
+@case("D1/AC-04.2 判定段判 PASS 相对上次 FAIL/BLOCKED 必须留翻转标记：reversal_from / 【反转说明】 / DB 同落"
+      "（版本未变/版本已变/版本未知 三档）")
+def _():
+    # 上一轮都落成 BLOCKED（执行段终结，可无理由再进来）；判官 PASS 必须标反转。
+    cases = [("1.0.0", "1.0.0", "版本未变"), ("1.0.0", "2.0.0", "版本已变"),
+             ("", "1.0.0", "版本未知")]
+    for prev_v, cur_v, tag in cases:
+        with _Fx() as fx:
+            sid_prev = _blocked_session(fx, version=prev_v)
+            sid = _sealed_session(fx, version=cur_v)
+            r = _judge_pass(fx, sid)
+            assert r.returncode == 0, _out(r)[:600]
+            p = _json(r)
+            expect = f"BLOCKED(#{sid_prev})·{tag}"
+            assert p.get("status") == "PASS" and p.get("derived") == "PASS", p
+            assert p.get("reversal_from") == expect, (prev_v, cur_v, p.get("reversal_from"))
+            row = fx.db.get_session(sid) or {}
+            assert row.get("status") == "PASS", row.get("status")
+            assert row.get("reversal_from") == expect, row.get("reversal_from")
+            assert "【反转说明】" in (row.get("summary") or ""), (row.get("summary") or "")[-300:]
+            assert f"由 {expect} 翻转为 PASS" in (row.get("summary") or ""), (row.get("summary") or "")[-300:]
+            # 逐条结论照旧在（翻转说明是追加，不是替换）
+            assert "判定段逐条结论" in (row.get("summary") or "")
+            # 翻转判定仍由 verdict_source=judge 背书
+            assert {f.get("verdict_source") for f in fx.db.findings_of(sid)} == {"judge"}
+            # 终态清封包照旧
+            assert row.get("facts_sealed") in (0, None), row.get("facts_sealed")
+            assert row.get("stage") == "execute", row.get("stage")
+
+
+@case("D1b 上一轮不是 FAIL/BLOCKED（首次 / 上次 PASS / 上次 ERROR）→ 判官 PASS 不误标反转；"
+      "上一轮 BLOCKED + 草案 FAIL → 判官改判 PASS 留翻转")
+def _():
+    # ① 首次跑 → 无翻转
+    with _Fx() as fx:
+        s0 = _sealed_session(fx, version="1.0.0")
+        r = _judge_pass(fx, s0)
+        assert r.returncode == 0, _out(r)[:500]
+        p = _json(r)
+        assert p.get("status") == "PASS", p
+        assert p.get("reversal_from") is None, p.get("reversal_from")
+        row = fx.db.get_session(s0) or {}
+        assert row.get("reversal_from") in (None, ""), row.get("reversal_from")
+        assert "【反转说明】" not in (row.get("summary") or "")
+    # ② 上一轮是判官 PASS → 本轮再 PASS 不算翻转
+    with _Fx() as fx:
+        s1 = _sealed_session(fx, version="1.0.0")
+        assert _judge_pass(fx, s1).returncode == 0
+        s2 = _sealed_session(fx, version="1.0.0")
+        r = _judge_pass(fx, s2)
+        assert r.returncode == 0, _out(r)[:500]
+        p = _json(r)
+        assert p.get("status") == "PASS" and p.get("reversal_from") is None, p
+        assert (fx.db.get_session(s2) or {}).get("reversal_from") in (None, "")
+    # ③ 上一轮只到 abandon（ERROR 不算结论，会被 previous_case_run 跳过）→ 本轮判官
+    #    PASS：上一轮不是 FAIL/BLOCKED，不标翻转
+    with _Fx() as fx:
+        s3 = fx.session(TEXT, version="1.0.0")
+        r = _cli(fx, s3, "abandon", "--id", str(s3), "--reason", "进不去页面")
+        assert r.returncode == 0, _out(r)[:500]
+        s4 = _sealed_session(fx, version="1.0.0")
+        r = _judge_pass(fx, s4)
+        assert r.returncode == 0, _out(r)[:500]
+        p = _json(r)
+        assert p.get("status") == "PASS" and p.get("reversal_from") is None, p
+        assert (fx.db.get_session(s4) or {}).get("reversal_from") in (None, "")
+
+
+@case("D1c 翻转上下文查库异常时判官 PASS 仍能落终态（终态路径不因查不到上次结论抛错）")
+def _():
+    with _Fx() as fx:
+        sid = _sealed_session(fx, version="1.0.0")
+        # 故意破坏「上次结论」查询：previous_case_run 抛错
+        orig = fx.db.previous_case_run
+        fx.db.previous_case_run = lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError("库坏了"))
+        try:
+            rev, summary = session_mod._compute_reversal(fx.db, sid, "PASS",
+                                                         "判官复核", {"app_version": "1.0.0"})
+        finally:
+            fx.db.previous_case_run = orig
+        assert rev == "", rev
+        assert summary == "判官复核", summary
+        # 非 PASS 不计算、不追加
+        rev2, sm2 = session_mod._compute_reversal(fx.db, sid, "FAIL", "x", {})
+        assert rev2 == "" and sm2 == "x", (rev2, sm2)
+
+
+@case("D2/AC-01.6 终态清封包：判官落终态（PASS/FAIL/BLOCKED）后 DB facts_sealed=0、stage=execute，"
+      "与响应 sealed=false、facts --list sealed=false 一致")
+def _():
+    # ① 判官 PASS
+    with _Fx() as fx:
+        sid = _sealed_session(fx)
+        r = _judge_pass(fx, sid)
+        assert r.returncode == 0, _out(r)[:600]
+        p = _json(r)
+        assert p.get("sealed") is False and p.get("stage") == "execute", p
+        row = fx.db.get_session(sid) or {}
+        assert row.get("facts_sealed") in (0, None), ("终态后 DB 仍封包", row.get("facts_sealed"))
+        assert row.get("facts_sealed_at") in (None, ""), row.get("facts_sealed_at")
+        assert row.get("stage") == "execute", row.get("stage")
+        rl = _json(_cli(fx, sid, "facts", "--id", str(sid), "--list"))
+        assert rl.get("sealed") is False and rl.get("stage") == "execute", rl
+        assert rl.get("count") == 2, rl
+    # ② 判官 FAIL
+    with _Fx() as fx:
+        sid = _sealed_session(fx)
+        fid1 = fx.db.facts_of(sid, 1)[0]["id"]
+        fid2 = fx.db.facts_of(sid, 2)[0]["id"]
+        r = _cli(fx, sid, "finish", "--id", str(sid), "--judge", "--status", "FAIL",
+                 "--verdicts", _verdicts(**{"1": ("PASS", fid1, "相符"),
+                                             "2": ("FAIL", fid2, "与预期不符")}))
+        assert r.returncode == 0, _out(r)[:500]
+        p = _json(r)
+        assert p.get("status") == "FAIL" and p.get("sealed") is False, p
+        row = fx.db.get_session(sid) or {}
+        assert row.get("status") == "FAIL", row.get("status")
+        assert row.get("facts_sealed") in (0, None), row.get("facts_sealed")
+        assert fx.db.get_session_stage(sid) == "execute"
+    # ③ 判官 BLOCKED
+    with _Fx() as fx:
+        sid = _sealed_session(fx)
+        fid1 = fx.db.facts_of(sid, 1)[0]["id"]
+        fid2 = fx.db.facts_of(sid, 2)[0]["id"]
+        r = _cli(fx, sid, "finish", "--id", str(sid), "--judge", "--status", "BLOCKED",
+                 "--verdicts", _verdicts(**{"1": ("PASS", fid1, "相符"),
+                                             "2": ("BLOCKED", fid2, "环境不允许")}))
+        assert r.returncode == 0, _out(r)[:500]
+        p = _json(r)
+        assert p.get("status") == "BLOCKED" and p.get("sealed") is False, p
+        row = fx.db.get_session(sid) or {}
+        assert row.get("facts_sealed") in (0, None), row.get("facts_sealed")
+        assert fx.db.get_session_stage(sid) == "execute"
+    # ④ 执行段直接落终态（FAIL）：无封包可解，仍应 stage=execute / sealed 0
+    with _Fx() as fx:
+        sid = _fail_session(fx, version="1.0.0")
+        row = fx.db.get_session(sid) or {}
+        assert row.get("facts_sealed") in (0, None), row.get("facts_sealed")
+        assert row.get("stage") == "execute", row.get("stage")
+
+
+@case("D2b 跨会话不串：已终态会话解封不影响另一条判定段会话；--back 后再封包/再终态标志正确")
+def _():
+    with _Fx() as fx:
+        s1 = _sealed_session(fx)
+        r = _judge_pass(fx, s1)
+        assert r.returncode == 0, _out(r)[:500]
+        assert (fx.db.get_session(s1) or {}).get("facts_sealed") in (0, None)
+        s2 = _sealed_session(fx)
+        assert (fx.db.get_session(s2) or {}).get("facts_sealed") == 1
+        assert fx.db.get_session_stage(s2) == "judge"
+        # s2 --back 回执行段：解封
+        r = _cli(fx, s2, "finish", "--id", str(s2), "--judge", "--back",
+                 "--summary", "要补卡")
+        assert r.returncode == 0, _out(r)[:400]
+        assert (fx.db.get_session(s2) or {}).get("facts_sealed") in (0, None)
+        assert fx.db.get_session_stage(s2) == "execute"
+        # 补卡重封包 → stage=judge / sealed=1
+        fx.frame(s2, "step03")
+        assert _cli(fx, s2, "facts", "--id", str(s2), "--expect-id", "2",
+                    "--observed", "再确认没有广告弹窗").returncode == 0
+        r = _cli(fx, s2, "finish", "--id", str(s2), "--status", "PASS", "--summary", "重封")
+        assert r.returncode == 0, _out(r)[:500]
+        assert (fx.db.get_session(s2) or {}).get("facts_sealed") == 1
+        assert fx.db.get_session_stage(s2) == "judge"
+        # 判官引最新卡 PASS → 终态且清封包
+        fid1 = fx.db.facts_of(s2, 1)[-1]["id"]
+        fid2 = fx.db.facts_of(s2, 2)[-1]["id"]
+        r = _cli(fx, s2, "finish", "--id", str(s2), "--judge", "--status", "PASS",
+                 "--verdicts", _verdicts(**{"1": ("PASS", fid1, "相符"),
+                                             "2": ("PASS", fid2, "复测相符")}))
+        assert r.returncode == 0, _out(r)[:500]
+        row = fx.db.get_session(s2) or {}
+        assert row.get("status") == "PASS", row.get("status")
+        assert row.get("facts_sealed") in (0, None), ("终态后 DB 仍封包", row.get("facts_sealed"))
+        assert fx.db.get_session_stage(s2) == "execute"
 
 
 def main() -> int:
