@@ -502,29 +502,40 @@ def _draft_of(db, sid: int) -> dict:
 
 
 def _coverage_struct(cov) -> dict:
-    """覆盖摘要给判定段看的结构：ok / missing_items / missing_fact_ids。
+    """覆盖摘要（响应/判定包/报告共用）：ok / missing_items / missing_fact_ids。
 
-    `missing_fact_ids` 取 need_evidence 里带 fact_id 的条目（missing 卡）；
+    **ok 与 db.coverage_of().ok、封包预检 _coverage_blockers 同口径**（OBS-01
+    统一）：清单为空 → True；否则「每条预期都有卡 + 每条预期的最新一张卡
+    missing=0」才 ok=True。历史 missing 卡（已被同预期新卡取代）不再把 ok 拉成
+    False —— 补卡后执行者看到 ok=True 就能直接封包。
+
+    历史缺口不洗白：全量 missing 卡（含已被取代的旧卡）照样列在
+    missing_facts（报告/判定包用）、missing_fact_ids（本结构只列**最新卡**
+    里 missing 的 id）与 missing_facts_total 里；need_evidence 只报当前缺口，
+    历史审计视图见 judge_prompt.need_evidence_audit。
+
     旧键 missing_facts 保留（下游/旧测试读它）。
     """
-    from judge_prompt import need_evidence
     cov = cov or {}
-    gaps = need_evidence(cov)
-    # 覆盖看「每条预期最新一张卡」：missing_facts 仍全量列（含已被新卡覆盖的旧卡），
-    # 但 missing_fact_ids 只算**最新卡**里 missing 的（与 db.coverage_of.ok 同口径）。
+    missing_facts = cov.get("missing_facts") or []
     latest_missing = cov.get("latest_missing")
     if latest_missing is None:
-        latest_missing = cov.get("missing_facts", [])
+        latest_missing = missing_facts
+    missing_items = cov.get("missing_items") or []
+    if "ok" in cov:
+        ok = bool(cov.get("ok"))
+    else:  # 兜底：调用方只给了半截 dict 时按最新卡口径现算
+        ok = not missing_items and not latest_missing
     return {
-        "ok": bool(cov.get("ok")) and not gaps,
+        "ok": ok,
         "must": cov.get("must", 0),
         "covered": cov.get("covered", 0),
-        "missing_items": cov.get("missing_items", []),
+        "missing_items": missing_items,
         "missing_fact_ids": [int(f["id"]) for f in latest_missing if f.get("id") is not None],
         "latest_ids": cov.get("latest_ids", {}),
         "total": cov.get("total", 0),
-        "missing_count": len(gaps),
-        "missing_facts_total": len(cov.get("missing_facts") or []),
+        "missing_count": len(latest_missing),
+        "missing_facts_total": len(missing_facts),
     }
 
 
@@ -654,12 +665,15 @@ def _auto_judge(db, sid: int, args, summary: str, items: list) -> bool:
 
     返回 True 表示已落终态并 emit，调用方 return（现在恒为 False）。
     """
-    from judge_prompt import need_evidence
+    from judge_prompt import need_evidence, need_evidence_audit
     row = db.get_session(sid) or {}
     _facts = db.facts_of(sid)
     _cov = db.coverage_of(sid, items or None)
     _cov_struct = _coverage_struct(_cov)
     _gaps = need_evidence(_cov)
+    # OBS-01：need_evidence 只列**当前缺口**（最新卡口径，与 coverage.ok /
+    #   封包门同源）；历史 missing 卡（已被新卡取代）另给审计视图，不混在缺口里。
+    _audit = need_evidence_audit(_cov)
     _declared = args.status or "（未给）"
     _pack_path = str(_judge_pack_path(row, sid))
     emit(False, {
@@ -671,6 +685,7 @@ def _auto_judge(db, sid: int, args, summary: str, items: list) -> bool:
                   % _declared),
         "judge_pack_path": _pack_path,
         "coverage": _cov_struct, "need_evidence": _gaps,
+        "need_evidence_audit": _audit,
         "options": [
             "① `session.py finish --judge --verdicts '<逐条 JSON>' --status <PASS|FAIL|BLOCKED>`"
             "（或 --verdict-file <路径>）—— 判定段唯一落终态的正路",
@@ -833,7 +848,7 @@ def _finish_judge(db, sid: int, args, summary: str, items: list) -> None:
          `--summary` 只作判官结论文本，不采信为判定依据（工具会拼上逐条摘录）；
       4. 终态走 `_finalize_and_emit`（停录屏 / 导步骤 / 异常标注 / 翻转说明）。
     """
-    from judge_prompt import need_evidence
+    from judge_prompt import need_evidence, need_evidence_audit
     row = db.get_session(sid) or {}
     stage = _facts_stage(db, sid)
     across = None          # 结题回显：跨页
@@ -845,6 +860,7 @@ def _finish_judge(db, sid: int, args, summary: str, items: list) -> None:
     _cov = db.coverage_of(sid, items or None)
     _cov_struct = _coverage_struct(_cov)
     _gaps = need_evidence(_cov)
+    _audit = need_evidence_audit(_cov)
 
     def _reject(errs: list, why_head: str):
         emit(False, {
@@ -852,6 +868,7 @@ def _finish_judge(db, sid: int, args, summary: str, items: list) -> None:
             "stage": "judge", "sealed": True, "status": "running",
             "error": why_head,
             "need_evidence": errs,
+            "need_evidence_audit": _audit,
             "coverage": _cov_struct,
             "judge_pack_path": str(_judge_pack_path(row, sid)),
             "next": ("按 need_evidence 处理：① 缺口/要重测 → `session.py finish --back`"
@@ -888,7 +905,8 @@ def _finish_judge(db, sid: int, args, summary: str, items: list) -> None:
         emit(True, {"ok": True, "session_id": sid, "stage": "execute",
                     "sealed": False, "status": "running",
                     "back_n": _n_back + 1, "back_left": MAX_BACKS - _n_back - 1,
-                    "need_evidence": _gaps, "coverage": _cov_struct,
+                    "need_evidence": _gaps, "need_evidence_audit": _audit,
+                    "coverage": _cov_struct,
                     "hint": ("已解封回执行段：按 need_evidence 补事实卡 / 重测，"
                              "补齐后用 finish --status PASS 重新封包。")})
         return
@@ -907,6 +925,8 @@ def _finish_judge(db, sid: int, args, summary: str, items: list) -> None:
                       "FAIL 要 facts+why，BLOCKED 要 why）。"),
             "judge_pack_path": str(_judge_pack_path(row, sid)),
             "coverage": _cov_struct,
+            "need_evidence": _gaps,
+            "need_evidence_audit": _audit,
             "next": ("读 judge_pack.json（或封包时返回的 prompt）逐条判定；"
                      "缺口/要重测 → `session.py finish --back` 回执行段补卡。"),
         })
@@ -949,6 +969,7 @@ def _finish_judge(db, sid: int, args, summary: str, items: list) -> None:
             "stage": "judge", "sealed": True, "status": "running",
             "error": _merge_err,
             "coverage": _cov_struct, "need_evidence": _gaps,
+            "need_evidence_audit": _audit,
             "next": ("改判（有 new 证据就 finish --back 补卡 / 改 observed 再封包），"
                      "或把缺口判 BLOCKED（带 why）落终态。"),
         })
@@ -962,6 +983,7 @@ def _finish_judge(db, sid: int, args, summary: str, items: list) -> None:
                       % (_declared, _derived)),
             "derived": _derived, "declared": _declared,
             "coverage": _cov_struct, "need_evidence": _gaps,
+            "need_evidence_audit": _audit,
             "next": "改成与逐条结论一致的 --status 重交，或修正逐条结论。",
         })
         sys.exit(3)
@@ -1005,6 +1027,7 @@ def _finish_judge(db, sid: int, args, summary: str, items: list) -> None:
                                     "declared": _declared or _derived,
                                     "facts": _facts, "coverage": _cov_struct,
                                     "need_evidence": _gaps,
+                                    "need_evidence_audit": _audit,
                                     "verdicts": {str(k): v["v"] for k, v in verdicts.items()},
                                     "judge_pack_path": str(_judge_pack_path(row, sid)),
                                     "hint": ("判定已落终态（verdict_source=judge，逐条结论 %d 条）。"

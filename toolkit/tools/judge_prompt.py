@@ -33,6 +33,9 @@ _GUIDE = """\
      （FAIL 写清实测 vs 预期差在哪）。
   2. `missing=1` 的卡 = **覆盖缺口**（执行者没验到）：不能判 PASS。
      判 BLOCKED，并写清缺的是什么（哪个界面没进去 / 哪个控件没找到 / 缺什么前置）。
+     （同一预期补了更新的一张卡、且那张 missing=0 时，旧卡只是**历史留痕**——
+     缺口按**最新卡**算，`coverage.ok` 与 `need_evidence` 都是这个口径；
+     全量历史 missing 卡看 `need_evidence_audit`。）
   3. 执行者做了、但产品没给到 = **产品缺陷**：判 FAIL，写清实测现象与证据路径。
   缺证据不判 PASS：没有事实卡或卡上没证据路径的预期，结论只能是 BLOCKED。
 
@@ -148,6 +151,11 @@ def _render_checklist(pack: dict) -> str:
 def render_guide(pack: dict) -> str:
     """把判定包渲成判定段引导文本（返回给 Agent 的 prompt）。"""
     cov = pack.get("coverage") or {}
+    latest_missing = cov.get("latest_missing")
+    if latest_missing is None:
+        latest_missing = cov.get("missing_facts") or []
+    # ok / 当前缺口 = 最新卡口径（OBS-01）；全量 missing 卡只作「历史留痕」计数。
+    _hist = len(cov.get("missing_facts") or []) - len(latest_missing)
     return _GUIDE.format(
         pack_path=pack.get("pack_path") or "（未能落盘）",
         fact_n=len(pack.get("facts") or []),
@@ -155,8 +163,10 @@ def render_guide(pack: dict) -> str:
     ) + (
         f"\n覆盖摘要：清单 {cov.get('must', 0)} 条 / 有卡 {cov.get('covered', 0)} 条"
         f" / 缺卡 {len(cov.get('missing_items') or [])} 条"
-        f" / missing 卡 {len(cov.get('missing_facts') or [])} 张"
-        f" / ok={cov.get('ok')}\n"
+        f" / 当前 missing 卡 {len(latest_missing)} 张（按最新卡口径，与 ok 同源）"
+        + (f" / 历史 missing 卡 {_hist} 张（已被新卡取代，仅留痕，不影响 ok）"
+           if _hist > 0 else "")
+        + f" / ok={cov.get('ok')}\n"
     )
 
 
@@ -183,17 +193,55 @@ def judge_stage_hint(sid: int, pack_path: str | None = None) -> str:
 
 
 def need_evidence(coverage: dict) -> list:
-    """把覆盖缺口翻成「逐条 need_evidence」（AC-04：哪个 expect_id 缺什么）。"""
+    """把**当前**覆盖缺口翻成「逐条 need_evidence」（AC-04：哪个 expect_id 缺什么）。
+
+    OBS-01 口径：只看「每条预期的最新一张卡」（与 `coverage.ok`、封包预检
+    `_coverage_blockers` 同源）—— 同一预期补了新卡后，旧卡即使 missing=1 也
+    不再是缺口，不再出现在这里（否则 `coverage.ok=True` 却 `need_evidence`
+    非空，执行者会以为还缺东西）。历史全量 missing 卡见 `need_evidence_audit`。
+    """
     cov = coverage or {}
     labels = cov.get("labels") or {}
+    latest_missing = cov.get("latest_missing")
+    if latest_missing is None:
+        latest_missing = cov.get("missing_facts") or []
     out = []
     for eid in cov.get("missing_items") or []:
         out.append({"expect_id": eid, "expect_label": labels.get(eid),
                     "why": "没有事实卡（这条预期执行段没落卡）"})
-    for f in cov.get("missing_facts") or []:
+    for f in latest_missing:
         eid = f.get("expect_id")
         detail = (f.get("observed") or f.get("note") or "").strip()
         out.append({"expect_id": eid, "expect_label": labels.get(eid),
                     "fact_id": f.get("id"),
+                    "why": "missing: " + (detail or "执行者标记为没验到")})
+    return out
+
+
+def need_evidence_audit(coverage: dict) -> list:
+    """历史审计视图：**全量** missing 卡（含已被同预期新卡取代的旧卡）。
+
+    只给「缺口不洗白」的可见性，**不参与** ok / 封包门 / 判定校验：
+    已被新卡取代的旧卡标 `superseded=True`，判官与执行者都能看到「曾经没验到过」。
+    """
+    cov = coverage or {}
+    labels = cov.get("labels") or {}
+    latest_missing = cov.get("latest_missing")
+    if latest_missing is None:
+        latest_missing = cov.get("missing_facts") or []
+    latest_ids = {int(f["id"]) for f in latest_missing if f.get("id") is not None}
+    latest_of = cov.get("latest_ids") or {}
+    out = []
+    for f in cov.get("missing_facts") or []:
+        fid = f.get("id")
+        eid = f.get("expect_id")
+        detail = (f.get("observed") or f.get("note") or "").strip()
+        _cur = latest_of.get(eid)
+        if _cur is None:
+            _cur = latest_of.get(str(eid))
+        out.append({"expect_id": eid, "expect_label": labels.get(eid),
+                    "fact_id": fid,
+                    "superseded": int(fid) not in latest_ids,
+                    "latest_fact_id": _cur,
                     "why": "missing: " + (detail or "执行者标记为没验到")})
     return out

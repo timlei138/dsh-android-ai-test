@@ -656,6 +656,99 @@ def _():
         assert (fx2.db.get_session(sid) or {}).get("status") == "FAIL"
 
 
+@case("AC-06d missing 卡 → 补卡 → 重新封包成功（OBS-01：coverage.ok 与 db.coverage_of 同口径，历史 missing 只留 audit）")
+def _():
+    with _Fx() as fx:
+        sid = fx.session(TEXT)
+        fx.frame(sid, "step01")
+        assert _cli(fx, sid, "facts", "--id", str(sid), "--expect-id", "1",
+                    "--observed", "看到入口").returncode == 0
+        c1 = _cli(fx, sid, "check", "--id", str(sid), "--expect-id", "1",
+                  "--status", "PASS", "--actual", "看到入口")
+        assert c1.returncode == 0, _out(c1)[:400]
+        fx.frame(sid, "step02")
+        # 预期2：先落一张 missing=1 的卡（没验到）
+        rm = _cli(fx, sid, "facts", "--id", str(sid), "--expect-id", "2",
+                  "--missing", "--observed", "没进到广告页")
+        assert rm.returncode == 0, _out(rm)[:400]
+        c2 = _cli(fx, sid, "check", "--id", str(sid), "--expect-id", "2",
+                  "--status", "PASS", "--actual", "没进到广告页")
+        assert c2.returncode == 0, _out(c2)[:400]
+        jm = _json(rm)
+        miss_fid = jm.get("fact_id")
+        assert miss_fid, _out(rm)[:400]
+        # ① 缺口中：封包被拒（stage 仍 execute），响应 coverage.ok 与库口径一致
+        r0 = _cli(fx, sid, "finish", "--id", str(sid), "--status", "PASS", "--summary", "封包")
+        assert r0.returncode == 3, (r0.returncode, _out(r0)[:300])
+        p0 = _json(r0)
+        assert p0.get("rejected") is True and p0.get("stage") == "execute", p0
+        assert (p0.get("coverage") or {}).get("ok") is False, p0.get("coverage")
+        fids0 = (p0.get("coverage") or {}).get("missing_fact_ids") or []
+        assert miss_fid in fids0, (miss_fid, fids0)
+        assert fx.db.get_session_stage(sid) == "execute"
+        # ② 补卡：同一预期再落一张 missing=0 的卡（重新观察后补写）
+        fx.frame(sid, "step03")
+        ra = _cli(fx, sid, "facts", "--id", str(sid), "--expect-id", "2",
+                  "--observed", "这次进到广告页，没有广告弹窗")
+        assert ra.returncode == 0, _out(ra)[:400]
+        # ③ 补卡后：facts --list 响应 coverage.ok=True，missing_items=[]（旧卡不再是缺口）
+        rl = _cli(fx, sid, "facts", "--id", str(sid), "--list")
+        assert rl.returncode == 0, _out(rl)[:400]
+        pl = _json(rl)
+        cov_l = pl.get("coverage") or {}
+        assert cov_l.get("ok") is True, cov_l
+        assert cov_l.get("missing_items") == [], cov_l
+        assert cov_l.get("missing_fact_ids") == [], cov_l
+        # 旧 missing 卡不洗白：仍留在 missing_facts / missing_facts_total / audit 里
+        assert cov_l.get("missing_facts_total") == 1, cov_l
+        assert len(cov_l.get("missing_facts") or []) == 1, cov_l   # 旧卡不洗白
+        # 与库口径同源（OBS-01）
+        db_cov = fx.db.coverage_of(sid)
+        assert db_cov.get("ok") is True, db_cov
+        assert cov_l.get("ok") == db_cov.get("ok"), (cov_l.get("ok"), db_cov.get("ok"))
+        assert len(db_cov.get("missing_facts") or []) == 1, db_cov
+        # ④ 重新封包成功 → 进判定段；响应里 coverage.ok 仍为 True（不再 false 误导）
+        fx.frame(sid, "step04")
+        r = _cli(fx, sid, "finish", "--id", str(sid), "--status", "PASS", "--summary", "补卡后封包")
+        assert r.returncode == 0, _out(r)[:500]
+        p = _json(r)
+        assert p.get("stage") == "judge", p
+        assert (p.get("coverage") or {}).get("ok") is True, p.get("coverage")
+        assert (p.get("coverage") or {}).get("missing_facts_total") == 1, p.get("coverage")
+        # 封包响应不重复给 need_evidence/audit（与既有答复形状一致，只补 coverage 口径）——
+        # 历史 missing 卡的可见性走 coverage.missing_facts / 判定包 items；审计视图在 rejects 里给。
+        assert "need_evidence" not in p, list(p.keys())
+        assert fx.db.get_session_stage(sid) == "judge"
+        # ⑤ 判官 PASS 引用本条最新卡（新卡）→ 落终态；历史 missing 卡不挡
+        latest = fx.db.facts_of(sid, 2)[-1]
+        assert latest["id"] != miss_fid and not latest.get("missing"), latest
+        rj = _cli(fx, sid, "finish", "--id", str(sid), "--judge", "--status", "PASS",
+                  "--verdicts", _verdicts(**{"1": ("PASS", fx.db.facts_of(sid, 1)[-1]["id"], "相符"),
+                                              "2": ("PASS", latest["id"], "补卡后相符")}))
+        assert rj.returncode == 0, _out(rj)[:500]
+        assert (fx.db.get_session(sid) or {}).get("status") == "PASS"
+        # ⑥ 若判官反引旧 missing 卡 → 结构校验拒收（最新卡口径，AC-05d 同源）
+    with _Fx() as fx2:
+        sid = fx2.session(TEXT)
+        fx2.frame(sid, "s1")
+        _cli(fx2, sid, "facts", "--id", str(sid), "--expect-id", "1", "--observed", "看到入口")
+        _cli(fx2, sid, "check", "--id", str(sid), "--expect-id", "1", "--status", "PASS", "--actual", "看到入口")
+        fx2.frame(sid, "s2")
+        _cli(fx2, sid, "facts", "--id", str(sid), "--expect-id", "2", "--missing", "--observed", "没进到广告页")
+        _cli(fx2, sid, "check", "--id", str(sid), "--expect-id", "2", "--status", "PASS", "--actual", "没进到广告页")
+        old2 = fx2.db.facts_of(sid, 2)[0]["id"]
+        fx2.frame(sid, "s3")
+        _cli(fx2, sid, "facts", "--id", str(sid), "--expect-id", "2", "--observed", "这次进到广告页，没有广告弹窗")
+        fx2.frame(sid, "s4")
+        rr = _cli(fx2, sid, "finish", "--id", str(sid), "--status", "PASS", "--summary", "补卡后封包")
+        assert rr.returncode == 0, _out(rr)[:400]
+        rj2 = _cli(fx2, sid, "finish", "--id", str(sid), "--judge", "--status", "PASS",
+                   "--verdicts", _verdicts(**{"1": ("PASS", fx2.db.facts_of(sid, 1)[-1]["id"], "相符"),
+                                               "2": ("PASS", old2, "引旧 missing 卡")}))
+        assert rj2.returncode == 3, (rj2.returncode, _out(rj2)[:300])
+        assert (fx2.db.get_session(sid) or {}).get("status") == "running"
+
+
 # ─────────────────────────────────────────────────────────────── 附
 @case("report 扩展：带 facts / coverage / note / verdict_source＋旧会话（无 facts）仍能 report")
 def _():
