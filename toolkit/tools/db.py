@@ -328,6 +328,16 @@ CREATE TABLE IF NOT EXISTS facts(
 CREATE INDEX IF NOT EXISTS idx_events_session ON events(session_id, seq);
 CREATE INDEX IF NOT EXISTS idx_findings_session ON findings(session_id);
 CREATE INDEX IF NOT EXISTS idx_facts_session ON facts(session_id, expect_id);
+-- C-2（2026-12-26）：旧 auto 旁路落终态时留下的「包指纹 + 逐条结论」快照。
+-- 判官封包落终态前对照：同一份事实包里同一条预期还是同一个结论 → 不许
+-- 「打回重判后原样再判成一样」。删会话/清库时随行删除（无外键约束）。
+CREATE TABLE IF NOT EXISTS auto_snapshot(
+  session_id INTEGER PRIMARY KEY REFERENCES sessions(id),
+  pack_sha TEXT,
+  verdicts TEXT,
+  auto_status TEXT,
+  created_at TEXT
+);
 CREATE INDEX IF NOT EXISTS idx_sessions_kind ON sessions(kind);
 """
 
@@ -827,7 +837,68 @@ class SessionDB:
             " WHERE session_id=? AND expect_id IS NOT NULL ORDER BY id",
             (out["id"],)).fetchall()
         out["findings"] = [dict(f) for f in fs]
+        # C-2：上一次是否走过 auto 旁路（verdict_source=auto / auto_snapshot 有行）
+        try:
+            _snap = conn.execute(
+                "SELECT pack_sha, verdicts, auto_status, created_at FROM auto_snapshot"
+                " WHERE session_id=?", (out["id"],)).fetchone()
+        except sqlite3.OperationalError:
+            _snap = None
+        if _snap:
+            try:
+                _vs = json.loads(_snap["verdicts"] or "{}")
+            except (ValueError, TypeError):
+                _vs = {}
+            out["prev_auto"] = {"pack_sha": _snap["pack_sha"],
+                                "verdicts": _vs,
+                                "auto_status": _snap["auto_status"],
+                                "created_at": _snap["created_at"],
+                                "is_auto": True}
+        else:
+            _sources = conn.execute(
+                "SELECT DISTINCT COALESCE(verdict_source,'agent') AS s FROM findings"
+                " WHERE session_id=?", (out["id"],)).fetchall()
+            _srcs = {r["s"] for r in _sources}
+            if _srcs == {"auto"}:
+                out["prev_auto"] = {"pack_sha": "", "verdicts": {},
+                                    "auto_status": out.get("status"),
+                                    "created_at": "", "is_auto": True}
         return out
+
+    def save_auto_snapshot(self, session_id: int, pack_sha: str,
+                           verdicts: dict | None, auto_status: str) -> None:
+        """C-2：记录 auto 旁路落终态时的「事实包指纹 + 逐条结论」。
+
+        包指纹 = 该会话 facts 的 [(id, expect_id, missing, observed, point, event_id)]
+        的 sha256（见 session.py `_facts_pack_sha`）。判官封包落终态前对照同一
+        用例上一次的这份快照：指纹相同且结论仍相同 → 拒（打回后原样再判）。
+        """
+        conn = self._conn()
+        conn.execute(
+            "INSERT INTO auto_snapshot (session_id, pack_sha, verdicts,"
+            " auto_status, created_at) VALUES (?,?,?,?,?)"
+            " ON CONFLICT(session_id) DO UPDATE SET pack_sha=excluded.pack_sha,"
+            " verdicts=excluded.verdicts, auto_status=excluded.auto_status,"
+            " created_at=excluded.created_at",
+            (session_id, pack_sha or "",
+             json.dumps(verdicts or {}, ensure_ascii=False),
+             auto_status or "", self._now()))
+        conn.commit()
+
+    def has_auto_snapshot(self, session_id: int) -> bool:
+        """该会话是否曾走过 auto 旁路（旧版本落终态时只改了 verdict_source=auto）。"""
+        conn = self._conn()
+        try:
+            r = conn.execute("SELECT 1 FROM auto_snapshot WHERE session_id=?",
+                             (session_id,)).fetchone()
+            if r:
+                return True
+        except sqlite3.OperationalError:
+            return False
+        rows = conn.execute(
+            "SELECT DISTINCT COALESCE(verdict_source,'agent') AS s FROM findings"
+            " WHERE session_id=?", (session_id,)).fetchall()
+        return {r["s"] for r in rows} == {"auto"}
 
     # ── 异常标注（2026-12-04 用户提案）──────────────────────────────
     def set_anomalies(self, session_id: int, items: list) -> None:
@@ -952,9 +1023,11 @@ class SessionDB:
         facts 的 expect_id 当清单（纯库调用也能给个自洽答案）。
 
         规则：清单为空 → ok=True（无需覆盖）；有清单 → 每个 expect_id 至少 1 条
-        事实卡，且**没有任何 missing=1 的卡**，才 ok=True。
+        事实卡，且**每条预期的最新一张卡 missing=0**，才 ok=True。
+        （2026-12-26 C-1：同一预期可以有多张卡（重新观察后补写）—— 判定看最新
+        那张；`missing_facts` 仍列**全部** missing 卡，保证缺口可见，旧卡不洗白。）
         返回 {"must","covered","missing_items","missing_facts","ok"}，
-        另带 total/missing_count/labels 方便展示（只增字段）。
+        另带 total/missing_count/labels/latest_missing/latest_ids（只增字段）。
         """
         facts = self.facts_of(session_id)
         if items is None:
@@ -966,13 +1039,20 @@ class SessionDB:
         have_ids = {f["expect_id"] for f in facts}
         missing_items = [i for i in want if i not in have_ids]
         missing_facts = [f for f in facts if f.get("missing")]
+        # 每条预期的最新一张卡（facts 按 id 升序，后写的覆盖先写的）
+        latest: dict = {}
+        for f in facts:
+            latest[f["expect_id"]] = f
+        latest_missing = [f for eid, f in latest.items() if f.get("missing")]
         covered = len(want) - len(missing_items)
-        ok = (not want) or (not missing_items and not missing_facts)
+        ok = (not want) or (not missing_items and not latest_missing)
         return {
             "must": len(want),
             "covered": covered,
             "missing_items": missing_items,
             "missing_facts": missing_facts,
+            "latest_missing": latest_missing,
+            "latest_ids": {int(k): v["id"] for k, v in latest.items()},
             "ok": bool(ok),
             "total": len(facts),
             "missing_count": len(missing_facts),
@@ -995,6 +1075,51 @@ class SessionDB:
         except sqlite3.OperationalError:
             return "execute"
         return ((r["stage"] if r else None) or "execute")
+
+    def record_verdict(self, session_id: int, finding_id: int | None,
+                       expect_id: int, status: str, expect: str, expect_label: str,
+                       actual: str, note: str, source: str) -> int:
+        """判定段提交的逐条结论落库（B-3）：**按条 upsert finding**。
+
+        读-改-写放在同一个 `BEGIN IMMEDIATE` 事务里：并发两次 `finish --judge`
+        不会各插一条、各写一遍终态（先拿到写锁的那次成功，后到的看到终态/新行）。
+        有 `finding_id`（本轮该预期已有 finding，`_draft_of` 记的）→ UPDATE 这一行；
+        没有 → INSERT 新行（旧 `add_finding` 每次都插入，重判一次多一行）。
+        `verdict_source` 由调用方给（judge / auto / ...）；不在这里盖章。
+        `expect` 为空时保留原文本（UPDATE 不改 expect 文本）。返回 finding id。
+        """
+        if status not in STATUSES:
+            raise ValueError(f"Invalid finding status: {status}")
+        if not (actual or "").strip():
+            raise ValueError("Finding actual observation/reason is required")
+        conn = self._conn()
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            if finding_id is not None:
+                cur = conn.execute(
+                    "UPDATE findings SET status=?, actual=?, note=?, verdict_source=?,"
+                    " expect_id=?, expect_label=CASE WHEN ?!='' THEN ? ELSE expect_label END,"
+                    " expect=CASE WHEN ?!='' THEN ? ELSE expect END"
+                    " WHERE id=? AND session_id=?",
+                    (status, actual, note, source, int(expect_id),
+                     expect or "", expect or "", expect or "", expect or "",
+                     finding_id, session_id))
+                if cur.rowcount != 1:
+                    raise ValueError("Finding %s not in session %s" % (finding_id, session_id))
+                fid = finding_id
+            else:
+                cur = conn.execute(
+                    "INSERT INTO findings (session_id, status, expect, expect_id,"
+                    " expect_label, actual, note, created_at, verdict_source)"
+                    " VALUES (?,?,?,?,?,?,?,?,?)",
+                    (session_id, status, expect or "", int(expect_id),
+                     expect_label or "", actual, note, self._now(), source))
+                fid = cur.lastrowid
+            conn.commit()
+            return fid
+        except Exception:
+            conn.rollback()
+            raise
 
     def mark_findings_verdict_source(self, session_id: int, source: str) -> int:
         """把该会话全部 finding 的 verdict_source 统一改写（判定段定案 → judge）。

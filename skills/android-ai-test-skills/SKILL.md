@@ -1220,35 +1220,32 @@ token 只在 `start` 的 stdout 出现过一次，别的地方（`session.py lis
 
 | 段 | 你能做什么 | 结束方式 |
 |---|---|---|
-| 执行段（stage=execute） | 动设备、`facts` 落卡、`check` 勾草稿、`finding` | `finish --status PASS` → **封包进判定段**（PASS 不再直接落终态）；FAIL / BLOCKED 照旧直接落终态 |
-| 判定段（stage=judge） | **只读**：读 prompt / `judge_pack.json` / `facts --list`；`act`/`check`/`facts` 写操作一律被拒 | `finish --judge --status PASS\|FAIL\|BLOCKED --summary "..."` 落终态 |
+| 执行段（stage=execute） | 动设备、`facts` / `facts-batch` 落卡、`check` 勾草稿、`finding` | `finish --status PASS` → **封包进判定段**（PASS 不再直接落终态；覆盖有缺口会被拒收、留在执行段）；FAIL / BLOCKED 照旧直接落终态 |
+| 判定段（stage=judge） | **只读**：读 prompt / `judge_pack.json` / `facts --list`；`act` / `check` / `facts` / `finding` 写操作一律被拒 | `finish --judge --verdicts '<逐条JSON>' --status PASS\|FAIL\|BLOCKED`（或 `--verdict-file <路径>`）落终态 |
 
 ```
-执行段：start → 跑 → facts 落卡 → facts --list 看缺口 → 补齐 / check 勾草稿 → finish --status PASS
+执行段：start → 跑 → facts 落卡（一条预期一张）→ facts --list 看缺口 → 补齐 / check 勾草稿 → finish --status PASS
 判定段：finish --status PASS 的返回里 prompt 逐条列了预期 × 事实卡 × 证据路径
-       → 逐条判定 → finish --judge --status PASS|FAIL|BLOCKED --summary "逐条结论"
+       → 逐条判定 → finish --judge --verdicts '<逐条JSON>' --status PASS|FAIL|BLOCKED
 ```
 
-**判定段只按封好的事实包判，不再碰设备。** 怎么判（三类判据 / 引用格式 / 写什么进 summary）
+**判定段只按封好的事实包判，不再碰设备。** 怎么判（三类判据 / 逐条 JSON 结构 / 引用格式）
 **以 `finish --status PASS` 返回的 `prompt` 为准** —— 那是工具现场生成的，这里不复述；
 事实包同时落在 `judge_pack.json`（有 run 目录在 `storage/runs/<run>/`，否则
-`storage/sessions/<sid>/`），与返回内联同源。
+`storage/sessions/<sid>/`），与返回内联同源；`missing=1` 的卡是覆盖缺口（没验到），不是产品缺陷。
 
-- **判定判 PASS 但覆盖有缺口**（某条预期缺卡 / 有 `missing` 卡）→ 工具**自动封包**：按派生结论
-  记 `BLOCKED`（`verdict_source=auto`，不是判官结论）并解封回执行段，`need_evidence` 点名缺哪条：
-  - 缺口要补：按 `need_evidence` 补卡/重测后再 `finish --status PASS` 重新封包 → `finish --judge`；
-  - 缺口就是没验到：直接 `finish --judge --status BLOCKED --summary "..."` 落终态。
-  - 想保留「只拒不解封、留在判定段」的老行为：`finish --judge --status PASS --back`（显式解封）。
-- **判 FAIL / BLOCKED 允许有缺口**，缺口会列进输出，你在 `summary` 里点明缺的是哪几条。
-  （FAIL 仍要求草稿里有 FAIL finding；没有就判 BLOCKED。）
-- 判定段里想改事实卡？`finish --back` 显式退回执行段（不需要先被拒一次）。
-- **判 PASS 但有缺口会被自动封包**：工具按派生结论记 BLOCKED（`verdict_source=auto`，不是判官结论）
-  并解封回执行段，返回 `auto=true` / `need_evidence`；要真判 PASS 就补卡后重新封包再 `--judge`。
-  所以判 PASS 前先看覆盖齐不齐（`facts --list`），不要拿 PASS 去试。
-- **判定段里不带 `--judge` 的 finish 会被自动收尾**：按执行段草稿 + 覆盖派生结论落终态，
-  返回里 `auto=true / derived / declared`；想落自己的结论就带 `--judge`。正常情况下别依赖它。
-- `report` 每条结论带 `note` / `verdict_source`（`provisional` = 执行段草稿；`judge` = 判定段定案；
-  `agent` = 旧记录或非两段式直接收尾）；会话项带 `facts` 与 `coverage`。
+- **判定段里不带 `--judge` 的 finish 一律拒收**（rc=3、不落终态、判定段保持）：不带 `--judge`
+  不再有「按草稿自动收尾」的旁路，判 PASS 只能靠 `--judge` + 逐条 JSON。
+- **`--verdicts` 校验不过**（缺条 / PASS 引了 missing 卡或没引卡 / FAIL·BLOCKED 缺 why /
+  跨条引用）→ rc=3 拒收、不落终态、判定段保持，返回 `need_evidence` 逐条点名；结论本身要改就
+  补齐 JSON 再交一次。
+- **要补卡 / 重测**：`finish --back` 解封回执行段补卡后重新 `finish --status PASS` 封包、
+  重新判（一次会话最多 5 次 `--back`，第 6 次拒收）。
+- **判 BLOCKED**：缺卡 / `missing` 卡（没验到）的那几条在逐条 JSON 里写 `"v":"BLOCKED"` + `why`，
+  其余照判；缺口不拦 BLOCKED，只拦全 PASS。
+- 不要硬凑 PASS：PASS 只在卡齐、observed 站得住时给。
+- `report` 每条结论带 `note` / `verdict_source`（`provisional` = 执行段草稿；`judge` = 判定段落定案；
+  `agent` = 非两段式直接收尾 / 旧记录）；会话项带 `facts` 与 `coverage`。
 
 ## 知识卡：只读，写不了
 

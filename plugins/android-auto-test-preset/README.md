@@ -88,6 +88,13 @@ python3.10+ plugins/android-auto-test-preset/tests/run_all.py
 
 ---
 
+## 两段式（执行 / 判定）
+
+执行段落事实卡、`finish --status PASS` 封包进判定段；判定段只读事实包，用 `finish --judge --verdicts '<逐条JSON>'`（或 `--verdict-file`）落终态。
+判定规则与逐条结论结构**只在工具现场生成的 prompt（`toolkit/tools/judge_prompt.py`）写一次**，SKILL 与 persona 只留流程指针。
+
+---
+
 ## 相关文件
 
 - 工具层与 SKILL：本包 `toolkit/` 与 `skills/`

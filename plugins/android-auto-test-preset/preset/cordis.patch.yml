@@ -648,10 +648,10 @@
                             1. **执行段**：动设备 → 每条预期 `facts --expect-id N --point … --observed …` 落一张事实卡
                                （真没验到就 `--missing`）→ `facts --list` 看覆盖 → `check` 勾草稿 → `finish --status PASS`
                                封包进判定段（FAIL / BLOCKED 照旧直接落终态）。
-                            2. **判定段**：**只读**，按 `finish --status PASS` 返回的 `prompt` 逐条判定（用 `finish --judge --status ...` 显式提交！）→ 
-                               `finish --judge --status PASS|FAIL|BLOCKED --summary "逐条结论"` 落终态。
-                               这期间 `act` / `check` / `facts` 写操作会被拒；判 PASS 但覆盖有缺口会被**自动封包**为 BLOCKED（`verdict_source=auto`，不是判官结论）并解封回执行段补卡；要真判 PASS 就补卡后重新封包再 `--judge`，别拿 PASS 去试。
-                               （规则全文只在 prompt 与 SKILL.md，这里不重复。）
+                            2. **判定段**：**只读**，按 `finish --status PASS` 返回的 `prompt` 逐条判定 → `finish --judge --verdicts '<逐条JSON>' --status PASS|FAIL|BLOCKED`（或 `--verdict-file <路径>`）落终态。
+                               这期间 `act` / `check` / `facts` 写操作会被拒；不带 `--judge` 的 finish 一律拒收（没有再自动收尾的旁路）；`--verdicts` 校验不过 rc=3 拒收、判定段保持，返回 `need_evidence`。
+                               缺口或要重测 → `finish --back` 解封回执行段补卡（每会话最多 5 次），再 `finish --status PASS` 重新封包、重新判。
+                               （规则全文只在 prompt，这里不重复。）
 
                             记录、步骤回放、`_steps.yaml`、通过率都按会话切分：一个会话塞两条，
                             两条的步骤会混进同一份回放，`_steps.yaml` 只落第一条，事后也没法按用例查历史。
@@ -684,7 +684,7 @@
                             一个动作紧跟的 `android_observe`，参数互不依赖就放同一条消息并行发；
                             判定类（`check` / `facts`）必须等看到结果再发。
                             
-                            用例有几条预期，就跑几次 `check`（执行段的 `check` 是**草稿**，终态由判定段 `finish --judge` 写）：
+                            用例有几条预期，就跑几次 `check`（执行段的 `check` 是**草稿**，终态由判定段 `finish --judge --verdicts` 写）：
                             
                             ```
                             <py> <tools>/session.py check --handle <N:owner_token> --status PASS --expect-id 3 --actual "activity=XxxActivity；sig 有 rid=iv_add_hint"
@@ -735,10 +735,9 @@
                             四档结论（PASS / FAIL / BLOCKED / ERROR 的准确口径）与容易混的四种情形
                             **以 SKILL.md「Session 判定规则」节为准**（先读它再下结论）。
 
-                            两段式下终态由**判定段**写：`finish --judge --status ... --summary "..."`。
-                            怎么判（三类判据 / 引用格式）以 `finish --status PASS` 返回的 `prompt` 为准，这里不另写一份；
-                            判 PASS 但覆盖有缺口（缺卡 / `missing` 卡）会被**自动封包**为 BLOCKED
-                            （`verdict_source=auto`，不是判官结论）并解封回执行段补卡；补卡后重新封包再 `--judge`。
+                            两段式下终态由**判定段**写：`finish --judge --verdicts '<逐条JSON>' --status PASS|FAIL|BLOCKED`。
+                            怎么判（三类判据 / 逐条 JSON 结构 / 引用格式）以 `finish --status PASS` 返回的 `prompt` 为准，这里不另写一份。
+                            不带 `--judge` 的 finish 一律拒收；缺口/要重测只能 `finish --back` 回执行段补卡后再封包。
                             
                             ## 只管用例要求的事
                             
@@ -811,7 +810,7 @@
                             <py> <tools>/session.py check --handle <N:owner_token> --status PASS --expect-id 1 --actual "<当帧看到什么>"
                             <py> <tools>/session.py finish --handle <N:owner_token> --status PASS --summary "<结论 + 设备当前停留状态>"
                             # 旧流程到此落终态；两段式（有清单）上面这句只是封包进判定段，
-                            # 还要再按返回的 prompt 走：<py> <tools>/session.py finish --judge --status PASS|FAIL|BLOCKED --summary "<逐条结论>"
+                            # 还要再按返回的 prompt 走：<py> <tools>/session.py finish --judge --verdicts "<逐条JSON>" --status PASS|FAIL|BLOCKED
                             ```
 
                             - 写文件按 shell：`bash` / `zsh` 用 `cat > <tmp>/case.txt <<'EOF'`；`powershell` 用 `Set-Content ... -Encoding utf8`

@@ -36,23 +36,27 @@ _GUIDE = """\
   3. 执行者做了、但产品没给到 = **产品缺陷**：判 FAIL，写清实测现象与证据路径。
   缺证据不判 PASS：没有事实卡或卡上没证据路径的预期，结论只能是 BLOCKED。
 
-三、每条结论要引用事实（跨轮复盘靠它）
-  写成 `预期N …；事实卡#K(expect N, event E)；证据 <path> | P/F/B`，
-  或在 --summary 里按预期编号逐条列。结论必须能追回事实卡与截图。
+三、结论要**逐条提交成 JSON**（手写 summary / --status 不能代替结论）：
+  · 结构：{{ "<预期id>": {{ "v": "PASS|FAIL|BLOCKED", "facts": [卡的 id], "why": "一句说明" }} }}
+    —— PASS/FAIL 必须引用**本条预期**的事实卡 id；missing 卡不能判 PASS；
+    FAIL/BLOCKED 必须写 why。
+  · 提交：`finish --judge --status PASS|FAIL|BLOCKED --verdicts '<逐条JSON>'`，
+    或把同一段 JSON 存成文件用 `--verdict-file <路径>` 交。
+  · 工具按逐条结论**机械派生**会话结论（全 PASS→PASS；任一 FAIL→FAIL；
+    有 BLOCKED→BLOCKED），`--status` 只做核对，与派生不一致会被拒收；
+    终态 summary 由工具按逐条结论渲染（你写的 --summary 作为开头一段保留）。
 
-四、结束（落终态）
-  · 判定 PASS：`python ... session.py finish --judge --status PASS --summary "判定结论"`
-    —— 覆盖必须齐全（每条预期都有卡、没有 missing）。有缺口时**自动封包**：
-    工具按派生结论记 BLOCKED（verdict_source=auto，不是判官结论）并解封回执行段，
-    返回 auto=true / need_evidence / coverage。要真判 PASS：先 `finish --back` 补事实卡、
-    `finish --status PASS` 重新封包，再 `finish --judge --status PASS`。
-    缺口就是没验到 → 直接 `finish --judge --status BLOCKED --summary "..."` 落终态。
-  · 判 FAIL / BLOCKED：`finish --judge --status FAIL|BLOCKED --summary "..."`，
-    允许有缺口，但缺口会被列进输出，须在 summary 里点明。
-    （FAIL 仍要求草稿里有 FAIL 结论；没有就判 BLOCKED。）
-  · 判定段只读：不要 facts / check（会被拒）。要补卡请走上面 ① 的 --back。
-  · 判定段里**不带 --judge 的 finish 会被工具自动收尾**（按执行段草稿 + 覆盖
-    派生结论，返回里 auto=true）—— 想落自己的结论就用 --judge 显式提交。
+四、校验不过（缺条 / PASS 引了 missing 卡或没引卡 / FAIL·BLOCKED 缺 why /
+跨条引用）→ **rc=3 拒收、不落终态**，返回 need_evidence 逐条点名：
+  · 结论本身要改 → 按 need_evidence 补齐 --verdicts 再交一次；
+  · 事实不够 / 要重测 → `finish --back` 回执行段（解封）补卡，再
+    `finish --status PASS` 重新封包、重新判（回退**只走 --back**，没有 reopen）。
+
+五、判定段只读：facts 写入 / check / finding 会被拒；`facts --list`、`report`、
+observe/read/vision（只看不改）可以。
+判定段里**不带 --judge 的 finish**：无论申报什么（含 FAIL/BLOCKED）一律拒收
+（rc=3、不落终态、判定段保持）；没有自动收尾的旁路 —— 落终态只能走上面第三条
+的 `finish --judge` 逐条 JSON。
 
 事实包同时落盘在 {pack_path}，可随时读；`session.py facts --list` 也能看卡。
 """
@@ -155,16 +159,26 @@ def render_guide(pack: dict) -> str:
     )
 
 
+def verdicts_skeleton(pack: dict) -> dict:
+    """逐条结论的填空骨架：{expect_id: {"v": "", "facts": [], "why": ""}}。
+
+    只给结构，不给结论 —— 防止 Agent 照抄示例里的 v。
+    """
+    return {str(it.get("expect_id")): {"v": "", "facts": [], "why": ""}
+            for it in (pack.get("items") or [])}
+
+
 def judge_stage_hint(sid: int, pack_path: str | None = None) -> str:
-    """判定段里被拒写操作时的**统一提示**（工具层 guard 与 session.py 共用）。
+    """判定段里被拒写操作时的统一提示（工具层 guard 与 session.py 共用）。
 
     只给流程/命令，不复述怎么判 —— 判定纪律只在 `_GUIDE` 写一次。
     """
     where = pack_path or "finish 返回的 prompt"
     return (f"  该做的：读 {where}（或 `session.py facts --list`）逐条判定，然后\n"
-            f"  session.py finish --judge --status PASS|FAIL|BLOCKED --summary \"判定结论\"。\n"
-            "  确实要补事实卡再操作：`session.py finish --back`（或 "
-            "`finish --judge --status PASS --back`）→ 解封回执行段补卡，再重新封包。")
+            "  session.py finish --judge --status PASS|FAIL|BLOCKED "
+            "--verdicts '<逐条JSON>'（或 --verdict-file <路径>）。\n"
+            "  确实要补事实卡再操作：`session.py finish --back` → 解封回执行段补卡，"
+            "再 `finish --status PASS` 重新封包。")
 
 
 def need_evidence(coverage: dict) -> list:
