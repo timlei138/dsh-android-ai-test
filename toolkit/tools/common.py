@@ -2263,6 +2263,7 @@ def guard_terminated(tool: str) -> None:
         dbase = get_db()
         reason = dbase.get_termination(sid)
         status = _session_status(dbase, sid)
+        stage = _session_stage(dbase, sid)
     except (OSError, ValueError, sqlite3.Error, AttributeError) as error:
         # fail-closed：读不到会话状态 = 不知道它收尾没有，拒绝（清单 #25）
         fail(f"Cannot verify session guard: {error}", rejected=True)
@@ -2291,6 +2292,45 @@ def guard_terminated(tool: str) -> None:
                      f"先用 session.py resume --id {sid} --note \"<理由>\" 解封。"),
         })
         sys.exit(3)
+    # ★ 两段式（2026-12-25）：判定段**只读不操作**。这里挂的是统一的工具入口，
+    #   act / system / gesture / state / logcat / read 写设备全走这条；只读的
+    #   observe（以及 read --image 复核证据）走 session_stage_guard 的只读放行。
+    if stage == "judge":
+        emit(False, {
+            "stage": "judge",
+            "rejected": True,
+            "session_id": sid,
+            "error": f"会话 #{sid} 已在判定段，拒绝执行 {tool}",
+            "hint": _judge_stage_hint(sid),
+        })
+        sys.exit(3)
+
+
+def _judge_stage_hint(sid: int) -> str:
+    """判定段「只读不操作」的唯一提示文案（工具层拒绝共用这一处）。"""
+    return (f"执行段已结束、事实包已封存（会话 #{sid}）：判定段只读不操作 —— "
+            "不要再点屏、不要再跑用例。\n"
+            "  该做的：按 finish 返回的 prompt（或 session.py facts --list）"
+            "逐条判定，然后\n"
+            "  session.py finish --judge --status PASS|FAIL|BLOCKED --summary \"判定结论\"。\n"
+            "  确实要补事实卡再操作：先提交 finish --judge 让缺口把它打回执行段"
+            "（stage 自动回 execute）。")
+
+
+def _session_stage(dbase, sid: int) -> str:
+    """只取 stage 一列（理由同 `_session_status`：每次工具调用都走的热路径）。
+
+    老库没有 stage 列 → sqlite3.OperationalError 交给调用方 fail-closed；
+    值为空按 execute（与 db.get_session_stage 同口径）。
+    """
+    row = dbase._conn().execute(
+        "SELECT stage FROM sessions WHERE id=?", (sid,)).fetchone()
+    if row is None:
+        raise ValueError(f"Session {sid} does not exist")
+    try:
+        return (row["stage"] or "execute")
+    except (KeyError, IndexError):
+        return "execute"
 
 
 def _session_status(dbase, sid: int) -> str | None:

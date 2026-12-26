@@ -1,0 +1,1032 @@
+diff --git a/plugins/android-auto-test-preset/preset/cordis.patch.yml b/plugins/android-auto-test-preset/preset/cordis.patch.yml
+index 5bf73e2..f91b549 100644
+--- a/plugins/android-auto-test-preset/preset/cordis.patch.yml
++++ b/plugins/android-auto-test-preset/preset/cordis.patch.yml
+@@ -636,9 +636,19 @@
+                             **一条一派**，你手上永远只有一条：
+                             
+                             ```
+-                            start → 跑这条 → check 逐条勾 → finish
++                            start → 跑这条 → facts 落卡 → check 勾草稿 → finish --status PASS → 判定段 finish --judge
+                             ```
+                             
++                            ### 两段式流程（详见 SKILL.md「两段式」节）
++
++                            1. **执行段**：动设备 → 每条预期 `facts --expect-id N --point … --observed …` 落一张事实卡
++                               （真没验到就 `--missing`）→ `facts --list` 看覆盖 → `check` 勾草稿 → `finish --status PASS`
++                               封包进判定段（FAIL / BLOCKED 照旧直接落终态）。
++                            2. **判定段**：**只读**，按 `finish --status PASS` 返回的 `prompt` 逐条判定 → 
++                               `finish --judge --status PASS|FAIL|BLOCKED --summary "逐条结论"` 落终态。
++                               这期间 `act` / `check` / `facts` 写操作会被拒；判 PASS 但覆盖有缺口会被打回执行段补卡。
++                               （规则全文只在 prompt 与 SKILL.md，这里不重复。）
++
+                             记录、步骤回放、`_steps.yaml`、通过率都按会话切分：一个会话塞两条，
+                             两条的步骤会混进同一份回放，`_steps.yaml` 只落第一条，事后也没法按用例查历史。
+                             
+@@ -664,7 +674,7 @@
+                             
+                             ### 一条预期勾一次：`check` 当场勾，证据绑当下这一帧
+                             
+-                            用例有几条预期，就跑几次 `check`：
++                            用例有几条预期，就跑几次 `check`（执行段的 `check` 是**草稿**，终态由判定段 `finish --judge` 写）：
+                             
+                             ```
+                             <py> <tools>/session.py check --status PASS --expect-id 3 --actual "activity=XxxActivity；sig 有 rid=iv_add_hint"
+@@ -714,6 +724,10 @@
+                             
+                             四档结论（PASS / FAIL / BLOCKED / ERROR 的准确口径）与容易混的四种情形
+                             **以 SKILL.md「Session 判定规则」节为准**（先读它再下结论）。
++
++                            两段式下终态由**判定段**写：`finish --judge --status ... --summary "..."`。
++                            怎么判（三类判据 / 引用格式）以 `finish --status PASS` 返回的 `prompt` 为准，这里不另写一份；
++                            判 PASS 但覆盖有缺口（缺卡 / `missing` 卡）会被拒收并退回执行段补卡。
+                             
+                             ## 只管用例要求的事
+                             
+diff --git a/skills/android-ai-test-skills/SKILL.md b/skills/android-ai-test-skills/SKILL.md
+index 1883991..2040a4a 100644
+--- a/skills/android-ai-test-skills/SKILL.md
++++ b/skills/android-ai-test-skills/SKILL.md
+@@ -166,16 +166,23 @@ description: Android 真机 GUI 测试。当用户给出测试用例（步骤+
+ android_act(action="tap", x=<x>, y=<y>, via="rid=<目标 rid>", why="点保存")
+ ```
+ 
+-**③ 勾断言**（`check` 一条一条勾，见下文）：
++**③ 落事实卡**（执行段逐条落 `facts`，见下面「两段式」节）：
++
++```
++<py> <tools>/session.py facts --expect-id 1 --point "<第几步/哪个界面/哪个控件>" --observed "<这一帧实测原文>"
++```
++
++**④ 勾草稿**（`check` 一条一条勾，见下文；执行段的 `check` 只是草稿，`verdict_source=provisional`）：
+ 
+ ```
+ <py> <tools>/session.py check --status PASS --expect-id 1 --actual "<这一帧看到什么>"
+ ```
+ 
+-**④ 收尾：**
++**⑤ 收尾 / 判定**（两段式，详见下面「两段式」节）：
+ 
+ ```
+-<py> <tools>/session.py finish --status FAIL --summary "<结论 + 设备当前状态>"
++<py> <tools>/session.py finish --status PASS --summary "<执行小结 + 设备当前状态>"    # 封包 → 返回 prompt → 进入判定段
++<py> <tools>/session.py finish --judge --status PASS --summary "<逐条判定结论>"      # 判定段落终态
+ ```
+ 
+ > `<toolkit>` = 工具层根目录（`<tools>` 的上一级）；主 Agent 话术里的 `<target>` 是同一个目录，只是写法不同。
+@@ -204,9 +211,9 @@ android_act(action="tap", x=<x>, y=<y>, via="rid=<目标 rid>", why="点保存")
+ 一条一派：你手上永远只有一条，不存在"开一个会话连跑几条"。
+ 
+ ```
+-① start  → 跑第 1 条 → check 逐条勾 → finish    ← 这条结束
+-② start  → 跑第 2 条 → check 逐条勾 → finish    ← 再开一个新的
+-③ start  → 跑第 3 条 → check 逐条勾 → finish
++① start  → 跑第 1 条 → facts 落卡 → check 勾草稿 → finish --status PASS → 判定段 finish --judge    ← 这条结束
++② start  → 跑第 2 条 → facts 落卡 → check 勾草稿 → finish --status PASS → 判定段 finish --judge    ← 再开一个新的
++③ start  → 跑第 3 条 → facts 落卡 → check 勾草稿 → finish --status PASS → 判定段 finish --judge
+ ```
+ 
+ 设备状态怎么处理，**仍然由用例要求决定**（见「判据只有一条：用例要求了吗」）：
+@@ -304,6 +311,29 @@ android_act(action="tap", x=<x>, y=<y>, via="rid=<目标 rid>", why="点保存")
+ 勾完一条，`check` 的返回里就带 `remaining` / `remaining_ids`（还剩哪几条）和 `hint`，
+ 照着它安排下一步即可 —— 全程没有「专门检查」这个动作。
+ 
++#### ⚠️ 第一步：先落事实卡，再勾草稿
++
++**`check` 写的是草稿，`facts` 写的是事实。** 判定段读不到屏幕，只读事实卡 ——
++一条预期没有事实卡，判定段就**不能**判它 PASS（只能 BLOCKED 打回让你补）。
++
++| 命令 | 写什么 | 谁写 |
++|---|---|---|
++| `facts` | 观察点 / 实测原文 / 是否没验到 / 当帧事件 | 执行段（你） |
++| `check` | 草稿结论（`verdict_source=provisional`） | 执行段（你） |
++| `finish --judge` | 终态结论（`verdict_source=judge`） | 判定段（同一个你） |
++
++一条预期一张卡：
++
++```
++<py> <tools>/session.py facts --expect-id 3 --point "点保存后回到列表页，第 1 行" --observed "text=测试A1；开关=关"
++<py> <tools>/session.py facts --expect-id 4 --missing --observed "列表页没有找到「导出」控件"     # 真没验到
++<py> <tools>/session.py facts --list                                                          # 随时看落了哪些卡 + 覆盖摘要
++```
++
++- `--observed` 必填（`--missing` 时可省）：写**实测原文**（文案 / 开/关 / 颜色 / 条目数），不是结论。
++- 不传 `--event-id` 就自动绑「最新带证据的那一帧」，和 `check` 同一口径。
++- **没验到就 `--missing`**：覆盖缺口 ≠ 产品缺陷。没验到是 BLOCKED，验了不符才是 FAIL。
++
+ #### ⚠️ 两次勾选之间必须真看一眼
+ 
+ **连着打勾会被拒**（「自上一次勾选之后没有产生新的看/动事件」）。
+@@ -943,7 +973,7 @@ android_system(action="rotate", to="landscape")   # 切横竖屏，返回切换
+ 
+ > **本节是四档结论（PASS / FAIL / BLOCKED / ERROR）的唯一出处。** 主 Agent 和执行者的 persona、
+ > 上面「遇阻」「预期一条没验到」等节都**引用这里**，不再各写一份。每条预期的结论在 `check` / `finding`
+-> 时就按这里的口径写；**整条用例的会话结论**才在 `finish` 时写。
++> 时就按这里的口径写；**整条用例的会话结论**才在 `finish` 时写（两段式下：执行段 `finish --status PASS` 只封包，终态由判定段 `finish --judge` 写，见「两段式」节）。
+ 
+ `running` 是**中间态**，不是结论；结论只有四种：
+ 
+@@ -1174,6 +1204,33 @@ abandon 不覆盖已写的结论」）—— 所以先 finish 再想作废，来
+ - 区分方法：同一操作后看两帧 —— 动作后即抓一帧、静置 2~3 秒后再抓一帧；
+   两帧不一致按过渡残影处理，**以静置帧为判定基准**，视图树坐标核对也用静置帧。
+ 
++### ★ 两段式：执行段落事实卡 → 判定段只读事实包落终态
++
++同一个会话、同一个你，**两段**：
++
++| 段 | 你能做什么 | 结束方式 |
++|---|---|---|
++| 执行段（stage=execute） | 动设备、`facts` 落卡、`check` 勾草稿、`finding` | `finish --status PASS` → **封包进判定段**（PASS 不再直接落终态）；FAIL / BLOCKED 照旧直接落终态 |
++| 判定段（stage=judge） | **只读**：读 prompt / `judge_pack.json` / `facts --list`；`act`/`check`/`facts` 写操作一律被拒 | `finish --judge --status PASS\|FAIL\|BLOCKED --summary "..."` 落终态 |
++
++```
++执行段：start → 跑 → facts 落卡 → facts --list 看缺口 → 补齐 / check 勾草稿 → finish --status PASS
++判定段：finish --status PASS 的返回里 prompt 逐条列了预期 × 事实卡 × 证据路径
++       → 逐条判定 → finish --judge --status PASS|FAIL|BLOCKED --summary "逐条结论"
++```
++
++**判定段只按封好的事实包判，不再碰设备。** 怎么判（三类判据 / 引用格式 / 写什么进 summary）
++**以 `finish --status PASS` 返回的 `prompt` 为准** —— 那是工具现场生成的，这里不复述；
++事实包同时落在 `judge_pack.json`（有 run 目录在 `storage/runs/<run>/`，否则
++`storage/sessions/<sid>/`），与返回内联同源。
++
++- **判定判 PASS 但覆盖有缺口**（某条预期缺卡 / 有 `missing` 卡）→ 工具拒收、自动解除封包回执行段，
++  返回 `need_evidence` 点名缺哪条；按它补卡再 `finish --status PASS` 重新封包。
++- **判 FAIL / BLOCKED 允许有缺口**，缺口会列进输出，你在 `summary` 里点明缺的是哪几条。
++- 判定段里想改事实卡？没有单独的回退命令 —— 先交一次 `finish --judge`（覆盖缺口会被打回执行段）。
++- `report` 每条结论带 `note` / `verdict_source`（`provisional` = 执行段草稿；`judge` = 判定段定案；
++  `agent` = 旧记录或非两段式直接收尾）；会话项带 `facts` 与 `coverage`。
++
+ ## 知识卡：只读，写不了
+ 
+ 知识卡（`assets/knowledge/<包名>.md`）**不由你写**，由用户手工维护。
+diff --git "a/toolkit/docs/\347\216\257\345\242\203\344\270\216\345\267\245\345\205\267.md" "b/toolkit/docs/\347\216\257\345\242\203\344\270\216\345\267\245\345\205\267.md"
+index f8b1f72..dde97ac 100644
+--- "a/toolkit/docs/\347\216\257\345\242\203\344\270\216\345\267\245\345\205\267.md"
++++ "b/toolkit/docs/\347\216\257\345\242\203\344\270\216\345\267\245\345\205\267.md"
+@@ -434,7 +434,8 @@ shell 是 `powershell` 时整条命令前加 `&`、路径用反斜杠（见下
+ | `check --status --expect-id <N> --actual [--reversal-why <原因>] [--note] [--id]` | **有清单用例的判定动作**：一条预期勾一次，证据自动绑当下那一帧（无 `--event`）。上次 FAIL→这次 PASS 必须写 `--reversal-why` |
+ | `finding --status --expect --actual [--event-id <ID>] [--note] [--id] [--expect-id <N>]` | 记断言；PASS/FAIL 必须绑定证据，多个 ID 重复传参。`--expect-id` 一般不填：工具会拿 expect 文本去对会话原文的预期清单自动反推。**有清单时写 PASS 会被拒**（请用 `check`） |
+ | `findings-batch --file <json>` | **一次写完所有断言**（逐条调每次间隔约 6 秒） |
+-| `finish --status --summary [--package] [--id]` | 收尾写结论 |
++| `finish --status --summary [--package] [--id] [--judge]` | 收尾写结论。两段式：执行段 `finish --status PASS` **只封事实包**（落 `judge_pack.json` + 返回判定 `prompt`），不落终态；判定段用 `--judge` 落终态（`finish --judge --status PASS\|FAIL\|BLOCKED --summary "..."`），判 PASS 但覆盖有缺口会被拒收并自动退回执行段。FAIL / BLOCKED / ERROR 照旧直接落终态 |
++| `facts --expect-id <N> --point <观察点> --observed <实测原文> [--missing] [--note] [--event-id <ID>] [--id]` / `facts --list` | 执行段落**事实卡**（一条预期一张；`--missing` = 没验到，覆盖缺口 ≠ 产品缺陷；不给 `--event-id` 自动绑最新带证据事件；`--observed` 除 `--missing` 外必填）。`--list` 是只读，看已落卡 + 覆盖摘要（`coverage`）。判定段里写操作被拒 |
+ | `resume --id --note` | 崩溃终止后人工确认继续（清除终态，必须给理由） |
+ | `perm-intent --action grant\|deny [--perm] [--clear\|--show]` | 声明权限响应意图（**不声明默认 grant**）；`--clear` 同时清两阶段进度 |
+ | `list [--limit N] [--status S] [--title-contains X]` / `current` | 查看会话 / 看当前指针。**`list` 不带参数只给最近 20 条**，按标题/结论查历史要加过滤条件或 `--limit 0` |
+diff --git a/toolkit/tests/run_all.py b/toolkit/tests/run_all.py
+index 27acb73..17a193c 100644
+--- a/toolkit/tests/run_all.py
++++ b/toolkit/tests/run_all.py
+@@ -43,6 +43,7 @@ MODULES = [
+     "test_db_rows.py",
+     "test_device_guard.py",
+     "test_export_steps.py",
++    "test_facts_judge.py",
+     "test_fail_closed.py",
+     "test_finish_gates.py",
+     "test_handle.py",
+diff --git a/toolkit/tools/act.py b/toolkit/tools/act.py
+index e10d5d7..cd84323 100644
+--- a/toolkit/tools/act.py
++++ b/toolkit/tools/act.py
+@@ -258,6 +258,8 @@ def main() -> None:
+         except (ValueError, TypeError) as error:
+             fail(str(error), rejected=True)
+     guard_terminated(f"act {args.action}")   # 会话已因崩溃终止 → 拒绝执行
++    from guard import session_stage_guard
++    session_stage_guard(f"act {args.action}")   # 判定段只读不操作 → 写设备被拒
+     via = getattr(args, "via", None)
+     why = getattr(args, "why", None)
+ 
+diff --git a/toolkit/tools/common.py b/toolkit/tools/common.py
+index 604a4af..0a8555e 100644
+--- a/toolkit/tools/common.py
++++ b/toolkit/tools/common.py
+@@ -2263,6 +2263,7 @@ def guard_terminated(tool: str) -> None:
+         dbase = get_db()
+         reason = dbase.get_termination(sid)
+         status = _session_status(dbase, sid)
++        stage = _session_stage(dbase, sid)
+     except (OSError, ValueError, sqlite3.Error, AttributeError) as error:
+         # fail-closed：读不到会话状态 = 不知道它收尾没有，拒绝（清单 #25）
+         fail(f"Cannot verify session guard: {error}", rejected=True)
+@@ -2291,6 +2292,45 @@ def guard_terminated(tool: str) -> None:
+                      f"先用 session.py resume --id {sid} --note \"<理由>\" 解封。"),
+         })
+         sys.exit(3)
++    # ★ 两段式（2026-12-25）：判定段**只读不操作**。这里挂的是统一的工具入口，
++    #   act / system / gesture / state / logcat / read 写设备全走这条；只读的
++    #   observe（以及 read --image 复核证据）走 session_stage_guard 的只读放行。
++    if stage == "judge":
++        emit(False, {
++            "stage": "judge",
++            "rejected": True,
++            "session_id": sid,
++            "error": f"会话 #{sid} 已在判定段，拒绝执行 {tool}",
++            "hint": _judge_stage_hint(sid),
++        })
++        sys.exit(3)
++
++
++def _judge_stage_hint(sid: int) -> str:
++    """判定段「只读不操作」的唯一提示文案（工具层拒绝共用这一处）。"""
++    return (f"执行段已结束、事实包已封存（会话 #{sid}）：判定段只读不操作 —— "
++            "不要再点屏、不要再跑用例。\n"
++            "  该做的：按 finish 返回的 prompt（或 session.py facts --list）"
++            "逐条判定，然后\n"
++            "  session.py finish --judge --status PASS|FAIL|BLOCKED --summary \"判定结论\"。\n"
++            "  确实要补事实卡再操作：先提交 finish --judge 让缺口把它打回执行段"
++            "（stage 自动回 execute）。")
++
++
++def _session_stage(dbase, sid: int) -> str:
++    """只取 stage 一列（理由同 `_session_status`：每次工具调用都走的热路径）。
++
++    老库没有 stage 列 → sqlite3.OperationalError 交给调用方 fail-closed；
++    值为空按 execute（与 db.get_session_stage 同口径）。
++    """
++    row = dbase._conn().execute(
++        "SELECT stage FROM sessions WHERE id=?", (sid,)).fetchone()
++    if row is None:
++        raise ValueError(f"Session {sid} does not exist")
++    try:
++        return (row["stage"] or "execute")
++    except (KeyError, IndexError):
++        return "execute"
+ 
+ 
+ def _session_status(dbase, sid: int) -> str | None:
+diff --git a/toolkit/tools/db.py b/toolkit/tools/db.py
+index 826073f..2442eda 100644
+--- a/toolkit/tools/db.py
++++ b/toolkit/tools/db.py
+@@ -314,8 +314,20 @@ CREATE TABLE IF NOT EXISTS finding_events(
+   event_id INTEGER NOT NULL REFERENCES events(id),
+   PRIMARY KEY(finding_id, event_id)
+ );
++CREATE TABLE IF NOT EXISTS facts(
++  id INTEGER PRIMARY KEY AUTOINCREMENT,
++  session_id INTEGER NOT NULL REFERENCES sessions(id),
++  expect_id INTEGER NOT NULL,
++  point TEXT,
++  observed TEXT,
++  missing INTEGER DEFAULT 0,
++  note TEXT,
++  event_id INTEGER REFERENCES events(id),
++  created_at TEXT
++);
+ CREATE INDEX IF NOT EXISTS idx_events_session ON events(session_id, seq);
+ CREATE INDEX IF NOT EXISTS idx_findings_session ON findings(session_id);
++CREATE INDEX IF NOT EXISTS idx_facts_session ON facts(session_id, expect_id);
+ CREATE INDEX IF NOT EXISTS idx_sessions_kind ON sessions(kind);
+ """
+ 
+@@ -399,11 +411,25 @@ class SessionDB:
+                          # ★ 判定来源：这条 finding 的结论是谁下的
+                          #   agent = 执行者填的（历史全部数据 + 现在的 check）
+                          #   tool  = 工具按规则推导出来的
+-                         "ALTER TABLE findings ADD COLUMN verdict_source TEXT"):
++                         "ALTER TABLE findings ADD COLUMN verdict_source TEXT",
++                         # ★ 两段式（2026-12-25）：会话处在执行段还是判定段。
++                         #   只在 finish 流程里用；旧会话默认 execute。
++                         "ALTER TABLE sessions ADD COLUMN stage TEXT NOT NULL DEFAULT 'execute'",
++                         # 事实包封包标记：finish --status PASS 时置 1，
++                         # 判官打回（缺卡/missing）时 unseal 清回 0。
++                         "ALTER TABLE sessions ADD COLUMN facts_sealed INTEGER DEFAULT 0",
++                         "ALTER TABLE sessions ADD COLUMN facts_sealed_at TEXT"):
+                 try:
+                     conn.execute(stmt)
+                 except sqlite3.OperationalError:
+                     pass
++            # ★ 旧数据回填 stage：ALTER 的 DEFAULT 只对**新行**生效，老行是 NULL。
++            #   幂等：只补 NULL 的行（用户裁决：不另建表、不回填 facts）。
++            try:
++                conn.execute(
++                    "UPDATE sessions SET stage='execute' WHERE stage IS NULL")
++            except sqlite3.OperationalError:
++                pass
+             # 旧数据回填：历史 findings 的结论一律是执行者下的（工具没下过）。
+             # 幂等：只补 NULL 的行，已有值的不动。
+             try:
+@@ -817,6 +843,162 @@ class SessionDB:
+             return []
+         return v if isinstance(v, list) else []
+ 
++    # ── 两段式：事实卡（facts）与阶段（stage）─────────────────────
++    # ★ 2026-12-25 用户提案「执行/判定两段式 + 事实卡落盘」：
++    #   执行段只落「事实卡」（观察点 / 实测原文 / 是否没验到 / 绑带证据的当帧事件），
++    #   不下结论；finish --status PASS 时封包进判定段，同一 Agent 第二阶段只读
++    #   事实包逐条判，再 finish --judge 落终态。
++    #   本层只做**结构性**校验（id 合法 / 事件有证据 / missing 标记），
++    #   不对 observed 文字做任何语义正则 —— 判定纪律归 SKILL。
++    def add_fact(self, session_id: int, expect_id: int, observed: str = "",
++                 point: str = "", missing: bool = False, note: str = "",
++                 event_id: int | None = None) -> int:
++        """落一条事实卡，返回 fact id。
++
++        校验（结构性，全部抛 ValueError，由 session.py 转成 ok:false + 非 0 退出）：
++          · 会话存在且未收尾；
++          · 不在判定段（stage='judge'）—— 那时事实包已封，只读；
++          · expect_id 是正整数；
++          · observed 或 missing=True 至少其一（missing 时 observed 可空/写原因）；
++          · event_id 必须是本会话**带证据**的事件（与 check 门禁同口径：
++            evidence 非空且文件在）；未给时取该会话最新带证据事件。
++        """
++        conn = self._conn()
++        if not isinstance(expect_id, int) or isinstance(expect_id, bool) or expect_id < 1:
++            raise ValueError(f"expect_id 必须是正整数，收到 {expect_id!r}")
++        if not missing and not (observed or "").strip():
++            raise ValueError("事实卡要 observed（实测原文）；真没验到就用 --missing 并写原因")
++        with conn:
++            row = conn.execute("SELECT status, stage FROM sessions WHERE id=?",
++                               (session_id,)).fetchone()
++            if not row or row["status"] not in INTERIM:
++                raise ValueError("Facts require an existing unfinished session")
++            if (row["stage"] or "execute") == "judge":
++                raise ValueError(
++                    "会话已在判定段（stage='judge'）：事实包已封、只读 —— "
++                    "写 facts 被拒；用 `facts --list` 读事实包，finish --judge 提交判定")
++            if event_id is None:
++                ev = conn.execute(
++                    "SELECT id FROM events WHERE session_id=? AND evidence IS NOT NULL"
++                    " AND evidence != '' ORDER BY seq DESC, id DESC LIMIT 1",
++                    (session_id,)).fetchone()
++                if not ev:
++                    raise ValueError(
++                        "本会话还没有任何带证据的事件（截图/视图树）—— "
++                        "先带证据 observe 或 act 一步再落事实卡")
++                event_id = ev["id"]
++            self._validate_evidence(conn, session_id, event_id)
++            cur = conn.execute(
++                "INSERT INTO facts (session_id, expect_id, point, observed, missing,"
++                " note, event_id, created_at) VALUES (?,?,?,?,?,?,?,?)",
++                (session_id, expect_id, point or "", observed or "",
++                 1 if missing else 0, note or "", event_id, self._now()))
++            return cur.lastrowid
++
++    def facts_of(self, session_id: int, expect_id: int | None = None) -> list:
++        """该会话已落的事实卡（按 id 升序）；expect_id 给了就只看那条预期。"""
++        conn = self._conn()
++        try:
++            if expect_id is None:
++                rows = conn.execute(
++                    "SELECT id, session_id, expect_id, point, observed, missing,"
++                    " note, event_id, created_at FROM facts WHERE session_id=?"
++                    " ORDER BY id", (session_id,)).fetchall()
++            else:
++                rows = conn.execute(
++                    "SELECT id, session_id, expect_id, point, observed, missing,"
++                    " note, event_id, created_at FROM facts WHERE session_id=?"
++                    " AND expect_id=? ORDER BY id", (session_id, expect_id)).fetchall()
++        except sqlite3.OperationalError:
++            # 老库没跑过迁移（只读副本/并发旧进程）：当作"没有事实卡"，不崩。
++            return []
++        out = []
++        for r in rows:
++            d = dict(r)
++            d["missing"] = 1 if d.get("missing") else 0
++            out.append(d)
++        return out
++
++    def seal_facts(self, session_id: int) -> int:
++        """封事实包（finish --status PASS 进判定段时）：facts_sealed=1 + 记时间。
++        幂等；返回该会话事实卡条数。"""
++        conn = self._conn()
++        with conn:
++            conn.execute(
++                "UPDATE sessions SET facts_sealed=1, facts_sealed_at=? WHERE id=?"
++                " AND facts_sealed IS NOT 1", (self._now(), session_id))
++        return len(self.facts_of(session_id))
++
++    def unseal_facts(self, session_id: int) -> int:
++        """判官打回（缺卡/missing）时解除封包：facts_sealed=0、清时间。幂等。"""
++        conn = self._conn()
++        with conn:
++            conn.execute(
++                "UPDATE sessions SET facts_sealed=0, facts_sealed_at=NULL WHERE id=?",
++                (session_id,))
++        return len(self.facts_of(session_id))
++
++    def coverage_of(self, session_id: int, items: list | None = None) -> dict:
++        """事实覆盖率（结构性，不看 observed 文字）。
++
++        items = checklist 的 ``[{id,label,text,status,...}]``；不传则拿该会话已落
++        facts 的 expect_id 当清单（纯库调用也能给个自洽答案）。
++
++        规则：清单为空 → ok=True（无需覆盖）；有清单 → 每个 expect_id 至少 1 条
++        事实卡，且**没有任何 missing=1 的卡**，才 ok=True。
++        返回 {"must","covered","missing_items","missing_facts","ok"}，
++        另带 total/missing_count/labels 方便展示（只增字段）。
++        """
++        facts = self.facts_of(session_id)
++        if items is None:
++            want = sorted({f["expect_id"] for f in facts})
++            labels = {i: str(i) for i in want}
++        else:
++            want = [it["id"] for it in items]
++            labels = {it["id"]: it.get("label", str(it["id"])) for it in items}
++        have_ids = {f["expect_id"] for f in facts}
++        missing_items = [i for i in want if i not in have_ids]
++        missing_facts = [f for f in facts if f.get("missing")]
++        covered = len(want) - len(missing_items)
++        ok = (not want) or (not missing_items and not missing_facts)
++        return {
++            "must": len(want),
++            "covered": covered,
++            "missing_items": missing_items,
++            "missing_facts": missing_facts,
++            "ok": bool(ok),
++            "total": len(facts),
++            "missing_count": len(missing_facts),
++            "labels": labels,
++        }
++
++    def set_session_stage(self, session_id: int, stage: str) -> None:
++        """设置会话阶段：execute（执行段）/ judge（判定段）。"""
++        if stage not in ("execute", "judge"):
++            raise ValueError(f"invalid stage: {stage!r}")
++        conn = self._conn()
++        conn.execute("UPDATE sessions SET stage=? WHERE id=?", (stage, session_id))
++        conn.commit()
++
++    def get_session_stage(self, session_id: int) -> str:
++        """读会话阶段；未知会话/老库/空值一律按 execute。"""
++        try:
++            r = self._conn().execute(
++                "SELECT stage FROM sessions WHERE id=?", (session_id,)).fetchone()
++        except sqlite3.OperationalError:
++            return "execute"
++        return ((r["stage"] if r else None) or "execute")
++
++    def mark_findings_verdict_source(self, session_id: int, source: str) -> int:
++        """把该会话全部 finding 的 verdict_source 统一改写（判定段定案 → judge）。
++        返回改写行数。只在 finish --judge 落终态前调用。"""
++        conn = self._conn()
++        cur = conn.execute(
++            "UPDATE findings SET verdict_source=? WHERE session_id=?",
++            (source, session_id))
++        conn.commit()
++        return cur.rowcount
++
+     def tool_fail_counts(self, session_id: int) -> dict:
+         """统计 kind='tool_fail' 事件：vision 归 llm_error（LLM 通道不可用），
+         其余算 tool_retry 的数据源。返回计数、涉及工具与最多两条错误样本。"""
+diff --git a/toolkit/tools/gesture.py b/toolkit/tools/gesture.py
+index a8e18e5..4dba901 100644
+--- a/toolkit/tools/gesture.py
++++ b/toolkit/tools/gesture.py
+@@ -205,6 +205,8 @@ def main() -> None:
+     if args.perm_action is not None or args.perm is not None:
+         fail("gesture 不接受权限处理参数", rejected=True)
+     guard_terminated(f"gesture {args.action}")
++    from guard import session_stage_guard
++    session_stage_guard(f"gesture {args.action}")
+     try:
+         device = connect(args.serial)
+     except Exception as error:
+diff --git a/toolkit/tools/guard.py b/toolkit/tools/guard.py
+index 61f7e05..104a4e5 100644
+--- a/toolkit/tools/guard.py
++++ b/toolkit/tools/guard.py
+@@ -302,3 +302,40 @@ def require_active_session(tool: str, db=None,
+             "  指针泄漏（finish 中途失败）或会话已被收尾 —— "
+             "session.py doctor 看现场，reap/abandon 清理后重开。")
+     return sid
++
++
++# 用户裁决（2026-12-25 两段式计划 §9）：判定段只读不操作 —— 事实包已封，
++# 再做动作会让"判官判的东西"和"包里的事实"对不上。
++def session_stage_guard(tool: str, read_only: bool = False) -> None:
++    """两段式的阶段闸：会话已进判定段（stage='judge'）时拒绝写设备的动作。
++
++    为什么放在工具层而不只靠 SKILL 文字：判定段是同一个 Agent 的第二阶段，
++    它手上有 act/system/gesture 这些工具；只写在 SKILL 里等于"靠自觉"，
++    而 2026-12-03 的裁决是「代码硬约束，不靠 Agent 自觉」（#367 事故）。
++    这里只判**结构性事实**（sessions.stage），不看任何语义。
++
++    read_only=True 的动作（observe / read / vision 等）一律放行 —— 判定段允许
++    "再看一眼证据"，但看完不能改事实包。读不到库时 fail-closed：宁拒不猜。
++    """
++    if read_only:
++        return
++    try:
++        from db import current_session, get_db
++        sid = current_session()
++        if not sid:
++            return          # 没有会话的路径由 guard_terminated / 各工具自己拒
++        stage = get_db().get_session_stage(sid)
++    except Exception:  # noqa: BLE001  读不到阶段 = 不知道在不在判定段 → 拒
++        log_rejection(tool, "cannot read session stage")
++        raise SessionRequiredError(
++            f"读不到会话阶段，拒绝执行 {tool}（fail-closed）。\n"
++            "  先 session.py current / list 确认会话状态；报错原样报给主 Agent。")
++    if stage != "judge":
++        return
++    log_rejection(tool, f"session #{sid} is in judge stage")
++    raise SessionRequiredError(
++        f"会话 #{sid} 已在**判定段**（执行段已结束、事实包已封）—— 拒绝执行 {tool}。\n"
++        "  判定段只读不操作：不要再点屏、不要再跑用例。\n"
++        "  该做的：读 finish 返回的 prompt（或 `session.py facts --list`）逐条判定，\n"
++        "  然后 `session.py finish --judge --status PASS|FAIL|BLOCKED --summary \"判定结论\"`。\n"
++        "  确实要补事实卡再操作：先 finish --judge 被缺口打回（stage 自动回 execute）。")
+diff --git a/toolkit/tools/logcat.py b/toolkit/tools/logcat.py
+index 472303d..c74b19b 100644
+--- a/toolkit/tools/logcat.py
++++ b/toolkit/tools/logcat.py
+@@ -362,6 +362,8 @@ def main() -> None:
+     if args.cmd != "crash":
+         from common import guard_terminated
+         guard_terminated(f"logcat {args.cmd}")
++        from guard import session_stage_guard
++        session_stage_guard(f"logcat {args.cmd}", read_only=True)
+     try:
+         d = connect(args.serial)
+     except Exception as e:  # noqa: BLE001
+diff --git a/toolkit/tools/observe.py b/toolkit/tools/observe.py
+index 6a4af67..cbfa42c 100644
+--- a/toolkit/tools/observe.py
++++ b/toolkit/tools/observe.py
+@@ -33,6 +33,8 @@ def main() -> None:
+     args = p.parse_args()
+ 
+     guard_terminated("observe")   # 会话已因崩溃终止 → 拒绝执行
++    from guard import session_stage_guard
++    session_stage_guard("observe", read_only=True)   # 判定段只读放行（observe 不算写设备）
+ 
+     try:
+         d = connect(args.serial)
+diff --git a/toolkit/tools/read.py b/toolkit/tools/read.py
+index 0c70dee..798ee4f 100644
+--- a/toolkit/tools/read.py
++++ b/toolkit/tools/read.py
+@@ -46,6 +46,8 @@ def main() -> None:
+     # 那是复核证据，不是对已终止会话继续操作。
+     if not args.image:
+         guard_terminated("read")
++        from guard import session_stage_guard
++        session_stage_guard("read", read_only=True)
+         try:
+             d = connect(args.serial)
+         except Exception as e:  # noqa: BLE001
+diff --git a/toolkit/tools/session.py b/toolkit/tools/session.py
+index 76b0741..edbc4da 100644
+--- a/toolkit/tools/session.py
++++ b/toolkit/tools/session.py
+@@ -34,7 +34,7 @@ from video_recording import start_video_recording, stop_video_recording
+ 
+ # 只有这几条不写盘。其余一律进门先实测 storage 可写性 ——
+ # 否则报错点会漂到后面某个不相干的调用上，根本看不出是 storage 的问题。
+-_READ_ONLY_CMDS = frozenset({"list", "current", "stats", "report"})
++_READ_ONLY_CMDS = frozenset({"list", "current", "stats", "report", "facts"})
+ 
+ # Windows 控制台默认 GBK，中文/特殊符号会炸 → 全部 CLI 输出强制 UTF-8
+ try:
+@@ -348,6 +348,160 @@ def _pending(items: list[dict]) -> list[dict]:
+     return [it for it in items if not it.get("status")]
+ 
+ 
++# ══════════════════════════════════════════════════════════════════
++# 执行/判定两段式（2026-12-25 用户提案）
++#
++# 执行段只落「事实卡」（facts 表），不下结论；finish --status PASS 时把
++# 清单 + 事实卡 + 证据路径封成判定包（judge_pack.json）并进入判定段；
++# 同一 Agent 第二阶段只读事实包逐条判，finish --judge 落终态。
++#
++# 为什么单独一组函数而不是散在 finish 分支里：facts / check / report /
++# finish 四处都要同一套「阶段判断 + 覆盖缺口翻译 + 打包落盘」，
++# 抄四份必然漂移（插件一致性测试正是抓"同一纪律写两处"）。
++# ══════════════════════════════════════════════════════════════════
++
++def _facts_stage(db, sid: int) -> str:
++    """当前阶段（execute / judge）。老库读不到 → 按 execute（与 db 同口径）。"""
++    try:
++        return db.get_session_stage(sid)
++    except Exception:  # noqa: BLE001  阶段读不到不该挡住写出事实卡
++        return "execute"
++
++
++def _judge_only_reject(db, sid: int, cmd: str) -> None:
++    """判定段拒绝写操作（facts / check）。**只拒写，读照旧放行**。"""
++    if _facts_stage(db, sid) != "judge":
++        return
++    from judge_prompt import judge_stage_hint
++    raise SystemExit(
++        f"会话 #{sid} 已在**判定段**：事实包已封，拒绝 {cmd}（只读不操作）。\n"
++        + judge_stage_hint(sid))
++
++
++def _facts_evidence(db, sid: int, facts: list) -> dict:
++    """{event_id: {evidence, seq, kind}} —— 判定包里每条事实卡的可追证据路径。
++
++    只查事实卡真正引用的那几个事件；不把整条事件流拖进来。
++    """
++    want = {f.get("event_id") for f in facts if f.get("event_id") is not None}
++    if not want:
++        return {}
++    out = {}
++    for ev in db.list_events(sid):
++        if ev.get("id") in want:
++            out[ev["id"]] = {"evidence": ev.get("evidence"),
++                             "seq": ev.get("seq"), "kind": ev.get("kind"),
++                             "tool": ev.get("tool")}
++    return out
++
++
++def _judge_pack_path(row: dict, sid: int) -> Path:
++    """判定包落盘位置：与该会话现有 run 目录一致；没有就退到会话目录。"""
++    run_id = (row or {}).get("run_id")
++    if run_id and not run_dir_missing(run_id):
++        _rd = run_dir_path(run_id)
++        if _rd is not None:
++            return Path(_rd) / "judge_pack.json"
++    return STORAGE_DIR / "sessions" / str(sid) / "judge_pack.json"
++
++
++def _write_judge_pack(pack: dict, path: Path) -> str:
++    """判定包落盘（compact JSON，UTF-8）。落盘失败不阻断（返回错误串，
++    调用方放进 self_check）—— 判定包里已有内联副本，文件只是第二份账。"""
++    try:
++        path.parent.mkdir(parents=True, exist_ok=True)
++        path.write_text(json.dumps(pack, ensure_ascii=False, indent=2),
++                        encoding="utf-8")
++        return ""
++    except OSError as exc:
++        return f"判定包落盘失败（内联副本仍可用）：{exc}"
++
++
++def _finish_judge(db, sid: int, args, summary: str, items: list) -> None:
++    """判定段提交：`finish --judge --status ...` 落终态。
++
++    顺序（全部校验通过才写库）：
++      1. 会话必须在判定段（否则提示先 finish --status PASS 封包）；
++      2. PASS 且覆盖有缺口（缺卡 / missing 卡）→ **拒收**，unseal + 回执行段，
++         逐条给出 need_evidence —— 这是唯一的自动回退路径（不做 reopen）；
++      3. 现有 finish_session 派生门禁（PASS 需 findings 全 PASS）照旧；
++      4. 落终态后 findings.verdict_source 统一改写为 judge；
++      5. 判定段的 summary 就是结论正文（存 sessions.summary）。
++    """
++    from judge_prompt import need_evidence
++    row = db.get_session(sid) or {}
++    stage = _facts_stage(db, sid)
++    if stage != "judge":
++        raise SystemExit(
++            f"会话 #{sid} 现在不在判定段（stage={stage}）—— --judge 只能用于已封包的会话。\n"
++            "  先 `session.py finish --status PASS` 封包进入判定段，再提交判定。")
++    _facts = db.facts_of(sid)
++    _cov = db.coverage_of(sid, items or None)
++    _gaps = need_evidence(_cov)
++    if args.status == "PASS" and _gaps:
++        # 判定不通过的前提是「覆盖缺口」：工具只做结构判断，不看 summary 写了什么。
++        db.unseal_facts(sid)
++        db.set_session_stage(sid, "execute")
++        db.log_event(sid, "judge", "session finish --judge",
++                     "判定段提交 PASS 但覆盖有缺口 → 拒收，解除封包回执行段",
++                     {"need_evidence": _gaps, "stage": "execute"})
++        emit(False, {
++            "ok": False, "rejected": True, "session_id": sid,
++            "stage": "execute", "sealed": False, "status": "running",
++            "error": "覆盖有缺口，不能判 PASS —— 已解除封包、退回执行段补事实卡",
++            "need_evidence": _gaps,
++            "coverage": _cov,
++            "hint": ("按 need_evidence 逐条补：缺卡的补 facts 卡，"
++                     "missing 的重新测后补卡；补齐再 finish --status PASS 重新封包。"),
++        })
++        sys.exit(3)
++    try:
++        db.finish_session(sid, args.status, summary, args.package,
++                          reversal_from=None)
++    except ValueError as _ve:
++        # 派生门禁（PASS 需 findings 全 PASS 等）沿用 finish_session 口径：
++        # 不改写任何状态 —— 会话仍在判定段，可改判后再提交。
++        raise SystemExit(str(_ve))
++    db.mark_findings_verdict_source(sid, "judge")
++    db.set_session_stage(sid, "execute")   # 终态：阶段复位
++    try:
++        drop_pointer_value(sid)
++    except (ValueError, OSError):
++        pass
++    try:
++        db.set_anomalies(sid, _compute_anomalies(db, sid, args.status, 0, False))
++    except Exception:  # noqa: BLE001  结论已落库，标注失败不挡收尾
++        pass
++    try:
++        stats = db.finding_stats(sid)
++    except Exception as _se:  # noqa: BLE001
++        stats = {"error": str(_se)}
++    emit(True, {
++        "ok": True, "session_id": sid, "stage": "execute", "sealed": False,
++        "status": args.status, "verdict_source": "judge",
++        "facts": _facts, "coverage": _cov,
++        "need_evidence": _gaps,
++        "findings": stats,
++        "summary": summary,
++        "hint": ("判定已落终态。" if not _gaps
++                 else "判定已落终态，但覆盖有缺口（见 need_evidence），"
++                      "请在 summary 里点明缺的是哪几条。"),
++    })
++
++
++def _judge_summary(sid: int, coverage: dict, items: list, facts: list) -> str:
++    """把覆盖摘要翻成一行给人看的结论（判定段进/出都要带）。"""
++    from judge_prompt import need_evidence
++    gaps = need_evidence(coverage)
++    if not gaps:
++        return (f"覆盖齐全：清单 {len(items)} 条 / 事实卡 {len(facts)} 张 / "
++                f"缺卡 0 条 / missing 卡 0 张")
++    return (f"覆盖有缺口：清单 {len(items)} 条 / 事实卡 {len(facts)} 张 / "
++            f"缺口 {len(gaps)} 处 —— "
++            + "；".join(f"预期{g.get('expect_label')}(id={g.get('expect_id')})"
++                        f" {g.get('why')}" for g in gaps))
++
++
+ # ★ 判定一次定案：判据只有预期原文；三态确定（PASS/FAIL/BLOCKED）；
+ #   判定发生在 check 当下，判完不再改动。
+ # check 不做任何语义匹配 —— 判定纪律归 SKILL，工具只留结构性约束：
+@@ -1191,7 +1345,9 @@ def main() -> None:
+                    help="派发话术里的会话句柄（handle=N）：与本次实际写入的会话"
+                         "不一致就直接报错，不给则不校验")
+ 
+-    s = sub.add_parser("finish")
++    s = sub.add_parser(
++        "finish",
++        help="收尾：执行段 --status PASS 封事实包进判定段；--judge 在判定段落终态")
+     s.add_argument("--status", required=True, choices=STATUSES)
+     s.add_argument("--summary", default="")
+     s.add_argument("--package", default=None)
+@@ -1212,6 +1368,31 @@ def main() -> None:
+     s.add_argument("--ack-crash", action="store_true", dest="ack_crash",
+                    help="summary 里的崩溃字样属误报（库里 0 个 crash 事件时判 PASS 才需要）。"
+                         "ack 会作为事件落库，可审计")
++    s.add_argument("--judge", action="store_true", dest="judge",
++                   help="判定段提交：会话已由 finish --status PASS 封包进入判定段，"
++                        "按事实包逐条判定后用本开关落终态")
++
++    # ★ 两段式：事实卡（执行段写 / 判定段只读）
++    s = sub.add_parser("facts", help="事实卡：执行段落卡（记录观察点/实测原文/是否没验到）")
++    s.add_argument("--list", action="store_true", dest="list_facts",
++                   help="只读：列出该会话已落事实卡 + 覆盖摘要")
++    s.add_argument("--expect-id", type=int, default=None, dest="expect_id",
++                   help="清单里第几条预期（1 起，清单见 start 返回的 expect_items）")
++    s.add_argument("--expect", default="",
++                   help="不想数编号就给预期文本，会自动对到清单里的某一条")
++    s.add_argument("--observed", default="",
++                   help="实测原文：文案/开/关/颜色/条目数；--missing 时可省或写缺什么")
++    s.add_argument("--point", default="",
++                   help="观察点：第几步 / 哪个界面 / 哪个控件")
++    s.add_argument("--missing", action="store_true",
++                   help="这条没验到（覆盖缺口，不是产品缺陷）")
++    s.add_argument("--note", default="", help="备注（可选）")
++    s.add_argument("--event-id", type=int, default=None, dest="event_id",
++                   help="绑定的事件 id；必须带证据。不给则自动绑最新带证据事件")
++    s.add_argument("--id", type=int, default=None, help="指定会话（默认当前）")
++    s.add_argument("--handle", type=int, default=None,
++                   help="派发话术里的会话句柄（handle=N）：与本次实际写入的会话"
++                        "不一致就直接报错，不给则不校验")
+ 
+     s = sub.add_parser("resume", help="崩溃终止后人工确认继续（清除终态）")
+     s.add_argument("--id", type=int, required=True)
+@@ -1288,7 +1469,11 @@ def main() -> None:
+ 
+     args = p.parse_args()
+ 
+-    if args.cmd not in _READ_ONLY_CMDS:
++    # ★ 两段式：facts 只有当 --list 时是只读；写路径（facts --expect-id ...）要过可写检查。
++    _is_read_only_cmd = (args.cmd in _READ_ONLY_CMDS
++                         and not (args.cmd == "facts"
++                                  and not getattr(args, "list_facts", False)))
++    if not _is_read_only_cmd:
+         require_writable_storage(args.cmd)
+ 
+     # ══════════════════════════════════════════════════════════════
+@@ -1693,8 +1878,63 @@ def main() -> None:
+                              expect_id=_eid, expect_label=_elab)
+         emit(True, {"finding_id": fid, "evidence_event_ids": args.event_id,
+                     "expect_id": _eid, "expect_label": _elab})
++    elif args.cmd == "facts":
++        # ★ 两段式：写事实卡（--list 是只读分支）。写入只在执行段；判定段拒写。
++        sid = _sid_or_exit(db, args)
++        if args.list_facts:
++            _items, _cl_err = [], ""
++            try:
++                _items = _checklist(db, sid)
++            except ExpectationParseError as _ce:
++                _cl_err = str(_ce)
++            _facts = db.facts_of(sid, args.expect_id)
++            _cov = db.coverage_of(sid, _items if _items else None)
++            _row = db.get_session(sid) or {}
++            emit(True, {"ok": True, "session_id": sid,
++                        "stage": _facts_stage(db, sid),
++                        "sealed": bool(_row.get("facts_sealed")),
++                        "facts": _facts, "coverage": _cov,
++                        "count": len(_facts),
++                        **({"error": _cl_err} if _cl_err else {})})
++        else:
++            _judge_only_reject(db, sid, "facts 写入")
++            _items = _checklist(db, sid)
++            if args.expect_id is not None:
++                _eid = args.expect_id
++                if not any(it["id"] == _eid for it in _items):
++                    raise SystemExit(
++                        f"清单里没有第 {_eid} 条预期（共 {len(_items)} 条，"
++                        "清单见 start 返回的 expect_items）—— expect_id 不合法，拒绝落卡")
++            else:
++                _txt = maybe_file(args.expect)
++                if not _txt.strip():
++                    raise SystemExit("要指定给哪条预期落卡：--expect-id N（或 --expect \"预期文本\"）")
++                _eid, _ = _resolve_expect_id(db, sid, _txt, None)
++                if _eid is None:
++                    raise SystemExit(
++                        "这句 expect 对不上用例原文的任何一条预期 —— expect_id 不合法，拒绝落卡。\n"
++                        "  对照 start 返回的 expect_items，再用 --expect-id N 指定")
++            _observed = maybe_file(args.observed)
++            _point = maybe_file(args.point)
++            _note = maybe_file(args.note)
++            if not args.missing and not str(_observed).strip():
++                raise SystemExit(
++                    "事实卡要 --observed 实测原文（看到什么/读到什么）；"
++                    "真没验到就加 --missing 并写原因")
++            _fid = db.add_fact(sid, _eid, observed=_observed, point=_point,
++                               missing=bool(args.missing), note=_note,
++                               event_id=args.event_id)
++            _fact = [f for f in db.facts_of(sid) if f["id"] == _fid]
++            _one = _fact[0] if _fact else {}
++            emit(True, {"ok": True, "session_id": sid, "fact_id": _fid,
++                        "expect_id": _eid, "point": _point,
++                        "observed": _observed, "missing": bool(args.missing),
++                        "event_id": _one.get("event_id"),
++                        "hint": ("事实卡已落。逐条落完覆盖缺口时再 finish --status PASS"
++                                 " 封包进入判定段")})
+     elif args.cmd == "check":
+         sid = _sid_or_exit(db, args)
++        _judge_only_reject(db, sid, "check 写入（判定段只读不操作）")
+         items = _checklist(db, sid)
+         if not items:
+             raise SystemExit(
+@@ -1762,10 +2002,14 @@ def main() -> None:
+             _note = f"{_note}；{_marker}" if _note.strip() else _marker
+         _expect_text = f"预期{target['label']} {target['text']}".strip()
+         _actual_text = maybe_file(args.actual)
++        # ★ 两段式（2026-12-25）：check 写的 finding 是**执行段草稿**，
++        #   verdict_source='provisional'；判定段定案时统一改写成 'judge'。
++        #   （finding 子命令的 PASS 拒绝行为不动 —— test_checklist 钉住。）
+         fid = db.add_finding(sid, args.status, _expect_text,
+                              _actual_text, _note,
+                              event_ids=[frame["id"]],
+-                             expect_id=target["id"], expect_label=target["label"])
++                             expect_id=target["id"], expect_label=target["label"],
++                             verdict_source="provisional")
+         # 勾选本身留一条轻量事件（不带证据），事后能看出"什么时候勾的"。
+         # ⚠️ 它 kind=check，不参与 _check_gate 的「新事件」判据。
+         db.log_event(sid, "check", "session check",
+@@ -1778,6 +2022,7 @@ def main() -> None:
+                "expect_label": target["label"], "status": args.status,
+                "evidence_event_id": frame["id"],
+                "evidence_seq": frame.get("seq"),
++               "verdict_source": "provisional",
+                "remaining": len(left),
+                "remaining_ids": [it["id"] for it in left]}
+         if _rev_pf is not None:
+@@ -1893,6 +2138,9 @@ def main() -> None:
+             db, args,
+             empty_hint="没有进行中的会话（要收尾别的会话请加 --id）")
+         summary = maybe_file(args.summary)
++        if not args.judge:
++            # 判定段只读（AC-04）：非 --judge 的 finish 一律拒收（pack 已落盘，引导告诉去哪读）
++            _judge_only_reject(db, sid, "finish 非 --judge 写入")
+         _session_row = db.get_session(sid) or {}
+         _run_id = _session_row.get("run_id")
+         # ★ review BUG-1：start 时 --package 可能没传，版本读取落空 ——
+@@ -2017,7 +2265,13 @@ def main() -> None:
+         #   任一 FAIL → FAIL；无 FAIL 有 BLOCKED → BLOCKED；否则 PASS。
+         #   执行者给的 --status 只是申报，与算出的不符就拒收 —— 结论不许
+         #   由申报覆盖观察（05 那条的教训：actual 写不符、status 盖 PASS）。
+-        if args.status in ("PASS", "FAIL", "BLOCKED") and not _session_row.get("terminated"):
++        if (args.status in ("PASS", "FAIL", "BLOCKED")
++                and not args.judge and not _session_row.get("terminated")):
++            # ★ 两段式：`finish --judge` 是**判定段定案**，结论按事实卡判、可以
++            #   与执行段草稿（findings）不同（草稿 FAIL 但判官看事实后判 PASS、
++            #   或草稿 PASS 但判官判 BLOCKED）—— 所以 --judge 不受「派生结论
++            #   与申报一致」这条执行段闸门约束；终态合法性仍由 finish_session
++            #   的 findings 口径兜底（PASS 需全 PASS 等）。执行段申报照旧。
+             # 崩溃终态豁免：工具已裁决 FAIL，会话可能根本没有 findings。
+             _fstats = [f.get("status") for f in db.findings_of(sid)]
+             # 一条结论都没有的会话（中途作废 / 清单解析失败）没有派生依据，
+@@ -2036,6 +2290,49 @@ def main() -> None:
+                         "无 FAIL 有 BLOCKED→BLOCKED；否则 PASS。\n"
+                         "  改法：按预期逐条 check（不符的那条判 FAIL），"
+                         "再用派生出的结论 finish。" % (args.status, _derived))
++        # ══════════════════════════════════════════════════════════
++        # ★ 两段式（2026-12-25）：上面是现有全部闸门（对账 / 派生 / 翻转），
++        #   走到这里说明「申报结论 + findings + 清单」三边已经自洽 ——
++        #   现在才轮到判定段：PASS 不直接落终态，而是封包进判定段。
++        #   FAIL/BLOCKED/ERROR（非 --judge）照旧直接落终态，verdict_source=agent。
++        # ══════════════════════════════════════════════════════════
++        if args.judge:
++            _finish_judge(db, sid, args, summary, _items)
++            return
++        if args.status == "PASS" and _items:
++            # 进入判定段：封事实包 → 落盘 + 内联 → 返回判定引导。
++            from judge_prompt import build_pack, render_guide
++            _facts = db.facts_of(sid)
++            _cov = db.coverage_of(sid, _items)
++            _pack_path = _judge_pack_path(_session_row, sid)
++            _pack = build_pack(_session_row, _items, _facts, _cov,
++                               evidence=_facts_evidence(db, sid, _facts),
++                               pack_path=str(_pack_path))
++            _pack_err = _write_judge_pack(_pack, _pack_path)
++            db.seal_facts(sid)
++            db.set_session_stage(sid, "judge")
++            db.log_event(sid, "judge", "session finish",
++                         "finish --status PASS → 封事实包、进入判定段",
++                         {"stage": "judge", "facts": len(_facts),
++                          "pack_path": str(_pack_path)})
++            emit(True, {
++                "ok": True, "session_id": sid, "stage": "judge",
++                "status": "running", "sealed": True,
++                "judge_pack_path": str(_pack_path),
++                "coverage": _cov,
++                "facts": _facts,
++                "conclusions": [{"expect_id": it["id"],
++                                 "expect_label": it["label"],
++                                 "execution_status": it["status"],
++                                 "execution_actual": it["actual"]}
++                                for it in _items],
++                "prompt": render_guide(_pack),
++                "next": ("判定段：只读事实包逐条判，然后 "
++                         "session.py finish --judge --status PASS|FAIL|BLOCKED "
++                         "--summary \"判定结论\""),
++                **({"warning": _pack_err} if _pack_err else {}),
++            })
++            return
+         # reversal_from 与结论同事务落库（review Minor-2），不再单独写
+         ok = db.finish_session(sid, args.status, summary, args.package,
+                                reversal_from=_rev_from)
+@@ -2604,13 +2901,25 @@ def main() -> None:
+         def _one(sid: int) -> dict:
+             row = db.get_session(sid) or {}
+             fs = db.findings_of(sid)
++            # ★ 两段式（只增不改）：每条结论带 note / verdict_source；
++            #   会话项带 facts 与 coverage。旧数据这些列/表为空 → 给空值不崩。
+             rows = [{"finding_id": f.get("id"), "expect_id": f.get("expect_id"),
+                      "expect_label": f.get("expect_label"),
+                      "expect": f.get("expect") or "", "status": f.get("status"),
+-                     "actual": f.get("actual") or ""} for f in fs]
++                     "actual": f.get("actual") or "",
++                     "note": f.get("note") or "",
++                     "verdict_source": f.get("verdict_source") or "agent"}
++                    for f in fs]
+             # FAIL/BLOCKED 预期置顶：偏差不可能再藏，它就在眼前
+             rows.sort(key=lambda r: 0 if r["status"] in ("FAIL", "BLOCKED")
+                       else (1 if r["status"] == "PASS" else 2))
++            # 覆盖摘要：优先按该会话的清单算（老数据没清单 → 只按已落 facts 算）。
++            try:
++                _items_r = _checklist(db, sid)
++            except Exception:  # noqa: BLE001  老会话解析不出清单也要能报
++                _items_r = []
++            _facts_r = db.facts_of(sid)
++            _cov_r = db.coverage_of(sid, _items_r if _items_r else None)
+             return {"session_id": sid, "title": row.get("title"),
+                     "status": row.get("status"), "case": row.get("case_ref"),
+                     "device": row.get("device"), "started_at": row.get("started_at"),
+@@ -2618,6 +2927,12 @@ def main() -> None:
+                     "fail": sum(1 for r in rows if r["status"] == "FAIL"),
+                     "blocked": sum(1 for r in rows if r["status"] == "BLOCKED"),
+                     "pass": sum(1 for r in rows if r["status"] == "PASS"),
++                    "source_counts": {
++                        src: sum(1 for r in rows if r["verdict_source"] == src)
++                        for src in ("agent", "provisional", "judge", "derived")
++                        if any(r["verdict_source"] == src for r in rows)},
++                    "facts": _facts_r,
++                    "coverage": _cov_r,
+                     "findings": rows}
+ 
+         if args.id is not None:
+diff --git a/toolkit/tools/state.py b/toolkit/tools/state.py
+index b85a147..e74a4f7 100644
+--- a/toolkit/tools/state.py
++++ b/toolkit/tools/state.py
+@@ -149,6 +149,9 @@ def main() -> None:
+     apply_stdin_args()
+     args = p.parse_args()
+     guard_terminated(f"state {args.cmd}")
++    from guard import session_stage_guard
++    session_stage_guard(f"state {args.cmd}",
++                        read_only=getattr(args, "cmd", "") in ("input_method_status",))
+     try:
+         d = connect(args.serial)
+     except Exception as e:  # noqa: BLE001
+diff --git a/toolkit/tools/system.py b/toolkit/tools/system.py
+index 371c557..9bae58c 100644
+--- a/toolkit/tools/system.py
++++ b/toolkit/tools/system.py
+@@ -447,6 +447,9 @@ def main() -> None:
+     args = p.parse_args()
+ 
+     guard_terminated(f"system {args.action}")   # 会话已因崩溃终止 → 拒绝执行
++    from guard import session_stage_guard
++    session_stage_guard(f"system {args.action}",
++                        read_only=args.action in ("notifications", "quick_settings", "close_shade"))
+ 
+     try:
+         d = connect(args.serial)

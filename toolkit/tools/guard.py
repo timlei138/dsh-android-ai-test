@@ -302,3 +302,40 @@ def require_active_session(tool: str, db=None,
             "  指针泄漏（finish 中途失败）或会话已被收尾 —— "
             "session.py doctor 看现场，reap/abandon 清理后重开。")
     return sid
+
+
+# 用户裁决（2026-12-25 两段式计划 §9）：判定段只读不操作 —— 事实包已封，
+# 再做动作会让"判官判的东西"和"包里的事实"对不上。
+def session_stage_guard(tool: str, read_only: bool = False) -> None:
+    """两段式的阶段闸：会话已进判定段（stage='judge'）时拒绝写设备的动作。
+
+    为什么放在工具层而不只靠 SKILL 文字：判定段是同一个 Agent 的第二阶段，
+    它手上有 act/system/gesture 这些工具；只写在 SKILL 里等于"靠自觉"，
+    而 2026-12-03 的裁决是「代码硬约束，不靠 Agent 自觉」（#367 事故）。
+    这里只判**结构性事实**（sessions.stage），不看任何语义。
+
+    read_only=True 的动作（observe / read / vision 等）一律放行 —— 判定段允许
+    "再看一眼证据"，但看完不能改事实包。读不到库时 fail-closed：宁拒不猜。
+    """
+    if read_only:
+        return
+    try:
+        from db import current_session, get_db
+        sid = current_session()
+        if not sid:
+            return          # 没有会话的路径由 guard_terminated / 各工具自己拒
+        stage = get_db().get_session_stage(sid)
+    except Exception:  # noqa: BLE001  读不到阶段 = 不知道在不在判定段 → 拒
+        log_rejection(tool, "cannot read session stage")
+        raise SessionRequiredError(
+            f"读不到会话阶段，拒绝执行 {tool}（fail-closed）。\n"
+            "  先 session.py current / list 确认会话状态；报错原样报给主 Agent。")
+    if stage != "judge":
+        return
+    log_rejection(tool, f"session #{sid} is in judge stage")
+    raise SessionRequiredError(
+        f"会话 #{sid} 已在**判定段**（执行段已结束、事实包已封）—— 拒绝执行 {tool}。\n"
+        "  判定段只读不操作：不要再点屏、不要再跑用例。\n"
+        "  该做的：读 finish 返回的 prompt（或 `session.py facts --list`）逐条判定，\n"
+        "  然后 `session.py finish --judge --status PASS|FAIL|BLOCKED --summary \"判定结论\"`。\n"
+        "  确实要补事实卡再操作：先 finish --judge 被缺口打回（stage 自动回 execute）。")

@@ -149,6 +149,9 @@ def main() -> None:
     apply_stdin_args()
     args = p.parse_args()
     guard_terminated(f"state {args.cmd}")
+    from guard import session_stage_guard
+    session_stage_guard(f"state {args.cmd}",
+                        read_only=getattr(args, "cmd", "") in ("input_method_status",))
     try:
         d = connect(args.serial)
     except Exception as e:  # noqa: BLE001

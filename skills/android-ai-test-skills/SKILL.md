@@ -166,16 +166,23 @@ description: Android 真机 GUI 测试。当用户给出测试用例（步骤+�
 android_act(action="tap", x=<x>, y=<y>, via="rid=<目标 rid>", why="点保存")
 ```
 
-**③ 勾断言**（`check` 一条一条勾，见下文）：
+**③ 落事实卡**（执行段逐条落 `facts`，见下面「两段式」节）：
+
+```
+<py> <tools>/session.py facts --expect-id 1 --point "<第几步/哪个界面/哪个控件>" --observed "<这一帧实测原文>"
+```
+
+**④ 勾草稿**（`check` 一条一条勾，见下文；执行段的 `check` 只是草稿，`verdict_source=provisional`）：
 
 ```
 <py> <tools>/session.py check --status PASS --expect-id 1 --actual "<这一帧看到什么>"
 ```
 
-**④ 收尾：**
+**⑤ 收尾 / 判定**（两段式，详见下面「两段式」节）：
 
 ```
-<py> <tools>/session.py finish --status FAIL --summary "<结论 + 设备当前状态>"
+<py> <tools>/session.py finish --status PASS --summary "<执行小结 + 设备当前状态>"    # 封包 → 返回 prompt → 进入判定段
+<py> <tools>/session.py finish --judge --status PASS --summary "<逐条判定结论>"      # 判定段落终态
 ```
 
 > `<toolkit>` = 工具层根目录（`<tools>` 的上一级）；主 Agent 话术里的 `<target>` 是同一个目录，只是写法不同。
@@ -204,9 +211,9 @@ android_act(action="tap", x=<x>, y=<y>, via="rid=<目标 rid>", why="点保存")
 一条一派：你手上永远只有一条，不存在"开一个会话连跑几条"。
 
 ```
-① start  → 跑第 1 条 → check 逐条勾 → finish    ← 这条结束
-② start  → 跑第 2 条 → check 逐条勾 → finish    ← 再开一个新的
-③ start  → 跑第 3 条 → check 逐条勾 → finish
+① start  → 跑第 1 条 → facts 落卡 → check 勾草稿 → finish --status PASS → 判定段 finish --judge    ← 这条结束
+② start  → 跑第 2 条 → facts 落卡 → check 勾草稿 → finish --status PASS → 判定段 finish --judge    ← 再开一个新的
+③ start  → 跑第 3 条 → facts 落卡 → check 勾草稿 → finish --status PASS → 判定段 finish --judge
 ```
 
 设备状态怎么处理，**仍然由用例要求决定**（见「判据只有一条：用例要求了吗」）：
@@ -303,6 +310,29 @@ android_act(action="tap", x=<x>, y=<y>, via="rid=<目标 rid>", why="点保存")
 
 勾完一条，`check` 的返回里就带 `remaining` / `remaining_ids`（还剩哪几条）和 `hint`，
 照着它安排下一步即可 —— 全程没有「专门检查」这个动作。
+
+#### ⚠️ 第一步：先落事实卡，再勾草稿
+
+**`check` 写的是草稿，`facts` 写的是事实。** 判定段读不到屏幕，只读事实卡 ——
+一条预期没有事实卡，判定段就**不能**判它 PASS（只能 BLOCKED 打回让你补）。
+
+| 命令 | 写什么 | 谁写 |
+|---|---|---|
+| `facts` | 观察点 / 实测原文 / 是否没验到 / 当帧事件 | 执行段（你） |
+| `check` | 草稿结论（`verdict_source=provisional`） | 执行段（你） |
+| `finish --judge` | 终态结论（`verdict_source=judge`） | 判定段（同一个你） |
+
+一条预期一张卡：
+
+```
+<py> <tools>/session.py facts --expect-id 3 --point "点保存后回到列表页，第 1 行" --observed "text=测试A1；开关=关"
+<py> <tools>/session.py facts --expect-id 4 --missing --observed "列表页没有找到「导出」控件"     # 真没验到
+<py> <tools>/session.py facts --list                                                          # 随时看落了哪些卡 + 覆盖摘要
+```
+
+- `--observed` 必填（`--missing` 时可省）：写**实测原文**（文案 / 开/关 / 颜色 / 条目数），不是结论。
+- 不传 `--event-id` 就自动绑「最新带证据的那一帧」，和 `check` 同一口径。
+- **没验到就 `--missing`**：覆盖缺口 ≠ 产品缺陷。没验到是 BLOCKED，验了不符才是 FAIL。
 
 #### ⚠️ 两次勾选之间必须真看一眼
 
@@ -605,6 +635,8 @@ android_read_file(card="<包名>", section=["<小节1>", "<小节2>"])
 ## 执行节奏（省时间、别丢弹窗）
 
 ### 🔴 核心纪律：**一次看全，判完就走，不回头**
+
+**一次发两个工具**（给慢模型省往返）：拿坐标的 `android_observe` 后紧跟的 `android_act`（`android_observe` 的 next 里已经有坐标，不用再等一轮），以及一个动作后紧跟的 `android_observe`，都可以放在同一条消息里并行发出。参数互不依赖才并行；判定类（`check` / `facts`）仍要先看到结果再发。
 
 你是个测试员，不是逐条打卡的机器。**站在一屏前面，扫一眼，能判的全判掉。**
 
@@ -943,7 +975,7 @@ android_system(action="rotate", to="landscape")   # 切横竖屏，返回切换�
 
 > **本节是四档结论（PASS / FAIL / BLOCKED / ERROR）的唯一出处。** 主 Agent 和执行者的 persona、
 > 上面「遇阻」「预期一条没验到」等节都**引用这里**，不再各写一份。每条预期的结论在 `check` / `finding`
-> 时就按这里的口径写；**整条用例的会话结论**才在 `finish` 时写。
+> 时就按这里的口径写；**整条用例的会话结论**才在 `finish` 时写（两段式下：执行段 `finish --status PASS` 只封包，终态由判定段 `finish --judge` 写，见「两段式」节）。
 
 `running` 是**中间态**，不是结论；结论只有四种：
 
@@ -1173,6 +1205,42 @@ abandon 不覆盖已写的结论」）—— 所以先 finish 再想作废，来
   只有静置后仍在的才算稳定态问题。
 - 区分方法：同一操作后看两帧 —— 动作后即抓一帧、静置 2~3 秒后再抓一帧；
   两帧不一致按过渡残影处理，**以静置帧为判定基准**，视图树坐标核对也用静置帧。
+
+### ★ 两段式：执行段落事实卡 → 判定段只读事实包落终态
+
+同一个会话、同一个你，**两段**：
+
+| 段 | 你能做什么 | 结束方式 |
+|---|---|---|
+| 执行段（stage=execute） | 动设备、`facts` 落卡、`check` 勾草稿、`finding` | `finish --status PASS` → **封包进判定段**（PASS 不再直接落终态）；FAIL / BLOCKED 照旧直接落终态 |
+| 判定段（stage=judge） | **只读**：读 prompt / `judge_pack.json` / `facts --list`；`act`/`check`/`facts` 写操作一律被拒 | `finish --judge --status PASS\|FAIL\|BLOCKED --summary "..."` 落终态 |
+
+```
+执行段：start → 跑 → facts 落卡 → facts --list 看缺口 → 补齐 / check 勾草稿 → finish --status PASS
+判定段：finish --status PASS 的返回里 prompt 逐条列了预期 × 事实卡 × 证据路径
+       → 逐条判定 → finish --judge --status PASS|FAIL|BLOCKED --summary "逐条结论"
+```
+
+**判定段只按封好的事实包判，不再碰设备。** 怎么判（三类判据 / 引用格式 / 写什么进 summary）
+**以 `finish --status PASS` 返回的 `prompt` 为准** —— 那是工具现场生成的，这里不复述；
+事实包同时落在 `judge_pack.json`（有 run 目录在 `storage/runs/<run>/`，否则
+`storage/sessions/<sid>/`），与返回内联同源。
+
+- **判定判 PASS 但覆盖有缺口**（某条预期缺卡 / 有 `missing` 卡）→ 工具**自动封包**：按派生结论
+  记 `BLOCKED`（`verdict_source=auto`，不是判官结论）并解封回执行段，`need_evidence` 点名缺哪条：
+  - 缺口要补：按 `need_evidence` 补卡/重测后再 `finish --status PASS` 重新封包 → `finish --judge`；
+  - 缺口就是没验到：直接 `finish --judge --status BLOCKED --summary "..."` 落终态。
+  - 想保留「只拒不解封、留在判定段」的老行为：`finish --judge --status PASS --back`（显式解封）。
+- **判 FAIL / BLOCKED 允许有缺口**，缺口会列进输出，你在 `summary` 里点明缺的是哪几条。
+  （FAIL 仍要求草稿里有 FAIL finding；没有就判 BLOCKED。）
+- 判定段里想改事实卡？`finish --back` 显式退回执行段（不需要先被拒一次）。
+- **判 PASS 但有缺口会被自动封包**：工具按派生结论记 BLOCKED（`verdict_source=auto`，不是判官结论）
+  并解封回执行段，返回 `auto=true` / `need_evidence`；要真判 PASS 就补卡后重新封包再 `--judge`。
+  所以判 PASS 前先看覆盖齐不齐（`facts --list`），不要拿 PASS 去试。
+- **判定段里不带 `--judge` 的 finish 会被自动收尾**：按执行段草稿 + 覆盖派生结论落终态，
+  返回里 `auto=true / derived / declared`；想落自己的结论就带 `--judge`。正常情况下别依赖它。
+- `report` 每条结论带 `note` / `verdict_source`（`provisional` = 执行段草稿；`judge` = 判定段定案；
+  `agent` = 旧记录或非两段式直接收尾）；会话项带 `facts` 与 `coverage`。
 
 ## 知识卡：只读，写不了
 

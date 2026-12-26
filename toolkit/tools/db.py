@@ -314,8 +314,20 @@ CREATE TABLE IF NOT EXISTS finding_events(
   event_id INTEGER NOT NULL REFERENCES events(id),
   PRIMARY KEY(finding_id, event_id)
 );
+CREATE TABLE IF NOT EXISTS facts(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  session_id INTEGER NOT NULL REFERENCES sessions(id),
+  expect_id INTEGER NOT NULL,
+  point TEXT,
+  observed TEXT,
+  missing INTEGER DEFAULT 0,
+  note TEXT,
+  event_id INTEGER REFERENCES events(id),
+  created_at TEXT
+);
 CREATE INDEX IF NOT EXISTS idx_events_session ON events(session_id, seq);
 CREATE INDEX IF NOT EXISTS idx_findings_session ON findings(session_id);
+CREATE INDEX IF NOT EXISTS idx_facts_session ON facts(session_id, expect_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_kind ON sessions(kind);
 """
 
@@ -399,11 +411,25 @@ class SessionDB:
                          # ★ 判定来源：这条 finding 的结论是谁下的
                          #   agent = 执行者填的（历史全部数据 + 现在的 check）
                          #   tool  = 工具按规则推导出来的
-                         "ALTER TABLE findings ADD COLUMN verdict_source TEXT"):
+                         "ALTER TABLE findings ADD COLUMN verdict_source TEXT",
+                         # ★ 两段式（2026-12-25）：会话处在执行段还是判定段。
+                         #   只在 finish 流程里用；旧会话默认 execute。
+                         "ALTER TABLE sessions ADD COLUMN stage TEXT NOT NULL DEFAULT 'execute'",
+                         # 事实包封包标记：finish --status PASS 时置 1，
+                         # 判官打回（缺卡/missing）时 unseal 清回 0。
+                         "ALTER TABLE sessions ADD COLUMN facts_sealed INTEGER DEFAULT 0",
+                         "ALTER TABLE sessions ADD COLUMN facts_sealed_at TEXT"):
                 try:
                     conn.execute(stmt)
                 except sqlite3.OperationalError:
                     pass
+            # ★ 旧数据回填 stage：ALTER 的 DEFAULT 只对**新行**生效，老行是 NULL。
+            #   幂等：只补 NULL 的行（用户裁决：不另建表、不回填 facts）。
+            try:
+                conn.execute(
+                    "UPDATE sessions SET stage='execute' WHERE stage IS NULL")
+            except sqlite3.OperationalError:
+                pass
             # 旧数据回填：历史 findings 的结论一律是执行者下的（工具没下过）。
             # 幂等：只补 NULL 的行，已有值的不动。
             try:
@@ -816,6 +842,162 @@ class SessionDB:
         except (ValueError, TypeError):
             return []
         return v if isinstance(v, list) else []
+
+    # ── 两段式：事实卡（facts）与阶段（stage）─────────────────────
+    # ★ 2026-12-25 用户提案「执行/判定两段式 + 事实卡落盘」：
+    #   执行段只落「事实卡」（观察点 / 实测原文 / 是否没验到 / 绑带证据的当帧事件），
+    #   不下结论；finish --status PASS 时封包进判定段，同一 Agent 第二阶段只读
+    #   事实包逐条判，再 finish --judge 落终态。
+    #   本层只做**结构性**校验（id 合法 / 事件有证据 / missing 标记），
+    #   不对 observed 文字做任何语义正则 —— 判定纪律归 SKILL。
+    def add_fact(self, session_id: int, expect_id: int, observed: str = "",
+                 point: str = "", missing: bool = False, note: str = "",
+                 event_id: int | None = None) -> int:
+        """落一条事实卡，返回 fact id。
+
+        校验（结构性，全部抛 ValueError，由 session.py 转成 ok:false + 非 0 退出）：
+          · 会话存在且未收尾；
+          · 不在判定段（stage='judge'）—— 那时事实包已封，只读；
+          · expect_id 是正整数；
+          · observed 或 missing=True 至少其一（missing 时 observed 可空/写原因）；
+          · event_id 必须是本会话**带证据**的事件（与 check 门禁同口径：
+            evidence 非空且文件在）；未给时取该会话最新带证据事件。
+        """
+        conn = self._conn()
+        if not isinstance(expect_id, int) or isinstance(expect_id, bool) or expect_id < 1:
+            raise ValueError(f"expect_id 必须是正整数，收到 {expect_id!r}")
+        if not missing and not (observed or "").strip():
+            raise ValueError("事实卡要 observed（实测原文）；真没验到就用 --missing 并写原因")
+        with conn:
+            row = conn.execute("SELECT status, stage FROM sessions WHERE id=?",
+                               (session_id,)).fetchone()
+            if not row or row["status"] not in INTERIM:
+                raise ValueError("Facts require an existing unfinished session")
+            if (row["stage"] or "execute") == "judge":
+                raise ValueError(
+                    "会话已在判定段（stage='judge'）：事实包已封、只读 —— "
+                    "写 facts 被拒；用 `facts --list` 读事实包，finish --judge 提交判定")
+            if event_id is None:
+                ev = conn.execute(
+                    "SELECT id FROM events WHERE session_id=? AND evidence IS NOT NULL"
+                    " AND evidence != '' ORDER BY seq DESC, id DESC LIMIT 1",
+                    (session_id,)).fetchone()
+                if not ev:
+                    raise ValueError(
+                        "本会话还没有任何带证据的事件（截图/视图树）—— "
+                        "先带证据 observe 或 act 一步再落事实卡")
+                event_id = ev["id"]
+            self._validate_evidence(conn, session_id, event_id)
+            cur = conn.execute(
+                "INSERT INTO facts (session_id, expect_id, point, observed, missing,"
+                " note, event_id, created_at) VALUES (?,?,?,?,?,?,?,?)",
+                (session_id, expect_id, point or "", observed or "",
+                 1 if missing else 0, note or "", event_id, self._now()))
+            return cur.lastrowid
+
+    def facts_of(self, session_id: int, expect_id: int | None = None) -> list:
+        """该会话已落的事实卡（按 id 升序）；expect_id 给了就只看那条预期。"""
+        conn = self._conn()
+        try:
+            if expect_id is None:
+                rows = conn.execute(
+                    "SELECT id, session_id, expect_id, point, observed, missing,"
+                    " note, event_id, created_at FROM facts WHERE session_id=?"
+                    " ORDER BY id", (session_id,)).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT id, session_id, expect_id, point, observed, missing,"
+                    " note, event_id, created_at FROM facts WHERE session_id=?"
+                    " AND expect_id=? ORDER BY id", (session_id, expect_id)).fetchall()
+        except sqlite3.OperationalError:
+            # 老库没跑过迁移（只读副本/并发旧进程）：当作"没有事实卡"，不崩。
+            return []
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["missing"] = 1 if d.get("missing") else 0
+            out.append(d)
+        return out
+
+    def seal_facts(self, session_id: int) -> int:
+        """封事实包（finish --status PASS 进判定段时）：facts_sealed=1 + 记时间。
+        幂等；返回该会话事实卡条数。"""
+        conn = self._conn()
+        with conn:
+            conn.execute(
+                "UPDATE sessions SET facts_sealed=1, facts_sealed_at=? WHERE id=?"
+                " AND facts_sealed IS NOT 1", (self._now(), session_id))
+        return len(self.facts_of(session_id))
+
+    def unseal_facts(self, session_id: int) -> int:
+        """判官打回（缺卡/missing）时解除封包：facts_sealed=0、清时间。幂等。"""
+        conn = self._conn()
+        with conn:
+            conn.execute(
+                "UPDATE sessions SET facts_sealed=0, facts_sealed_at=NULL WHERE id=?",
+                (session_id,))
+        return len(self.facts_of(session_id))
+
+    def coverage_of(self, session_id: int, items: list | None = None) -> dict:
+        """事实覆盖率（结构性，不看 observed 文字）。
+
+        items = checklist 的 ``[{id,label,text,status,...}]``；不传则拿该会话已落
+        facts 的 expect_id 当清单（纯库调用也能给个自洽答案）。
+
+        规则：清单为空 → ok=True（无需覆盖）；有清单 → 每个 expect_id 至少 1 条
+        事实卡，且**没有任何 missing=1 的卡**，才 ok=True。
+        返回 {"must","covered","missing_items","missing_facts","ok"}，
+        另带 total/missing_count/labels 方便展示（只增字段）。
+        """
+        facts = self.facts_of(session_id)
+        if items is None:
+            want = sorted({f["expect_id"] for f in facts})
+            labels = {i: str(i) for i in want}
+        else:
+            want = [it["id"] for it in items]
+            labels = {it["id"]: it.get("label", str(it["id"])) for it in items}
+        have_ids = {f["expect_id"] for f in facts}
+        missing_items = [i for i in want if i not in have_ids]
+        missing_facts = [f for f in facts if f.get("missing")]
+        covered = len(want) - len(missing_items)
+        ok = (not want) or (not missing_items and not missing_facts)
+        return {
+            "must": len(want),
+            "covered": covered,
+            "missing_items": missing_items,
+            "missing_facts": missing_facts,
+            "ok": bool(ok),
+            "total": len(facts),
+            "missing_count": len(missing_facts),
+            "labels": labels,
+        }
+
+    def set_session_stage(self, session_id: int, stage: str) -> None:
+        """设置会话阶段：execute（执行段）/ judge（判定段）。"""
+        if stage not in ("execute", "judge"):
+            raise ValueError(f"invalid stage: {stage!r}")
+        conn = self._conn()
+        conn.execute("UPDATE sessions SET stage=? WHERE id=?", (stage, session_id))
+        conn.commit()
+
+    def get_session_stage(self, session_id: int) -> str:
+        """读会话阶段；未知会话/老库/空值一律按 execute。"""
+        try:
+            r = self._conn().execute(
+                "SELECT stage FROM sessions WHERE id=?", (session_id,)).fetchone()
+        except sqlite3.OperationalError:
+            return "execute"
+        return ((r["stage"] if r else None) or "execute")
+
+    def mark_findings_verdict_source(self, session_id: int, source: str) -> int:
+        """把该会话全部 finding 的 verdict_source 统一改写（判定段定案 → judge）。
+        返回改写行数。只在 finish --judge 落终态前调用。"""
+        conn = self._conn()
+        cur = conn.execute(
+            "UPDATE findings SET verdict_source=? WHERE session_id=?",
+            (source, session_id))
+        conn.commit()
+        return cur.rowcount
 
     def tool_fail_counts(self, session_id: int) -> dict:
         """统计 kind='tool_fail' 事件：vision 归 llm_error（LLM 通道不可用），

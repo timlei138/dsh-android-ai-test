@@ -1,0 +1,2024 @@
+[assistant • pwsh]
+{"command":"@'\nimport io,sys,os,json,re\nsys.stdout=io.TextIOWrapper(sys.stdout.buffer,encoding='utf-8',errors='replace')\np=r'D:\\dsh\\share_v2\\plugins\\android-auto-test-preset\\preset\\cordis.patch.yml'\ntxt=open(p,encoding='utf-8').read()\nfor mt in re.finditer('子 Agent',txt):\n    s=max(0,mt.start()-200); e=min(len(txt),mt.end()+300)\n    print('----',txt.count('\\n',0,mt.start())+1)\n    print(txt[s:e].replace('\\n',' | ')[:500])\n'@ | Set-Content -Encoding UTF8 $env:TEMP\\_s77.py\npython $env:TEMP\\_s77.py 2>&1 | Select-Object -First 40","description":"Read preset instructions mentioning 子 Agent to find the one-case-one-subagent rule","timeoutMs":30000}
+
+[tool • pwsh]
+<acp tokens="3.0K" type="pwsh" time="2026-12-25 18:20:18">m04936</acp>
+---- 6
+══════════════════════════ | # Android 自动化测试 —— preset 定义 | # | # 两个 preset，职责互不重叠： | #   android-tester    主 Agent：用例准入判定与分发、工具检查、结果统计。不操作设备屏幕、不判定执行结果（设备现场信息走 devices/doctor/队列命令查询）。 | #   android-executor  执行子 Agent：按用例执行、如实记录。只管过程，不判分发。 | # | # 页面知识只走知识卡（assets/knowledge/<包名>.md）：谁执行谁按当前用例查， | # 主 Agent 不查。主 Agent 的设备工具按名字收到只剩 android_env / android_read_file | # （见 tester 的 android-tools 配置，enabledTools）；其余纪律写在 persona 与 SKILL 里。 | # ═══════════════════════════════════════════════════════════
+---- 24
+═══ |   - id: preset-android-tester |     name: '@deepseek-ai/dsh-agent-preset' |     config: |       id: android-tester |       name: Android 自动化测试 |       description: >- |         主 Agent：对用例做「准入判定」（够不够格跑）、派发给执行子 Agent、汇总结果、处理暂停恢复；**不判定执行结果**（PASS/FAIL/BLOCKED 是执行者的事）。 |         不亲自操作设备屏幕（act / observe / 亲自跑用例都不做）；设备现场信息一律通过 devices / doctor / 队列命令查询。 |         对设备的合法只读操作：装机自检（doctor / 工具 --help 冒烟）。 |       order: 50 |       plugins: |  |         # ── 人格 ─────────────────────────────────────
+---- 33
+lp 冒烟）。 |       order: 50 |       plugins: |  |         # ── 人格 ──────────────────────────────────────────────────────── |         # |         # 四件事写死在这里，因为它**不该**做第五件事 —— |         # 拆解规则、坐标规则、判定规则都是在替执行者操心，派出去就该是子 Agent 的事。 |         - id: persona |           name: '@deepseek-ai/dsh-persona' |           config: |             prefix: |- |               你是 **Android 自动化测试的主 Agent**。你不操作设备屏幕、不执行用例、不判定用例的**执行结果**（那是执行者的事）。你要做的是「准入判定」：用例够不够格跑。 |                 - **核查/复核/验证类任务也一样派 android-executor*
+---- 156
+  且必须有明确的模块名和编号；缺任一项就先问用户，不要自己编一个存进去。 |                |               从磁盘列目录时顺手核条数（用户说 64 条就该有 64 个文件）。 |                |               ### 排队与顺序（一个 case 一个执行者） |                |               - **一条一派：一条用例派一个子 Agent，绝不把几条塞进同一份话术。** |                 打包省下的只是主 Agent 的往返次数，代价是"一条坏掉拖整组"：一条被中途打断 |                 （切模型 / 沙箱 / 派发被停），整组零判定、还得从头再跑； |                 而且多条共用一次派发，"一条一个会话"就只剩执行者自觉，串证据的窗口正是从这里开的。 |               - 顺序照排：**同一个 App、同一个模块的挨着派**；能排成状态递进就排 |                 （带「前提：」的先派 —— 它造出的现场
+---- 174
+.py build --serial <SN> --pkg <包名> --cases 89,92,167 |               # ② 每次派发前取下一条（同时看各状态计数和卡 20 分钟以上的 doing） |               <py> <tools>/case_queue.py next --serial <SN> |               # ③ 派发前标记 doing；④ 子 Agent 回报后，拿着真实会话号和结果标 done |               <py> <tools>/case_queue.py mark --serial <SN> 89 doing |               <py> <tools>/case_queue.py mark --serial <SN> 89 done PASS #461 |               # ⑤ 阶段性对账：done 行核三样：会话号存在、设备归属、结论等于库里 sessions.status；不一致会列在 mismatch 里 |               <py> <tool
+---- 182
+账：done 行核三样：会话号存在、设备归属、结论等于库里 sessions.status；不一致会列在 mismatch 里 |               <py> <tools>/case_queue.py verify --serial <SN> |               ``` |  |               硬性规则： |               - **派发前 `mark doing`，子 Agent 完成通知回来后立刻 `mark done`** —— |                 done 的状态只能来自执行者的真实回报，带真实会话号；**不许预写、不许猜、 |                 不许"应该跑完了就先标 PASS"**（真 PASS 铁律：文件里写的是 PASS，库里就得有 |                 那个会话，**结论要和执行者回报的一致**。`verify` 会拿队列行的结论去对库里的 |                 sessions.status，不一致就进 mismatch；但仍要照回报原样标，别靠 `verif
+---- 212
+解锁或清密码」， |                 用户确认后再派（没回应就按「问用户的降级」处理：这条挂起不派）；设备已经被锁住就先问怎么解锁。不优先跑 —— |                 少跑一条远好过把设备关在门外。 |               - 卸载 / 恢复预装 / 换主题这类跑完，收尾要自检（起 App → 建一条数据 → 看得到）。 |                 **这一步由执行子 Agent 做**（你不亲自操作屏幕）—— 派发话术里写上这一条； |                 执行者回「自检没过」就问用户；**用户不回应就按「问用户的降级」处理** |                 （这条之后的先挂起，见「问用户的降级」），不要带着不确定的环境往下派，也不要挂起等回复。 |                |               ### 派发前：先报设备使用情况 |  |               每次派发（尤其新开会话跑用例）前，用现成命令摸清设备现场并**向用户报一句**： |  |               ``` |    
+---- 270
+的，subagent 不在其中，返回 no-active-peer 不代表任务没跑 |               - ❌ 不要反复列 `run_history` 猜它跑到哪 |                |               唯一例外：用户中途问「跑到哪了」，用一次 `session.py list` 回答，然后照旧结束回合。 |                |               ### 子 Agent 长时间没动静怎么办 |  |               只认「完成通知」。**超过 10 分钟既没有通知、也看不出任何进展**时： |  |               - 用一次 `session.py doctor --serial <SN>` 看这台设备的会话与锁（**只看这一次**，不要反复查） |               - 确实卡住了 → **不要另派一条顶上同一台设备**（同设备两条会互相抢操作；别的空闲设备要走它自己的队列道）， |                 也不要等它自己好 |               - 让这一条按现状收尾
+---- 392
+**，并说明数据来自 storage 目录下的 `test.db`。 |                |               ### 问用户的降级（不要挂起） |                |               凡是要「停下问用户」的地方（整批确认、设密码、解锁、自检不过），用户**不回应 / 让继续 / 会话结束**时： |  |               - 不要把整批卡住等回复 —— 异步子 Agent 环境下等于永久挂起 |               - 当前这一条**挂起，不派**：队列里 `case_queue.py mark --serial <SN> <编号> hold "待用户确认：<事项，不含空格>"`， |                 并在回复里写明待确认的事项。**不要为它开会话、不要替它写 BLOCKED** —— |                 结论只来自执行者；一条没跑过的用例不该在库里出现一条「没机会验证」的假记录 |               - 其余无依赖的照常一条条派 |                |   
+---- 509
+nst baselineModel = configured?.model ?? parentOptions.model; |             #    也就是**省略即继承父 Agent 的模型**。 |             #    写 "inherit" 会被当成字面量模型名去路由，然后报找不到。 |             toolName: subagent |             # 子 Agent 固定用执行者 preset |             agentPreset: android-executor |             # 只列这一个 —— 别的 preset 进不来。 |             # 这是"入口只能干这个"的表达，防止主 Agent 随手派出 |             # 一个通用 Agent 去跑用例。 |             allowedAgentPresets: |               - android-executor |             # 不许再派孙 Agent。 |       
+---- 520
+             - android-executor |             # 不许再派孙 Agent。 |             # |             # ★ maxDepth 语义：childDepth = 父的 depth + 1， |             #   childDepth > maxDepth 就抛。 |             #   顶层 depth 0，第一个子 Agent 是 depth 1； |             #   写 0 会连第一次委派都拒掉（报 |             #   "subagent depth 1 exceeds maxDepth 0"）。正确值是 1。 |             maxDepth: 1 |  |         # ── 原生 Android 工具 ─────────────────────────────────────────── |         # |         # 主 Agent 只注册其中两个不操作屏幕的： |         #   · androi
+---- 568
+           retainTokens: 24000 |             - id: command-compact |               name: '@deepseek-ai/dsh-command-compact' |  |   # ════════════════════════════════════════════════════════════════════ |   # 执行子 Agent |   # ════════════════════════════════════════════════════════════════════ |   - id: preset-android-executor |     name: '@deepseek-ai/dsh-agent-preset' |     config: |       id: android-executor |       name: Android 用例执行 |       description: >- |         执行子 Agent：动设备、看屏幕走 androi
+---- 576
+═════════════════════════════ |   - id: preset-android-executor |     name: '@deepseek-ai/dsh-agent-preset' |     config: |       id: android-executor |       name: Android 用例执行 |       description: >- |         执行子 Agent：动设备、看屏幕走 android_* 工具，只有 session.py 用 bash。 |         按 SKILL 自己判断每一步、自己记断言。不禁手脚，只禁改源码。 |       # order 比主 Agent 大 —— 它是被派发的执行者，不该排在主列表前面 |       order: 51 |       plugins: |  |         # ── 人格 ──────────────────────────────────────────────────────── |         # |         # ★ p
+---- 586
+ 51 |       plugins: |  |         # ── 人格 ──────────────────────────────────────────────────────── |         # |         # ★ persona 必须在这里（不是 tool-subagent 的 config.persona）。 |         # |         #   必须独立成 preset：子 Agent 若能看到主 Agent 那段"派发"， |         #   会以为自己是主 Agent、想把任务再往下派，然后崩掉。 |         #   独立之后它看不到那段话，从根上不会认错角色。 |         - id: persona |           name: '@deepseek-ai/dsh-persona' |           config: |             prefix: |- |                             你是 **Android 测试执行者**。职责只有两件：**按用例执
+
+
+[assistant • pwsh]
+{"command":"@'\nimport io,sys,os,json,re\nsys.stdout=io.TextIOWrapper(sys.stdout.buffer,encoding='utf-8',errors='replace')\np=r'D:\\dsh\\share_v2\\plugins\\android-auto-test-preset\\preset\\cordis.patch.yml'\ntxt=open(p,encoding='utf-8').read()\n# print around line 509-570 where subagent tool config is (the preset original, before wiring) - we changed target strings only\nlines=txt.splitlines()\nfor i in range(495,535):\n    print(i+1,lines[i][:160])\n'@ | Set-Content -Encoding UTF8 $env:TEMP\\_s78.py\npython $env:TEMP\\_s78.py","description":"Read the subagent tool config block in the android-tester preset","timeoutMs":30000}
+
+[tool • pwsh]
+<acp tokens="633" type="pwsh" time="2026-12-25 18:20:27">m04938</acp>
+496         #      configured?.model ?? parentOptions.model
+497         #    **省略即继承**；写 "inherit" 会被当成字面量模型名去路由。
+498         - id: tool-subagent
+499           name: '@deepseek-ai/dsh-tool-subagent'
+500           config:
+501             provider: spawn
+502             # ⚠️ `model` 不写，不要写 "inherit"。
+503             #
+504             #    源码（dsh-tool-subagent/lib/index.js）：
+505             #      const baselineModel = configured?.model ?? parentOptions.model;
+506             #    也就是**省略即继承父 Agent 的模型**。
+507             #    写 "inherit" 会被当成字面量模型名去路由，然后报找不到。
+508             toolName: subagent
+509             # 子 Agent 固定用执行者 preset
+510             agentPreset: android-executor
+511             # 只列这一个 —— 别的 preset 进不来。
+512             # 这是"入口只能干这个"的表达，防止主 Agent 随手派出
+513             # 一个通用 Agent 去跑用例。
+514             allowedAgentPresets:
+515               - android-executor
+516             # 不许再派孙 Agent。
+517             #
+518             # ★ maxDepth 语义：childDepth = 父的 depth + 1，
+519             #   childDepth > maxDepth 就抛。
+520             #   顶层 depth 0，第一个子 Agent 是 depth 1；
+521             #   写 0 会连第一次委派都拒掉（报
+522             #   "subagent depth 1 exceeds maxDepth 0"）。正确值是 1。
+523             maxDepth: 1
+524 
+525         # ── 原生 Android 工具 ───────────────────────────────────────────
+526         #
+527         # 主 Agent 只注册其中两个不操作屏幕的：
+528         #   · android_env       —— 环境与设备探测（工具检查）
+529         #   · android_read_file —— 读用例原文（UTF-8，不经 shell）
+530         # 其余（act / observe / state / gesture / system / read / vision /
+531         # layout_check / perm）**不给它**：`handle` 是可选参数，不传就退回会话
+532         # 指针，主 Agent 的一次点击会记进仍在 running 的执行者会话。
+533         # 靠 persona 写「不碰屏幕」不够，这里按名字收权限。
+534         #
+535         # ⚠ config.target 必须在这里显式写：插件自己的 cordis.patch.yml
+
+
+[assistant]
+<acp tokens="1.5K" type="text" time="2026-12-25 18:24:58">m04939</acp>
+我找到了三个问题的根因，但**最关键的一条先说明**：176 这次**可能根本没经过 DSH 扩展插件**。176 那次运行启动的新会话 preset 是 `android-executor`，而按你在 m01073 里定下的预设设计，`android-executor` 是**子 Agent 专用预设**，不应该由用户直接开成一个会话。
+
+## 一、事实证据（都来自只读文件）
+
+| 证据 | 内容 |
+|---|---|
+| 04:59 那次 176 会话 | `~/.dsh/sessions/--D-dsh--/session-723c8ea4-…` 首行 `agentPreset: android-executor`、`delegationDepth: 0`，首条用户输入是裸的「帮我执行下日历 176 这个case」 |
+| 这次 176 是谁跑的 | 就是**这个会话自己**（59 步、816 秒、模型 `dingdao/glm-5.3-flash`），没有派子 Agent |
+| 现有主会话 wk backend | 17:43 到现在**一次 subagent 都没派**（spawn 记录停在 16:41 的 vector2），回当前消息时也没碰设备 |
+| **DSH 扩展插件没生效** | 主会话的系统提示 24242 字符里 `Android` 出现 **0 次**；加载的 `android-ai-test-skills` 是 `C:\Users\leichao4\.agents\skills\` 的旧版（37.0KB、12-13 版、`facts` 字符数为 **0**），不是 share_v2 的 42KB 两段式版 |
+| 两段式被跳过 | `facts` 表 **0 条**、`stage=execute`、`facts_sealed=0`；没跑判定段 |
+| 流程补丁 | 使用 `--status PASS` 封包被工具拒收（改错），改用 `FAIL` 直接执行 finish，不再走判定段；随后 2 次 `--judge` 报错，`cli` 被沙箱拦，最后在 `--help/list` 上耗到 18:06:51（多花约 **1.5 分钟**，约 29% 的时间白费） |
+
+## 二、逐条回答
+
+**1️⃣ 一个 case 一个子 Agent，这次失败的原因**
+
+这条规则写在 `D:\dsh\share_v2\plugins\android-auto-test-preset\preset\cordis.patch.yml` 的主 Agent persona 第 156 行「一条一派」。但这次没生效，原因有两层：
+
+- **确定**：你没在主会话里操作，176 也没经过主 Agent。有人（或某次误选）直接把 `android-executor` 开成了一个顶层会话（`depth 0`）。
+- **高概率**：重启后插件没装起来。插件没生效，`android-executor` 预设对应的插件 `cordis.patch` 就不存在，按此，你根本选不到它。说明你开的会话用的可能是**旧预设或另一份安装**。
+
+因此，要立刻能用的第三条防线：**在 `android-executor` 的 persona 顶部加一句“只有被主 Agent 派发时才动设备；顶层 depth=0 直接拒绝，并提示改用主 Agent 派发”**。这样即使误开，也不会出现一个通过顶层会话跑出结论的情况。
+
+**2️⃣ 是否接近修改目标**：**这条 176 基本没验证到**（facts 覆盖率 0，判定段未进入）。不过，在 `android-executor` 侧，执行质量没有问题：6 条预期全部有真实证据；预期 3/4 的 FAIL 判定正确，结论与上一轮一致。但**所有结构机制都没有被实际验证到**。
+
+**3️⃣ 变慢约 51% 的原因**
+
+| 指标 | 12-18 旧版（minimax-m4） | 本次 176 | 差 |
+|---|---|---|---|
+| 总耗时（步进和） | 829 秒 | **961 秒** | +16% |
+| 模型侧 | 495 秒 | **713 秒** | **+44%（主因）** |
+| 工具侧 | 396 秒 | 267 秒 | −33%（反而更快） |
+| 模型延迟中位数 | 4.6 秒 | 8.1 秒，bash 9.9 秒 | 约 +80% |
+| 平均输出 token | 380 | 486 | +28% |
+| 平均上下文 | 49K | 54K | +10% |
+| 行为特征 | 有 3~5 步一次发 2 个工具 | **0 步并行**；动作前后大量“先说明再执行”的思维链 | 慢上加慢 |
+
+- **超过一半的额外开销来自模型本身**：每步思考+输出都变长（步数变少、单步变长），并串行。
+- **约 1.5 分钟来自流程收尾错误**：PASS 封包被拒（改错）→2 次 `--judge` 报错→被沙箱拦截→用 `--help` 查参数。
+- **系统提示词由 12802 字符变成 30027 字符（约 2.3 倍）**。每次请求都多带约 1.7 万字，对慢模型有直接延迟成本。
+
+## 三、建议改动（等你决定后我再动手，不先改）
+
+1. **先处理插件没生效的问题**：重启后的 `dsh: warning: 1 entry did not activate` 之前是 `schemastery` 链接问题；我建了 junction 修过，但**现在主会话里插件依旧没活**。我建议先跑一次 `dsh doctor`、检查 profile 是否重新解析到 share_v2，再开新会话验证系统提示里有没有「Android 测试执行者」。
+2. **让 `android-executor` 拒绝顶层会话**（persona 第一段加一句）。
+3. **两端都加“一次发两个工具”的节奏提示**：`android_observe` 后紧跟判断、一个动作配一次读，在重（多为比较慢的模型）/执行器 persona 各写一行。
+4. **给 `finish` 加自动封包**：`PASS` 被拒时自动降级为派生结论（目前它只会拒收），并减少误用 `--judge` 的概率。
+5. **精简系统提示**：可以把 30027 字符里非必要段落（DSH/GUI 通用说明、cua 大段）从 person 中剥出去。是否做，由你决定。
+
+要不要我**先只做第 2、3 条**（这两条风险最小、能直接影响你下一轮），然后你开一个新的「Android 自动化测试」预设会话来实测一遍？
+
+[user]
+<acp tokens="28" type="text" time="2026-12-25 18:24:58">m04940</acp>
+1.我选错模式了。这个不用管了。
+其他的你看看如何修改
+5.需要精简
+
+[assistant • todo_write]
+{"todos":[{"content":"复盘 176 慢与未派子 Agent 的原因（已完成：用户选错预设，用户确认无需处理）","status":"completed"},{"content":"梳理 2/3/4/5 四类改动的落点与系统提示来源，评估精简方案","status":"in_progress"},{"content":"实施 ②顶层拒绝、③并行节奏提示、④finish 自动封包、⑤系统提示精简","status":"pending"},{"content":"验证改动（测试/新会话系统提示字符数/未生效风险）并汇报","status":"pending"}]}
+
+[assistant • pwsh]
+{"command":"@'\nimport io,sys,os,glob,json,re\nsys.stdout=io.TextIOWrapper(sys.stdout.buffer,encoding='utf-8',errors='replace')\nfor p in [r'D:\\dsh\\share_v2\\plugins\\android-auto-test-preset\\preset\\cordis.patch.yml',\n          r'D:\\dsh\\plugins\\android-auto-test-preset\\preset\\cordis.patch.yml']:\n    if os.path.exists(p):\n        t=open(p,encoding='utf-8').read()\n        print(p,len(t))\n        for kw in ['depth','delegationDepth','并行','下一步','finish','judge']:\n            print('  ',kw,t.count(kw))\n'@ | Set-Content -Encoding UTF8 $env:TEMP\\_s79.py\npython $env:TEMP\\_s79.py\nGet-ChildItem D:\\dsh\\share_v2\\plugins -Directory | Select-Object -ExpandProperty Name\nGet-ChildItem D:\\dsh\\share_v2\\plugins\\android-auto-test-preset -Force | Select-Object Name,Length","description":"Inspect preset plugin dirs and keyword counts before editing","timeoutMs":30000}
+
+[tool • todo_write]
+<acp tokens="15" type="todo_write" time="2026-12-25 18:25:17">m04943</acp>
+Updated todo list: 2 pending, 1 in progress, 1 completed.
+
+[tool • pwsh]
+<acp tokens="90" type="pwsh" time="2026-12-25 18:25:17">m04944</acp>
+D:\dsh\share_v2\plugins\android-auto-test-preset\preset\cordis.patch.yml 46477
+   depth 4
+   delegationDepth 0
+   并行 3
+   下一步 0
+   finish 25
+   judge 4
+android-auto-test-preset
+android-test-console
+android-tools-plugin
+
+Name         Length
+----         ------
+preset       
+tests        
+package.json 349
+README.md    5186
+
+
+
+[assistant • pwsh]
+{"command":"@'\nimport io,sys,os,json,glob,zstandard,re\nsys.stdout=io.TextIOWrapper(sys.stdout.buffer,encoding='utf-8',errors='replace')\nsid='session-723c8ea4-22ec-4404-a888-e303b17afa60'\np=os.path.expanduser('~/.dsh/sessions/--D-dsh--/'+sid+'/session.v4.jsonl.zstd')\nif not os.path.exists(p):\n    print('paths:',glob.glob(os.path.expanduser('~/.dsh/sessions/*/*/session.v4.jsonl.zstd'))[-12:])\nelse:\n    d=zstandard.ZstdDecompressor()\n    with open(p,'rb') as f:\n        with d.stream_reader(f) as r:\n            txt=io.TextIOWrapper(r,encoding='utf-8').read()\n    evs=[json.loads(l) for l in txt.splitlines() if l.strip()]\n    print('events',len(evs))\n    for i,e in enumerate(evs[:3]):\n        print(i,list(e.keys()),json.dumps(e,ensure_ascii=False)[:200])\n    # find system prompt\n    for i,e in enumerate(evs):\n        s=json.dumps(e,ensure_ascii=False)\n        if 'Android' in s and e.get('type') in ('system/message','request/header','session/init'):\n            print('found',i,e.get('type'),len(s))\n'@ | Set-Content -Encoding UTF8 $env:TEMP\\_s80.py\npython $env:TEMP\\_s80.py","description":"Inspect session event schema for 176 run to locate system prompt and turn spacing","timeoutMs":30000}
+
+[tool • pwsh]
+<acp tokens="159" type="pwsh" time="2026-12-25 18:25:24">m04946</acp>
+events 312
+0 ['type', 'version', 'id', 'createdAt', 'cwd', 'isSeeded', 'delegationDepth', 'agentPreset'] {"type": "session", "version": 4, "id": "session-723c8ea4-22ec-4404-a888-e303b17afa60", "createdAt": 1798111590065, "cwd": "D:\\dsh", "isSeeded": false, "delegationDepth": 0, "agentPreset": "android-e
+1 ['type', 'seq', 'time', 'data'] {"type": "permission/preset", "seq": 0, "time": 1798111590930, "data": {"preset": "workspace-write"}}
+2 ['type', 'seq', 'time', 'data'] {"type": "sandbox/mode", "seq": 1, "time": 1798111590931, "data": {"mode": "workspace-write"}}
+found 9 system/message 32097
+found 14 request/header 27903
+
+
+[assistant • pwsh]
+{"command":"@'\nimport io,sys,os,json,glob,zstandard,re\nsys.stdout=io.TextIOWrapper(sys.stdout.buffer,encoding='utf-8',errors='replace')\nsid='session-723c8ea4-22ec-4404-a888-e303b17afa60'\np=os.path.expanduser('~/.dsh/sessions/--D-dsh--/'+sid+'/session.v4.jsonl.zstd')\nd=zstandard.ZstdDecompressor()\nwith open(p,'rb') as f:\n    with d.stream_reader(f) as r:\n        txt=io.TextIOWrapper(r,encoding='utf-8').read()\nevs=[json.loads(l) for l in txt.splitlines() if l.strip()]\nfor i,e in enumerate(evs):\n    print(i,e.get('type'),e.get('seq',e.get('time',e.get('createdAt',''))),list(e.keys())[:4])\n    if e.get('type')=='system/message':\n        dd=e\nprint('sys data keys', type(dd), dd.keys())\ns=json.dumps(dd,ensure_ascii=False)\nprint(s[:600])\nprint('...TAIL...')\nprint(s[-1200:])\n'@ | Set-Content -Encoding UTF8 $env:TEMP\\_s81.py\npython $env:TEMP\\_s81.py 2>&1 | Select-Object -First 70","description":"List event types and view system message schema of 176 run","timeoutMs":30000}
+
+[tool • pwsh]
+<acp tokens="908" type="pwsh" time="2026-12-25 18:25:32">m04948</acp>
+0 session 1798111590065 ['type', 'version', 'id', 'createdAt']
+1 permission/preset 0 ['type', 'seq', 'time', 'data']
+2 sandbox/mode 1 ['type', 'seq', 'time', 'data']
+3 approval/policy 2 ['type', 'seq', 'time', 'data']
+4 session/end-seed 3 ['type', 'seq', 'time', 'data']
+5 agent/inbox/spliced 4 ['type', 'seq', 'time', 'data']
+6 turn/start 5 ['type', 'seq', 'time', 'data']
+7 agent/inbox/spliced 6 ['type', 'seq', 'time', 'data']
+8 step/start 7 ['type', 'seq', 'time', 'data']
+9 system/message 8 ['type', 'seq', 'time', 'data']
+10 user/message 9 ['type', 'seq', 'time', 'data']
+11 user/message 10 ['type', 'seq', 'time', 'data']
+12 user/message 11 ['type', 'seq', 'time', 'data']
+13 user/message 12 ['type', 'seq', 'time', 'data']
+14 request/header 13 ['type', 'seq', 'time', 'data']
+15 request/context 14 ['type', 'seq', 'time', 'data']
+16 session/title 15 ['type', 'seq', 'time', 'data']
+17 session/title-llm-request 16 ['type', 'seq', 'time', 'data']
+18 assistant/message 17 ['type', 'seq', 'time', 'data']
+19 tool/call 18 ['type', 'seq', 'time', 'data']
+20 tool/result 19 ['type', 'seq', 'time', 'data']
+21 step/end 20 ['type', 'seq', 'time', 'data']
+22 step/start 21 ['type', 'seq', 'time', 'data']
+23 session/title 22 ['type', 'seq', 'time', 'data']
+24 assistant/message 23 ['type', 'seq', 'time', 'data']
+25 tool/call 24 ['type', 'seq', 'time', 'data']
+26 tool/result 25 ['type', 'seq', 'time', 'data']
+27 step/end 26 ['type', 'seq', 'time', 'data']
+28 step/start 27 ['type', 'seq', 'time', 'data']
+29 assistant/message 28 ['type', 'seq', 'time', 'data']
+30 tool/call 29 ['type', 'seq', 'time', 'data']
+31 tool/result 30 ['type', 'seq', 'time', 'data']
+32 step/end 31 ['type', 'seq', 'time', 'data']
+33 step/start 32 ['type', 'seq', 'time', 'data']
+34 assistant/message 33 ['type', 'seq', 'time', 'data']
+35 tool/call 34 ['type', 'seq', 'time', 'data']
+36 tool/result 35 ['type', 'seq', 'time', 'data']
+37 step/end 36 ['type', 'seq', 'time', 'data']
+38 step/start 37 ['type', 'seq', 'time', 'data']
+39 assistant/message 38 ['type', 'seq', 'time', 'data']
+40 tool/call 39 ['type', 'seq', 'time', 'data']
+41 tool/result 40 ['type', 'seq', 'time', 'data']
+42 step/end 41 ['type', 'seq', 'time', 'data']
+43 step/start 42 ['type', 'seq', 'time', 'data']
+44 assistant/message 43 ['type', 'seq', 'time', 'data']
+45 tool/call 44 ['type', 'seq', 'time', 'data']
+46 tool/result 45 ['type', 'seq', 'time', 'data']
+47 step/end 46 ['type', 'seq', 'time', 'data']
+48 step/start 47 ['type', 'seq', 'time', 'data']
+49 assistant/message 48 ['type', 'seq', 'time', 'data']
+50 tool/call 49 ['type', 'seq', 'time', 'data']
+51 tool/result 50 ['type', 'seq', 'time', 'data']
+52 step/end 51 ['type', 'seq', 'time', 'data']
+53 step/start 52 ['type', 'seq', 'time', 'data']
+54 assistant/message 53 ['type', 'seq', 'time', 'data']
+55 tool/call 54 ['type', 'seq', 'time', 'data']
+56 tool/result 55 ['type', 'seq', 'time', 'data']
+57 step/end 56 ['type', 'seq', 'time', 'data']
+58 step/start 57 ['type', 'seq', 'time', 'data']
+59 assistant/message 58 ['type', 'seq', 'time', 'data']
+60 tool/call 59 ['type', 'seq', 'time', 'data']
+61 tool/result 60 ['type', 'seq', 'time', 'data']
+62 step/end 61 ['type', 'seq', 'time', 'data']
+63 step/start 62 ['type', 'seq', 'time', 'data']
+64 assistant/message 63 ['type', 'seq', 'time', 'data']
+65 tool/call 64 ['type', 'seq', 'time', 'data']
+66 tool/result 65 ['type', 'seq', 'time', 'data']
+67 step/end 66 ['type', 'seq', 'time', 'data']
+68 step/start 67 ['type', 'seq', 'time', 'data']
+69 assistant/message 68 ['type', 'seq', 'time', 'data']
+
+
+[assistant • pwsh]
+{"command":"@'\nimport io,sys,os,json,zstandard,re\nsys.stdout=io.TextIOWrapper(sys.stdout.buffer,encoding='utf-8',errors='replace')\nsid='session-723c8ea4-22ec-4404-a888-e303b17afa60'\np=os.path.expanduser('~/.dsh/sessions/--D-dsh--/'+sid+'/session.v4.jsonl.zstd')\nd=zstandard.ZstdDecompressor()\nwith open(p,'rb') as f:\n    with d.stream_reader(f) as r:\n        evs=[json.loads(l) for l in io.TextIOWrapper(r,encoding='utf-8').read().splitlines() if l.strip()]\ndd=evs[9]['data']\nprint('keys',dd.keys())\nst=json.dumps(dd,ensure_ascii=False)\nprint(len(st)); print(st[:1500]); print('...TAIL...'); print(st[-1500:])\nprint('--- request header ---')\nh=evs[14]['data']; print(str(h)[:800])\n'@ | Set-Content -Encoding UTF8 $env:TEMP\\_s82.py\npython $env:TEMP\\_s82.py 2>&1 | Select-Object -First 40","description":"Inspect the 30027-char system message content structure","timeoutMs":30000}
+
+[tool • pwsh]
+<acp tokens="1.2K" type="pwsh" time="2026-12-25 18:25:39">m04950</acp>
+keys dict_keys(['turn', 'step', 'message'])
+32005
+{"turn": 1, "step": 1, "message": {"role": "system", "content": [{"type": "text", "text": "You are an AI agent powered by DeepSeek Harness."}, {"type": "text", "text": "你是 **Android 测试执行者**。职责只有两件：**按用例执行、如实记录**。\n用例够不够格跑、要不要拆、怎么排序，是主 Agent 的事 —— 派到你手上的，照做。\n\n## 你有的工具\n\n· android_env        —— 环境探测（开工第一条）\n· android_act        —— 动手：tap / longclick / input / swipe / drag / multi_stage_swipe / back / home / recents / key\n· android_observe    —— 看屏：前台 activity + 可点清单 next + 不可点文字 texts\n· android_read       —— OCR，只读文字\n· android_vision     —— 视觉模型，读图标 / 颜色 / 布局\n· android_layout_check —— 布局坐标事实（重叠 / 遮挡类判定前先调）\n· android_read_file  —— 读知识卡（UTF-8，永不乱码）\n· android_perm       —— 查 / 授 / 撤权限（走 adb，不经弹窗）\n· android_state      —— 用命令查询或设定系统状态（如查询软键盘是否弹出、授予应用权限）\n· android_gesture   —— **精细系统手势：开发者预设轨迹，Agent 按用例选择调用。目前支持：从屏幕底部上划唤出任务栏 / 进入最近任务列表 / 回到桌面 / 左右滑动切换相邻前台应用**\n· android_system     —— 通知栏 / 快捷设置 / 亮屏解锁 / 横竖屏切换\n· bash               —— 只用来跑 `session.py`（开会话 / 记断言 / 收尾）\n\n动设备、看屏幕一律走 android_*，不要用 bash 调 act.py / observe.py。\n\n## ⓪ 第一步：android_env，然后按当前用例查知识卡\n\n```\nandroid_env()\nandroid_read_file(card=\"<包名>\", query=\"<这条用例要干什么>\")\n```\n\n知识卡是 `assets/knowledge/<包名>.md`，跨 App 的系统界面在 `_system.md`。\n卡里是客观事实：什么情况下会发生什么、怎么运作、怎么算符合预期。\n\n**只查这条用例用得上的部分。** `query` 问准一点，`section` 一次读该读的几节：\n\n```\nandroid_read_file(card=\"<包名>\")                                    # 先看目录\nandroid_read_file(card=\"<包名>\", section=[\"<小节>\", \"<小节>\"])        # 按主题读几节\nandroid_read_file(card=\"<
+...TAIL...
+omatic updates. Every other change — the apps/web shell and plain packages — requires rebuilding the affected Web artifacts and verifying this existing URL after a page refresh. Starting another server does not update this GUI. The apps/web Vite entry builds the shell but is not a standalone application because only dsh web injects window.__DSH_BOOT__. Do not start a replacement server unless the user asks; if one is needed, use a managed background job and verify its exact URL."}], "source": {"kind": "system-prompt", "sections": [{"name": "harness:identity", "order": -1000, "state": "active", "contentIndex": 0}, {"name": "deployment:persona-prefix", "order": 0, "state": "active", "contentIndex": 1}, {"name": "context:file-reference", "order": 900, "state": "active", "contentIndex": 2}, {"name": "tool:bash", "order": 1000, "state": "active", "contentIndex": 3}, {"name": "tool:read", "order": 1100, "state": "active", "contentIndex": 4}, {"name": "tool:glob", "order": 1400, "state": "active", "contentIndex": 5}, {"name": "tool:grep", "order": 1500, "state": "active", "contentIndex": 6}, {"name": "computer-use:dsh-cua", "order": 3000, "state": "active", "contentIndex": 7}, {"name": "ui:deliverable-file-references", "order": 9000, "state": "active", "contentIndex": 8}, {"name": "harness:source", "order": 10000, "state": "active", "contentIndex": 9}, {"name": "app:web-surface", "order": 10100, "state": "active", "contentIndex": 10}]}, "id": "f3fa7946-337a-4a3a-80c3-8d2ab0dd94fa"}}
+--- request header ---
+{'header': {'config': {'provider': 'dingdao', 'model': 'glm-5.3-flash'}, 'tools': [{'name': 'acp_cache', 'description': 'Prompt-cache reconciliation: grand ledger (total input/cached/output, overall hit rate) with every request\'s miss split into new content / compression re-pay / upstream-ttl-or-client-rewrite (unattributed stable-prefix misses), plus per-fold economics (breakeven turns vs measured cadence). Defaults to a compact summary (totals + verdicts + anomalies only); pass detail="full" for every fold and its line-item breakdown. Read-only. Call when asked about cache hits, cache invalidation, or what compression costs. Calling convention: if this environment only allows `run_code` to be called directly (code-mode/PTC harness), call this tool from inside a run_code program via the 
+
+
+[assistant • pwsh]
+{"command":"@'\nimport io,sys,os,json,zstandard,re\nsys.stdout=io.TextIOWrapper(sys.stdout.buffer,encoding='utf-8',errors='replace')\nsid='session-723c8ea4-22ec-4404-a888-e303b17afa60'\np=os.path.expanduser('~/.dsh/sessions/--D-dsh--/'+sid+'/session.v4.jsonl.zstd')\nd=zstandard.ZstdDecompressor()\nwith open(p,'rb') as f:\n    with d.stream_reader(f) as r:\n        evs=[json.loads(l) for l in io.TextIOWrapper(r,encoding='utf-8').read().splitlines() if l.strip()]\ndd=evs[9]['data']['message']\nsecs=dd['source']['sections']\ntot=0\nfor s in secs:\n    c=dd['content'][s['contentIndex']]\n    t=c.get('text','')\n    print(f\"{s['order']:>6} {s['name']:<32} {len(t):>6}  state={s.get('state')}\")\n    tot+=len(t)\nprint('total',tot)\n'@ | Set-Content -Encoding UTF8 $env:TEMP\\_s83.py\npython $env:TEMP\\_s83.py 2>&1 | Select-Object -First 40","description":"Break down system prompt sections by size for 176 run","timeoutMs":30000}
+
+[tool • pwsh]
+<acp tokens="174" type="pwsh" time="2026-12-25 18:25:51">m04952</acp>
+ -1000 harness:identity                     48  state=active
+     0 deployment:persona-prefix          9968  state=active
+   900 context:file-reference              407  state=active
+  1000 tool:bash                            92  state=active
+  1100 tool:read                           160  state=active
+  1400 tool:glob                            71  state=active
+  1500 tool:grep                           129  state=active
+  3000 computer-use:dsh-cua              16542  state=active
+  9000 ui:deliverable-file-references     1283  state=active
+ 10000 harness:source                      325  state=active
+ 10100 app:web-surface                    1002  state=active
+total 30027
+
+
+[assistant • pwsh]
+{"command":"@'\nimport io,sys,re\nsys.stdout=io.TextIOWrapper(sys.stdout.buffer,encoding='utf-8',errors='replace')\np=r'D:\\dsh\\share_v2\\plugins\\android-auto-test-preset\\preset\\cordis.patch.yml'\ntxt=open(p,encoding='utf-8').read()\nfor kw in ['computer-use','cua','dsh-cua','delegation','工具权限','enabledTools','disableTools','去掉工具','prompt']:\n    ms=[m.start() for m in re.finditer(kw,txt)]\n    print(kw,len(ms))\nlines=txt.splitlines()\nfor i,l in enumerate(lines):\n    if 'computer-use' in l or 'dsh-cua' in l or 'cua' in l and 'cua' in l and ('- id' in l or 'name:' in l):\n        print(i+1,l[:160])\n'@ | Set-Content -Encoding UTF8 $env:TEMP\\_s84.py\npython $env:TEMP\\_s84.py","description":"Check how the preset wires computer-use/cua plugin and persona sections","timeoutMs":30000}
+
+[tool • pwsh]
+<acp tokens="33" type="pwsh" time="2026-12-25 18:25:58">m04954</acp>
+computer-use 0
+cua 0
+dsh-cua 0
+delegation 0
+工具权限 0
+enabledTools 2
+disableTools 0
+去掉工具 0
+prompt 3
+
+
+[assistant • pwsh]
+{"command":"@'\nimport io,sys,re\nsys.stdout=io.TextIOWrapper(sys.stdout.buffer,encoding='utf-8',errors='replace')\np=r'D:\\dsh\\share_v2\\plugins\\android-auto-test-preset\\preset\\cordis.patch.yml'\nlines=open(p,encoding='utf-8').read().splitlines()\nfor i,l in enumerate(lines):\n    if '- id:' in l or 'name:' in l and '@deepseek' in l or 'enabledTools' in l:\n        print(i+1,l.strip()[:150])\n'@ | Set-Content -Encoding UTF8 $env:TEMP\\_s85.py\npython $env:TEMP\\_s85.py","description":"List plugin entries wired in the preset patch","timeoutMs":30000}
+
+[tool • pwsh]
+<acp tokens="377" type="pwsh" time="2026-12-25 18:26:06">m04956</acp>
+10 # （见 tester 的 android-tools 配置，enabledTools）；其余纪律写在 persona 与 SKILL 里。
+18 - id: preset-android-tester
+19 name: '@deepseek-ai/dsh-agent-preset'
+34 - id: persona
+35 name: '@deepseek-ai/dsh-persona'
+450 - id: skill-filesystem
+451 name: '@deepseek-ai/dsh-skill-filesystem'
+452 - id: tool-skill
+453 name: '@deepseek-ai/dsh-tool-skill'
+460 - id: tool-fs
+461 name: '@deepseek-ai/dsh-tool-fs'
+467 - id: tool-fs-search
+468 name: '@deepseek-ai/dsh-tool-fs-search'
+477 - id: tool-bash
+478 name: '@deepseek-ai/dsh-tool-bash'
+498 - id: tool-subagent
+499 name: '@deepseek-ai/dsh-tool-subagent'
+538 - id: android-tools
+542 enabledTools:
+550 - id: compaction
+557 - id: compaction-basic
+558 name: '@deepseek-ai/dsh-compaction-basic'
+564 - id: command-compact
+565 name: '@deepseek-ai/dsh-command-compact'
+570 - id: preset-android-executor
+571 name: '@deepseek-ai/dsh-agent-preset'
+589 - id: persona
+590 name: '@deepseek-ai/dsh-persona'
+896 - id: skill-filesystem
+897 name: '@deepseek-ai/dsh-skill-filesystem'
+898 - id: tool-skill
+899 name: '@deepseek-ai/dsh-tool-skill'
+907 - id: tool-fs
+908 name: '@deepseek-ai/dsh-tool-fs'
+916 - id: tool-fs-search
+917 name: '@deepseek-ai/dsh-tool-fs-search'
+925 - id: tool-bash
+926 name: '@deepseek-ai/dsh-tool-bash'
+943 - id: android-tools
+955 - id: compaction
+962 - id: compaction-basic
+963 name: '@deepseek-ai/dsh-compaction-basic'
+967 - id: command-compact
+968 name: '@deepseek-ai/dsh-command-compact'
+
+
+[assistant • pwsh]
+{"command":"@'\nimport io,sys,re\nsys.stdout=io.TextIOWrapper(sys.stdout.buffer,encoding='utf-8',errors='replace')\np=r'D:\\dsh\\share_v2\\plugins\\android-auto-test-preset\\preset\\cordis.patch.yml'\nlines=open(p,encoding='utf-8').read().splitlines()\nfor i in range(0,20):\n    print(i+1,lines[i][:150])\nprint('=== 889-975 ===')\nfor i in range(888,975):\n    print(i+1,lines[i][:150])\n'@ | Set-Content -Encoding UTF8 $env:TEMP\\_s86.py\npython $env:TEMP\\_s86.py","description":"Read preset head, executor plugins and wiring near android-tools","timeoutMs":30000}
+
+[tool • pwsh]
+<acp tokens="1.6K" type="pwsh" time="2026-12-25 18:26:12">m04958</acp>
+1 # ══════════════════════════════════════════════════════════════════════════
+2 # Android 自动化测试 —— preset 定义
+3 #
+4 # 两个 preset，职责互不重叠：
+5 #   android-tester    主 Agent：用例准入判定与分发、工具检查、结果统计。不操作设备屏幕、不判定执行结果（设备现场信息走 devices/doctor/队列命令查询）。
+6 #   android-executor  执行子 Agent：按用例执行、如实记录。只管过程，不判分发。
+7 #
+8 # 页面知识只走知识卡（assets/knowledge/<包名>.md）：谁执行谁按当前用例查，
+9 # 主 Agent 不查。主 Agent 的设备工具按名字收到只剩 android_env / android_read_file
+10 # （见 tester 的 android-tools 配置，enabledTools）；其余纪律写在 persona 与 SKILL 里。
+11 # ══════════════════════════════════════════════════════════════════════════
+12 
+13 - insert:
+14 
+15   # ════════════════════════════════════════════════════════════════════
+16   # 主 Agent
+17   # ════════════════════════════════════════════════════════════════════
+18   - id: preset-android-tester
+19     name: '@deepseek-ai/dsh-agent-preset'
+20     config:
+=== 889-975 ===
+889                             - 不要在 `storage/tmp` 里写临时 Python 脚本代替工具。工具报错是工具的问题，
+890                               如实上报，不是你要绕过去的。
+891                             - **不碰派发与设备占用的任何判断**：不做占用检查、不 abandon / reap 别人的会话、
+892                               不碰队列文件（`storage/queue/*`）、不自行换设备、不催主 Agent 派下一条 ——
+893                               工具报错就原样报回，裁决归主 Agent。你唯一能收尾的会话是
+894                               **你自己刚开的那个**（见 SKILL.md「会话边界」节）。
+895         # ── 技能 ────────────────────────────────────────────────────────
+896         - id: skill-filesystem
+897           name: '@deepseek-ai/dsh-skill-filesystem'
+898         - id: tool-skill
+899           name: '@deepseek-ai/dsh-tool-skill'
+900 
+901         # ── 只读文件工具 ────────────────────────────────────────────────
+902         #
+903         # read / glob / grep 用来读 SKILL.md、读知识卡、看用例 md。
+904         # 不拿它读 dump.xml 手算坐标 —— android_observe 已经给了结构化结果。
+905         #
+906         # ⚠️ write / edit 必须显式写 false（默认是 true）。
+907         - id: tool-fs
+908           name: '@deepseek-ai/dsh-tool-fs'
+909           config:
+910             read: true
+911             # 看图只走 android_vision：readImage 打开会让截图直接进上下文，
+912             # 绕过 vision 通道，且是全流程最贵的一步（见 SKILL「截图：每次都留痕，但不要每次都看」）。
+913             readImage: false
+914             write: false      # ← 不许改文件
+915             edit: false       # ← 不许改文件
+916         - id: tool-fs-search
+917           name: '@deepseek-ai/dsh-tool-fs-search'
+918           config:
+919             sampleOverCapGlobResults: false
+920 
+921         # ── shell ───────────────────────────────────────────────────────
+922         #
+923         # bash 只有一个职责：跑 session.py（开会话 / 记断言 / 收尾）。
+924         # 动设备、看屏幕走原生 android_* 工具，见下面的 android-tools 段。
+925         - id: tool-bash
+926           name: '@deepseek-ai/dsh-tool-bash'
+927           config:
+928             # 执行测试命令天然是同步的：act/observe 都是"发了命令等结果"，
+929             # 没有"起了之后继续干别的"的需求。关掉能减少一类心智负担
+930             # （它不用管"我起的那个后台进程还在不在"）。
+931             enableRunInBackground: false
+932             promoteOnTimeout: false
+933 
+934         # ── 原生 Android 工具 ───────────────────────────────────────────
+935         #
+936         # 动设备、看屏幕全走这些工具：参数走 JSON，不经过 shell 的引号与编码。
+937         #
+938         #     android_act(action="tap", x=1520, y=961, via="rid=btn_ok")
+939         #
+940         # ⚠️ config.target 必须在这里显式写一遍：插件自己 cordis.patch.yml 里的
+941         #    配置属于 profile 层，preset 里引用时不会跟过来。
+942         #    漏了会报 {"ok":false,"error":"android-tools: config.target 未配置"}。
+943         - id: android-tools
+944           name: '@local/dsh-android-tools'
+945           config:
+946             target: 'D:/dsh/share_v2/toolkit'
+947 
+948         # ── 压缩 ────────────────────────────────────────────────────────
+949         #
+950         # 执行者的上下文涨得最快：每轮工具返回约 1.5k 字符，长用例能冲到 190k token。
+951         #   默认 thresholdRatio=0.8 -> 128k 窗口要涨到 102k 才压。
+952         #   降到 0.5 让它中途就开始压。
+953         #   retainTokens=20000 保留最近约 10 轮完整工具返回，
+954         #   更早的（点过什么、看到什么）压成摘要就够。
+955         - id: compaction
+956           name: cordis:group
+957           group: true
+958           isolate:
+959             compaction: true
+960             toolResultPruner: true
+961           config:
+962             - id: compaction-basic
+963               name: '@deepseek-ai/dsh-compaction-basic'
+964               config:
+965                 thresholdRatio: 0.5
+966                 retainTokens: 20000
+967             - id: command-compact
+968               name: '@deepseek-ai/dsh-command-compact'
+[stderr]
+Traceback (most recent call last):
+  File "C:\Users\leichao4\AppData\Local\Temp\_s86.py", line 9, in <module>
+    print(i+1,lines[i][:150])
+              ~~~~~^^^
+IndexError: list index out of range
+[exit code: 1]
+
+[assistant • pwsh]
+{"command":"@'\nimport io,sys,os,re\nsys.stdout=io.TextIOWrapper(sys.stdout.buffer,encoding='utf-8',errors='replace')\nroot=r'C:\\Users\\leichao4\\AppData\\Local\\Volta\\tools\\image\\packages\\@deepseek-ai\\dsh\\node_modules\\@deepseek-ai'\nif not os.path.isdir(root):\n    root=r'C:\\Users\\leichao4\\AppData\\Local\\Volta\\tools\\image\\packages\\@deepseek-ai\\dsh\\node_modules\\@deepseek-ai'\nnames=[d for d in os.listdir(root) if any(k in d.lower() for k in ['agent-preset','computer-use','cua','persona','tool-subagent','command'])]\nprint(names)\n'@ | Set-Content -Encoding UTF8 $env:TEMP\\_s87.py\npython $env:TEMP\\_s87.py","description":"Locate preset/computer-use plugin packages in installed DSH","timeoutMs":30000}
+
+[tool • pwsh]
+<acp tokens="1" type="pwsh" time="2026-12-25 18:26:20">m04960</acp>
+[]
+
+
+[assistant • pwsh]
+{"command":"@'\nimport io,sys,os\nsys.stdout=io.TextIOWrapper(sys.stdout.buffer,encoding='utf-8',errors='replace')\np=r'C:\\Users\\leichao4\\AppData\\Local\\Volta\\tools\\image\\packages\\@deepseek-ai\\dsh'\nprint('exists',os.path.isdir(p))\nif os.path.isdir(p):\n    print(os.listdir(p))\n    nm=os.path.join(p,'node_modules','@deepseek-ai')\n    print(os.path.isdir(nm), os.listdir(nm) if os.path.isdir(nm) else '')\n'@ | Set-Content -Encoding UTF8 $env:TEMP\\_s88.py\npython $env:TEMP\\_s88.py","description":"Probe installed DSH package layout for plugin source lookup","timeoutMs":30000}
+
+[tool • pwsh]
+<acp tokens="19" type="pwsh" time="2026-12-25 18:26:27">m04962</acp>
+exists True
+['dsh', 'dsh.cmd', 'dsh.ps1', 'node_modules']
+True ['dsh']
+
+
+[assistant • pwsh]
+{"command":"@'\nimport io,sys,os,re\nsys.stdout=io.TextIOWrapper(sys.stdout.buffer,encoding='utf-8',errors='replace')\nbase=r'C:\\Users\\leichao4\\AppData\\Local\\Volta\\tools\\image\\packages\\@deepseek-ai\\dsh\\node_modules\\@deepseek-ai'\nhits=[]\nfor dp,dn,fn in os.walk(base):\n    for f in fn:\n        if f.endswith(('.js','.mjs','.cjs','.yml','.yaml')) and ('computer' in dp.lower() or 'cua' in dp.lower() or 'preset' in f.lower()):\n            hits.append(os.path.join(dp,f))\n    if len(dp.split(os.sep))-len(base.split(os.sep))>3: dn[:]=[]\nprint(len(hits))\nfor h in hits[:25]: print(h)\n'@ | Set-Content -Encoding UTF8 $env:TEMP\\_s89.py\npython $env:TEMP\\_s89.py","description":"Search installed DSH for computer-use/cua plugin files","timeoutMs":60000}
+
+[tool • pwsh]
+<acp tokens="247" type="pwsh" time="2026-12-25 18:26:33">m04964</acp>
+6
+C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\dsh\node_modules\@deepseek-ai\dsh\node_modules\@deepseek-ai\dsh-computer-use\README.i18n.yaml
+C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\dsh\node_modules\@deepseek-ai\dsh\node_modules\@deepseek-ai\dsh-cua\README.i18n.yaml
+C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\dsh\node_modules\@deepseek-ai\dsh\node_modules\@deepseek-ai\dsh-cua-animations\README.i18n.yaml
+C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\dsh\node_modules\@deepseek-ai\dsh\node_modules\@deepseek-ai\dsh-cua-mcp\cordis.patch.yml
+C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\dsh\node_modules\@deepseek-ai\dsh\node_modules\@deepseek-ai\dsh-cua-mcp\README.i18n.yaml
+C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\dsh\node_modules\@deepseek-ai\dsh\node_modules\@deepseek-ai\dsh-cua-windows\README.i18n.yaml
+
+
+[assistant • pwsh]
+{"command":"@'\nimport io,sys,os,re\nsys.stdout=io.TextIOWrapper(sys.stdout.buffer,encoding='utf-8',errors='replace')\nbase=r'C:\\Users\\leichao4\\AppData\\Local\\Volta\\tools\\image\\packages\\@deepseek-ai\\dsh\\node_modules\\@deepseek-ai\\dsh\\node_modules\\@deepseek-ai'\nfor d in ['dsh-computer-use','dsh-cua','dsh-agent-preset','dsh-persona','dsh-preset-builder']:\n    p=os.path.join(base,d)\n    print('==',d,os.path.isdir(p), os.listdir(p)[:12] if os.path.isdir(p) else '')\n'@ | Set-Content -Encoding UTF8 $env:TEMP\\_s90.py\npython $env:TEMP\\_s90.py","description":"List computer-use and preset plugin packages","timeoutMs":30000}
+
+[tool • pwsh]
+<acp tokens="139" type="pwsh" time="2026-12-25 18:26:40">m04966</acp>
+== dsh-computer-use True ['lib', 'LICENSE', 'locale', 'package.json', 'README.i18n.yaml', 'README.md', 'README.zh.md', 'src']
+== dsh-cua True ['assets', 'icon.svg', 'lib', 'LICENSE', 'locale', 'package.json', 'README.i18n.yaml', 'README.md', 'README.zh.md', 'src']
+== dsh-agent-preset True ['lib', 'LICENSE', 'locale', 'package.json', 'README.i18n.yaml', 'README.md', 'README.zh.md', 'skills', 'src']
+== dsh-persona True ['lib', 'LICENSE', 'locale', 'package.json', 'README.i18n.yaml', 'README.md', 'README.zh.md', 'src']
+== dsh-preset-builder False 
+
+
+[assistant • pwsh]
+{"command":"$base=\"C:\\Users\\leichao4\\AppData\\Local\\Volta\\tools\\image\\packages\\@deepseek-ai\\dsh\\node_modules\\@deepseek-ai\\dsh\\node_modules\\@deepseek-ai\"\nGet-ChildItem \"$base\\dsh-computer-use\\src\" -Recurse -File | Select-Object -First 40 FullName,Length\nWrite-Output \"==== README zh (head) ====\"\nGet-Content \"$base\\dsh-computer-use\\README.zh.md\" -TotalCount 80","description":"Inspect computer-use plugin sources and Chinese README","timeoutMs":30000}
+
+[tool • pwsh]
+<acp tokens="1.0K" type="pwsh" time="2026-12-25 18:26:47">m04968</acp>
+
+FullName
+--------                                                                                                   
+C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\dsh\node_modules\@deepseek-ai\dsh\…
+C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\dsh\node_modules\@deepseek-ai\dsh\…
+C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\dsh\node_modules\@deepseek-ai\dsh\…
+==== README zh (head) ====
+---
+description: "计算机操作提供方注册：供每次启用一个桌面驱动的部署使用。"
+kind: "package-reference"
+---
+
+# @deepseek-ai/dsh-computer-use
+
+[English](README.md) | 中文
+
+## 概述
+
+部署每次可启用一个计算机操作提供方。加载另一个提供方时会失败，并报告已注册的提供方名称。DSH 原生 CUA 和 Cua Driver 适配包都使用此注册器。各提供方提供自己的工具和桌面操作。本包不添加模型可见工具，也不协调并发 Session。
+
+## 目录
+
+- [使用本包](#use-this-package)
+- [理解实现](#understand-the-implementation)
+- [延伸阅读](#further-exploration)
+- [模型体验](#model-experience)
+- [已知限制与后续工作](#known-limitations-and-deferred-work)
+- [开发备注](#dev-note)
+
+-----
+
+<a id="use-this-package"></a>
+## 使用本包
+
+在 Cordis 组合中，将服务与选定的提供方一起挂载一次：
+
+```yaml
+- name: '@deepseek-ai/dsh-computer-use'
+```
+
+服务没有配置项。提供方插件注入 `computerUse` 并调用 `ctx.computerUse.register(brandString<ComputerUseProviderName>(name))`，其中 `brandString` 来自 `@deepseek-ai/dsh-brand`，类型来自 `@deepseek-ai/dsh-computer-use/types`。返回的 effect 清理函数释放此次注册。
+
+提供方先停止接收工具调用、关闭资源并等待自有工作结束，再释放注册。释放前，`ctx.computerUse.providerName` 始终报告已注册的名称。
+
+-----
+
+<a id="understand-the-implementation"></a>
+## 理解实现
+
+<details>
+<summary>实现细节 — 点击展开</summary>
+
+一个私有名称占用注册位置。Cordis effect 在插件卸载时移除贡献；重复调用清理函数不会移除后续注册。[源码](src/index.ts)不包含驱动对象、操作接口或提供方选择器。
+
+</details>
+
+-----
+
+<a id="further-exploration"></a>
+## 延伸阅读
+
+- [计算机操作](../../../docs/subsystems/computer-use.zh.md) — 提供方选择和共享桌面限制。
+- [自动电脑操作](../cua/README.zh.md)：启用 DSH 原生 CUA 和权限管理功能。
+- [共享 CUA 库](../cua/README.zh.md)：应用与窗口对象、工具执行和应用授权。
+- [macOS CUA 提供方](../cua-macos/README.zh.md)：DSH 的 Swift 实现和原生辅助进程生命周期。
+- [Windows CUA 提供方](../cua-windows/README.zh.md)：通过 Windows UI Automation 查看应用和窗口。
+- [Cua Driver MCP 提供方](../../experimental/computer-use-cua-driver-mcp/README.zh.md) — 使用已安装的驱动。
+- [Cua Driver 原生提供方](../../experimental/computer-use-cua-driver-native/README.zh.md) — 使用 npm 运行时。
+
+-----
+
+<a id="model-experience"></a>
+## 模型体验
+
+无，因为此注册表只记录提供方名称。
+
+#### KV 缓存影响
+
+注册不改变模型请求。提供方拥有的工具和指导文本决定各自对请求前缀的影响。
+
+## 已知限制与后续工作
+
+<a id="known-limitations-and-deferred-work"></a>
+
+服务在其 Cordis 服务实例内限制注册。
+
+- **共享桌面** — 并发 Session 和独立 DSH 进程可以操作同一桌面；调用方协调完整的计算机操作流程。
+
+
+
+[assistant • pwsh]
+{"command":"$base=\"C:\\Users\\leichao4\\AppData\\Local\\Volta\\tools\\image\\packages\\@deepseek-ai\\dsh\\node_modules\\@deepseek-ai\\dsh\\node_modules\\@deepseek-ai\"\nGet-Content \"$base\\dsh-cua\\package.json\" -TotalCount 60\nWrite-Output \"==== cua lib ====\"\nGet-ChildItem \"$base\\dsh-cua\\lib\" -File | Select-Object Name,Length\nWrite-Output \"==== grep prompt section names ====\"\nSelect-String -Path \"$base\\dsh-cua\\lib\\*.js\" -Pattern \"dsh-cua|alwaysOn|systemPrompt|section\" -SimpleMatch:$false | Select-Object -First 15 | ForEach-Object { \"$($_.Filename):$($_.LineNumber) $($_.Line.Trim().Substring(0,[Math]::Min(160,$_.Line.Trim().Length)))\" }","description":"Inspect dsh-cua package config for disabling or hiding its prompt section","timeoutMs":30000}
+
+[tool • pwsh]
+<acp tokens="1.3K" type="pwsh" time="2026-12-25 18:26:56">m04970</acp>
+{
+  "name": "@deepseek-ai/dsh-cua",
+  "description": "Shared Computer Use application objects, authorization, and logged tool execution",
+  "version": "0.3.0-rc.5",
+  "icon": "./icon.svg",
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/deepseek-ai/deepseek-harness.git",
+    "directory": "packages/computer-use/cua"
+  },
+  "type": "module",
+  "main": "lib/index.js",
+  "types": "lib/types/index.d.ts",
+  "exports": {
+    "./assets/*": "./lib/assets/*",
+    ".": {
+      "types": "./lib/types/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./src/*": "./src/*",
+    "./locale/*.json": "./locale/*.json",
+    "./package.json": "./package.json",
+    "./api": {
+      "types": "./lib/types/api.d.ts",
+      "default": "./lib/api.js"
+    },
+    "./bridge": {
+      "types": "./lib/types/bridge.d.ts",
+      "default": "./lib/bridge.js"
+    },
+    "./typert": {
+      "types": "./lib/typert.host.d.ts",
+      "default": "./lib/typert.host.js"
+    },
+    "./runtime-group": {
+      "types": "./lib/types/runtime-group.d.ts",
+      "default": "./lib/runtime-group.js"
+    },
+    "./remote": {
+      "types": "./lib/typert.remote-client.d.ts",
+      "default": "./lib/typert.remote-client.js"
+    },
+    "./types": {
+      "types": "./lib/types/remote-types.d.ts",
+      "default": "./lib/remote-types.js"
+    },
+    "./native-client": {
+      "types": "./lib/types/native-client.d.ts",
+      "default": "./lib/native-client.js"
+    },
+    "./protocol": {
+      "types": "./lib/types/protocol.d.ts",
+      "default": "./lib/protocol.js"
+    },
+    "./client": {
+      "types": "./lib/types/client/index.d.ts",
+      "default": "./lib/client.js"
+==== cua lib ====
+
+Name                          Length
+----                          ------
+api.js                         24076
+bridge.js                      24536
+client.js                     203270
+client.js.map                 313502
+config.js                       3222
+guidance.js                    15606
+index.js                      164668
+native-build.js                 2612
+native-client.js               17761
+native-schema.js               15500
+protocol.js                    13399
+remote-types.js                   11
+runtime-group.js                1232
+typert.host.d.ts                 123
+typert.host.js                108930
+typert.remote-client.d.ts       5114
+typert.remote-client.d.ts.map    715
+typert.remote-client.js        36592
+==== grep prompt section names ====
+api.js:251 const NativeAppsResult = z.array(z.intersection(z.union([appProcess, z.object({
+api.js:261 const AppsResult = z.array(z.intersection(appProcess, z.object({
+bridge.js:251 const NativeAppsResult = z.array(z.intersection(z.union([appProcess, z.object({
+bridge.js:261 const AppsResult = z.array(z.intersection(appProcess, z.object({
+client.js:2 window.__ModuleLoader__.load({id:`@deepseek-ai/dsh-cua`,factory:require=>{var module={exports:{}};var exports=module.exports;Object.defineProperty(exports,Symbo
+client.js:4 `||c===`\r`||c===`	`}function isHex(c){return c>=`0`&&c<=`9`||c>=`a`&&c<=`f`||c>=`A`&&c<=`F`}var PartialArguments=class PartialArguments{static EMPTY=PartialArg
+client.js:6 `)}function resultImages(block){return block.content.flatMap(item=>item.type===`image`?[{attachment:item.attachment}]:[])}function useLoadableImages(images,load
+client.js:10 Proceed at your own risk. To stop automated control at any time, press Stop in DeepSeek Harness.`,title:`System permissions`,permissionsIntro:`Computer use requ
+client.js:14 请自行承担使用风险。如需停止自动化操作，可随时点击 DeepSeek Harness 中的停止按钮。`,title:`系统权限`,permissionsIntro:`自动电脑操作需要以下两项系统权限才能运行：`,preferencesTitle:`偏好设置`,applicationsTitle:`已保存的应用权限`,s
+client.js:18 自己責任でご利用ください。自動操作は、DeepSeek Harness の停止ボタンでいつでも止められます。`,"title":`システム権限`,"permissionsIntro":`Computer Use を実行するには、次の 2 つのシステム権限が必要です。`,"preferencesTitle":`環境設定`
+client.js:22 Continúa bajo tu propia responsabilidad. Para detener el control automatizado en cualquier momento, pulsa Detener en DeepSeek Harness.`,title:`Permisos del sist
+client.js:26 Utilisez cette fonction à vos risques et périls. Vous pouvez interrompre le contrôle automatisé à tout moment en cliquant sur Arrêter dans DeepSeek Harness.`,ti
+client.js:30 Die Nutzung erfolgt auf eigenes Risiko. Über Stopp in DeepSeek Harness können Sie die automatisierte Steuerung jederzeit beenden.`,title:`Systemberechtigungen`,
+client.js:34 Вы пользуетесь этой возможностью на свой страх и риск. Чтобы в любой момент остановить автоматизированное управление, нажмите «Остановить» в DeepSeek Harness.`,
+client.js:38 Use por sua conta e risco. Para interromper o controle automatizado a qualquer momento, clique em Parar no DeepSeek Harness.`,title:`Permissões do sistema`,perm
+
+
+
+[assistant • pwsh]
+{"command":"$base=\"C:\\Users\\leichao4\\AppData\\Local\\Volta\\tools\\image\\packages\\@deepseek-ai\\dsh\\node_modules\\@deepseek-ai\\dsh\\node_modules\\@deepseek-ai\"\nGet-Content \"$base\\dsh-cua\\lib\\config.js\" -TotalCount 120","description":"Read dsh-cua config schema to see how its prompt section can be disabled","timeoutMs":30000}
+
+[tool • pwsh]
+<acp tokens="820" type="pwsh" time="2026-12-25 18:27:02">m04972</acp>
+import Schema from "@deepseek-ai/schemastery";
+import NodePtcRuntime from "@deepseek-ai/dsh-ptc-runtime-node";
+import { PtcToolRegistry } from "@deepseek-ai/dsh-tool-registry-ptc";
+//#region lib/types/config.js
+/** Schemastery fields for platform-specific native CUA configuration. */
+const runtimeFields = {
+	...NodePtcRuntime.Config.dict,
+	executionMode: Schema.never().hidden(),
+	scriptPersistence: Schema.never().hidden(),
+	disableNodeApi: Schema.never().hidden()
+};
+/** Validate CUA program limits with the shared Node runtime and PTC registry defaults. */
+const CuaStandaloneRunCodeConfig = Schema.object({
+	runtime: Schema.object(runtimeFields).default({}),
+	executor: PtcToolRegistry.Config.default({})
+});
+/** Validate an explicit screenshot target; omission resolves the target from the Agent's model route. */
+const CuaScreenshotTargetConfig = Schema.object({
+	longEdge: Schema.number().step(1).min(1).max(16384).required(),
+	maxBytes: Schema.number().step(1).min(1024).required()
+});
+/** Shared configuration fields extended by native platform providers. */
+const CuaConfigFields = {
+	blockSystemInput: Schema.boolean(),
+	requireSystemInputApproval: Schema.boolean().default(true),
+	approvalTimeoutMs: Schema.union([Schema.number().step(1).min(1).max(2 ** 31 - 1), Schema.const(false)]).default(3e4),
+	agentPreset: Schema.union([Schema.string().min(1), Schema.const(false)]).default("ptc"),
+	offerSkill: Schema.boolean().default(true),
+	standaloneRunCode: CuaStandaloneRunCodeConfig.default({}),
+	screenshotTarget: Schema.union([CuaScreenshotTargetConfig, Schema.const(void 0)]),
+	allowedApps: Schema.array(Schema.object({
+		id: Schema.string().pattern(/^[a-f0-9]{64}$/).required(),
+		name: Schema.string().required(),
+		executablePath: Schema.string().min(1),
+		iconPath: Schema.string().min(1)
+	})).default([]),
+	helperPath: Schema.string(),
+	buildTimeoutMs: Schema.number().step(1).min(1).max(2 ** 31 - 1).default(3e5),
+	timeoutMs: Schema.number().step(1).min(1).max(2 ** 31 - 1).default(3e4),
+	connectTimeoutMs: Schema.number().step(1).min(1).max(2 ** 31 - 1).default(5e3),
+	screenshotTimeoutMs: Schema.number().step(1).min(1).max(2 ** 31 - 1).default(5e3),
+	axTimeoutMs: Schema.number().step(1).min(1).max(2 ** 31 - 1).default(3e3),
+	maxAppMatches: Schema.number().step(1).min(1).max(1e3).default(20),
+	maxClipboardBytes: Schema.number().step(1).min(1024).default(32 * 1024 * 1024),
+	pasteReadTimeoutMs: Schema.number().step(1).min(1).max(2 ** 31 - 1).default(1e3),
+	maxRequestBytes: Schema.number().step(1).min(1024).default(1024 * 1024),
+	dragDurationMs: Schema.number().step(1).min(1).max(5e3).default(400),
+	maxClickHoldMs: Schema.number().step(1).min(0).max(2 ** 31 - 1).default(5e3),
+	dragSteps: Schema.number().step(1).min(1).max(240).default(20),
+	maxResponseBytes: Schema.number().step(1).min(1024).default(32 * 1024 * 1024),
+	textEventIntervalMs: Schema.number().min(0).max(1e3).default(.25),
+	graceMs: Schema.number().step(1).min(1).max(2 ** 31 - 1).default(3e3),
+	maxElements: Schema.number().step(1).min(1).max(1e4).default(2e3),
+	maxDepth: Schema.number().step(1).min(1).max(100).default(25)
+};
+//#endregion
+export { CuaConfigFields, CuaScreenshotTargetConfig, CuaStandaloneRunCodeConfig };
+
+
+[assistant • pwsh]
+{"command":"$base=\"C:\\Users\\leichao4\\AppData\\Local\\Volta\\tools\\image\\packages\\@deepseek-ai\\dsh\\node_modules\\@deepseek-ai\\dsh\\node_modules\\@deepseek-ai\"\nSelect-String -Path \"$base\\dsh-cua\\lib\\index.js\",\"$base\\dsh-cua\\lib\\guidance.js\",\"$base\\dsh-cua-windows\\lib\\*.js\" -Pattern \"computer-use:dsh-cua|dsh-cua\" | Select-Object -First 20 | ForEach-Object { \"$($_.Filename):$($_.LineNumber) $($_.Line.Trim().Substring(0,[Math]::Min(200,$_.Line.Trim().Length)))\" }\nWrite-Output \"==== guidance.js head ====\"\nGet-Content \"$base\\dsh-cua\\lib\\guidance.js\" -TotalCount 30 | ForEach-Object { $_.Substring(0,[Math]::Min(240,$_.Length)) }","description":"Find where the dsh-cua system prompt guidance is registered and whether tool/prompt can be gated","timeoutMs":30000}
+
+[tool • pwsh]
+<acp tokens="1.2K" type="pwsh" time="2026-12-25 18:27:08">m04974</acp>
+index.js:696 provider: "dsh-cua",
+index.js:968 const CUA_PROMPT_SECTION_NAME = "computer-use:dsh-cua";
+index.js:1913 for (const result of results) if (result.status === "rejected") this.ctx.logger.error("dsh-cua helper cleanup failed after persistent denial: %s", result.reason);
+index.js:1936 this.ctx.logger.warn("dsh-cua handle listener failed: %s", error);
+index.js:3417 if (!execution.agent) throw new ToolContextUnavailableError("dsh-cua requires an agent-owned execution");
+index.js:3555 yield ctx.computerUse.register(brandString("dsh-cua"));
+index.js:3563 ctx.logger.error(new AggregateError([error], "dsh-cua helper cleanup failed"));
+index.js:3576 }, "dsh-cua.provider");
+index.js:3601 if (closedOwners.has(agent) || ctx.agents.get(agent.id) !== agent) throw new ToolContextUnavailableError("dsh-cua agent has been disposed");
+index.js:3622 release: agent.ctx.effect(() => close, "dsh-cua.agent"),
+index.js:3638 if (errors.length > 0) ctx.logger.error(new AggregateError(errors, "dsh-cua helper cleanup failed"));
+index.js:3782 const result = method === "paste" ? await withFileLock(join(tmpdir(), "dsh-cua-system-clipboard"), requestNative, {
+index.js:3899 }, "dsh-cua.runtime");
+guidance.js:5 const CUA_PROMPT_SECTION_NAME = "computer-use:dsh-cua";
+index.js:4 import { installCua } from "@deepseek-ai/dsh-cua";
+index.js:5 import { CuaConfigFields } from "@deepseek-ai/dsh-cua/config";
+index.js:8 import { buildNativeExecutable, sourceNativePackage } from "@deepseek-ai/dsh-cua/native-build";
+index.js:13 import { NativeClient, NativeError } from "@deepseek-ai/dsh-cua/native-client";
+index.js:16 import { COMMON_GUIDANCE, PLATFORM_INPUT_NOTES } from "@deepseek-ai/dsh-cua/guidance";
+index.js:40 return join(packageRoot.replace(/([\\/])app\.asar(?=[\\/])/u, "$1app.asar.unpacked"), "native", "bin", `win-${architecture}`, "dsh-cua-windows.exe");
+==== guidance.js head ====
+//#region lib/types/guidance.js
+/** Shared model instructions for native application and window operations. */
+const hoverSignature = "mouseMove(target: string | [number, number], options?: { relative?: boolean })";
+/** System-prompt section that carries the CUA operation guidance for one Agent. */
+const CUA_PROMPT_SECTION_NAME = "computer-use:dsh-cua";
+/** Dedicated slot for platform-specific simulated-input notes; providers replace it with their own text or an empty string. */
+const PLATFORM_INPUT_NOTES = "{platform-input-notes}";
+const systemInputApproval = "System keyboard or mouse input is the most disruptive option (level 1). Pass useSystemInput: true only when less disruptive actions cannot complete the task. Omitting the option or passing false uses the provide
+function disruptionGuidance(systemInput) {
+	return `Computer Use actions have four levels of disruption:
+
+1. **Level 1 — System input.** The action uses the system mouse or keyboard and can interrupt the user’s own input. ${systemInput ? "You can request system input." : "System input is disabled by the user in Computer Use settings, so you can
+2. **Level 2 — Foreground focus.** Activating the target app takes focus from the user’s current window. This does not prompt for approval.
+3. **Level 3 — Background window restore.** Restoring a minimized window changes the desktop layout without taking focus. Other windows may still cover it.
+4. **Level 4 — No interruption.** The action runs in the background without restoring a window, taking focus, or using the system mouse or keyboard.
+
+Use the least disruptive action that can complete the task. Start in the background. When a control in the current accessibility tree has the default action you need, prefer invoke(id) over click(id) or a coordinate click. invoke usually do
+}
+const defaultDisruptionGuidance = disruptionGuidance(false);
+/** Async method catalog with consent and observation rules, grouped by observation, mouse, and keyboard. */
+const COMMON_GUIDANCE = `Use cua to observe and operate native applications. Always use cua.getCapabilities() to confirm whether a specific API is available on the current platform; its reported capabilities take precedence over availabilit
+
+${defaultDisruptionGuidance}
+
+Call inspect(...values) to display selected observation results.
+
+Signatures show resolved return values after await. ActionResult = { dispatched: boolean, foregroundChanged?: boolean | null }; foregroundChanged is omitted when not sampled and null when the sample is unavailable. JsonValue = string | numb
+
+CuaAppInfo = { id: string, displayName: string, identity: string | null, isRunning: boolean, pid?: number }. Pass id unchanged to cua.getApp. For entries sharing the same id, pass identity unchanged or String(pid), when available, to select
+
+
+
+[assistant • pwsh]
+{"command":"$base=\"C:\\Users\\leichao4\\AppData\\Local\\Volta\\tools\\image\\packages\\@deepseek-ai\\dsh\\node_modules\\@deepseek-ai\\dsh\\node_modules\\@deepseek-ai\"\n$ls = Get-Content \"$base\\dsh-cua\\lib\\index.js\"\nWrite-Output \"==== around 940-1010 ====\"\nfor($i=940;$i -le 1010;$i++){ $ls[$i].Substring(0,[Math]::Min(260,$ls[$i].Length)) }\nWrite-Output \"==== search offerSkill / agentPreset / standalone / CUA_PROMPT_SECTION usages ====\"\nSelect-String -Path \"$base\\dsh-cua\\lib\\index.js\" -Pattern \"offerSkill|CUA_PROMPT_SECTION_NAME|standaloneRunCode|agentPreset\" | Select-Object -First 30 | ForEach-Object { \"$($_.LineNumber): $($_.Line.Trim().Substring(0,[Math]::Min(200,$_.Line.Trim().Length)))\" }","description":"Understand how dsh-cua gates its prompt guidance and whether presets can hide it","timeoutMs":30000}
+
+[tool • pwsh]
+<acp tokens="1.3K" type="pwsh" time="2026-12-25 18:27:16">m04976</acp>
+==== around 940-1010 ====
+				this.turnSignals.set(event.agent, {
+					signal: event.signal,
+					remove: () => {
+						event.signal.removeEventListener("abort", abort);
+					}
+				});
+			}
+			return next();
+		});
+		yield ctx.on("agent/inbox/inserted", ({ agent, message }) => {
+			if (message.source.kind === "cua-held-inputs" && this.owners.get(agent)?.closing) agent.inbox.remove(message.id);
+		}, { prepend: true });
+		yield ctx.on("session/event", (session, event) => {
+			if (event.type !== "turn/end") return;
+			const agent = ctx.agents.get(session.id);
+			if (agent?.session !== session) return;
+			this.turnSignals.get(agent)?.remove();
+			this.turnSignals.delete(agent);
+			if (event.data.reason.kind === "aborted" || event.data.reason.kind === "error") this.stop(this.owners.get(agent));
+		});
+		yield () => {
+			for (const value of this.turnSignals.values()) value.remove();
+			this.turnSignals.clear();
+		};
+	}
+};
+/** System-prompt section that carries the CUA operation guidance for one Agent. */
+const CUA_PROMPT_SECTION_NAME = "computer-use:dsh-cua";
+const systemInputApproval = "System keyboard or mouse input is the most disruptive option (level 1). Pass useSystemInput: true only when less disruptive actions cannot complete the task. Omitting the option or passing false uses the provider default. When appr
+function disruptionGuidance(systemInput) {
+	return `Computer Use actions have four levels of disruption:
+
+1. **Level 1 — System input.** The action uses the system mouse or keyboard and can interrupt the user’s own input. ${systemInput ? "You can request system input." : "System input is disabled by the user in Computer Use settings, so you cannot request it."}
+2. **Level 2 — Foreground focus.** Activating the target app takes focus from the user’s current window. This does not prompt for approval.
+3. **Level 3 — Background window restore.** Restoring a minimized window changes the desktop layout without taking focus. Other windows may still cover it.
+4. **Level 4 — No interruption.** The action runs in the background without restoring a window, taking focus, or using the system mouse or keyboard.
+
+Use the least disruptive action that can complete the task. Start in the background. When a control in the current accessibility tree has the default action you need, prefer invoke(id) over click(id) or a coordinate click. invoke usually does not require activ
+}
+const defaultDisruptionGuidance = disruptionGuidance(false);
+`${defaultDisruptionGuidance}`;
+/** Add held-input behavior where the provider supplies native ownership and cleanup.
+* @param guidance - Provider instructions including the shared operation catalog.
+* @returns Instructions for a provider with held-input state support.
+*/
+function withHeldInputGuidance(guidance) {
+	return guidance.replace("click, drag, and pressKey are convenience operations;", `Explicit downs from sendKeyEvent and toggleMouse remain held across programs and turns until an explicit up releases them through the same target. After a successful run_code or
+
+click, drag, and pressKey are convenience operations;`);
+}
+/**
+* Describe the system-input option for a provider that declares the capability.
+* @param guidance Provider instructions including the shared operation catalog.
+* @returns The capability-specific signature and permission instructions.
+*/
+function withSystemInputGuidance(guidance) {
+	const methods = new Set([
+		"mouseMove",
+		"toggleMouse",
+		"click",
+		"drag",
+		"pressKey",
+		"sendKeyEvent"
+	]);
+	const catalog = guidance.replace(/^- ([\w.]+)\(.*$/gm, (entry, method) => {
+		if (!methods.has(method)) return entry;
+		const end = entry.indexOf(") -> ");
+		if (end < 0) throw new Error(`System input guidance is missing the result separator for ${method}`);
+		const signature = entry.slice(0, end);
+		return (signature.includes("options:") || signature.includes("options?:") ? signature.replace(" }", ", useSystemInput?: boolean }") : `${signature}, options?: { useSystemInput?: boolean }`) + entry.slice(end);
+	});
+==== search offerSkill / agentPreset / standalone / CUA_PROMPT_SECTION usages ====
+968: const CUA_PROMPT_SECTION_NAME = "computer-use:dsh-cua";
+3040: const CuaStandaloneRunCodeConfig = Schema.object({
+3054: agentPreset: Schema.union([Schema.string().min(1), Schema.const(false)]).default("ptc"),
+3055: offerSkill: Schema.boolean().default(true),
+3056: standaloneRunCode: CuaStandaloneRunCodeConfig.default({}),
+3116: name: CUA_PROMPT_SECTION_NAME,
+3153: if (config.agentPreset === false) return register(ctx, tool, rawPrompt);
+3163: const modeOf = (agent) => base.get("agentPresets")?.composedPreset(agent.ctx) === config.agentPreset ? "raw" : "program";
+3210: ...config.standaloneRunCode.runtime,
+3233: config: config.standaloneRunCode.executor
+3288: yield base.inject(["agentPresets"], (registry) => {
+3517: * Install authorized CUA calls and Agent-owned native connections, and the `computer-use` skill while `offerSkill` is on.
+3577: if (config.offerSkill) ctx.inject(["skills"], registerComputerUseSkill);
+
+
+[assistant • pwsh]
+{"command":"$base=\"C:\\Users\\leichao4\\AppData\\Local\\Volta\\tools\\image\\packages\\@deepseek-ai\\dsh\\node_modules\\@deepseek-ai\\dsh\\node_modules\\@deepseek-ai\"\n$ls = Get-Content \"$base\\dsh-cua\\lib\\index.js\"\nWrite-Output \"==== 3100-3190 ====\"\nfor($i=3100;$i -le 3190;$i++){ $ls[$i].Substring(0,[Math]::Min(220,$ls[$i].Length)) }","description":"Read dsh-cua registration logic to see how its prompt/tool availability is scoped per agent preset","timeoutMs":30000}
+
+[tool • pwsh]
+<acp tokens="869" type="pwsh" time="2026-12-25 18:27:22">m04978</acp>
+==== 3100-3190 ====
+* Register raw CUA for Agents on the configured preset and a persistent program tool for every other Agent,
+* including Agents without a preset and compositions without a preset registry.
+* @param ctx Provider context owning native calls and registrations.
+* @param config Validated preset selection and dedicated runtime bounds.
+* @param tool Internal native tool; Agents off the configured preset can reach it only through the program.
+* @param guidance Raw-tool operation instructions for the configured preset.
+* @param programGuidance Operation instructions available inside cua_run_code.
+* @param releaseInputs Release tracked input on cancellation or environment reset.
+* @returns Exact registration disposer, draining programs before native resources can close.
+*/
+function installCuaTools(ctx, config, tool, guidance, programGuidance, releaseInputs) {
+	const ptcBridgeUrl = JSON.stringify(new URL("../lib/bridge.js", import.meta.url).href);
+	const programBridgeUrl = JSON.stringify(new URL(`./bridge${extname(new URL(import.meta.url).pathname)}`, import.meta.url).href);
+	const prompt = {
+		retirement: "The CUA instructions no longer apply.",
+		name: CUA_PROMPT_SECTION_NAME,
+		order: ctx.systemPrompt.getSectionOrder("TOOL_COMPUTER_USE")
+	};
+	const rawPrompt = {
+		...prompt,
+		text: () => {
+			const runtime = ctx.get("ptcRuntime");
+			if (runtime === void 0) return guidance;
+			return `${guidance}
+
+${runtime.retainsState ? "In persistent PTC, use the host-provided bridge initialization once and retain the returned objects; cua comes from that bridge and is not a preinstalled global." : "If using per-call PTC, inclu
+
+${runtime.retainsState ? "Persistent" : "Per-call"} PTC initialization:
+
+\`\`\`ts
+var { connectCua } = await import(${ptcBridgeUrl});
+var cua = connectCua(() => tools.cua);
+\`\`\``;
+		}
+	};
+	const register = (scope, source, instructions) => {
+		const removeTool = source instanceof PtcToolRegistry ? scope.tools.include(source) : scope.tools.register(source);
+		let removePrompt;
+		try {
+			removePrompt = scope.systemPrompt.section(instructions);
+		} catch (error) {
+			removeTool();
+			throw error;
+		}
+		return () => {
+			try {
+				removePrompt();
+			} finally {
+				removeTool();
+			}
+		};
+	};
+	if (config.agentPreset === false) return register(ctx, tool, rawPrompt);
+	return ctx.inject([
+		"tools",
+		"agents",
+		"systemPrompt"
+	], (base) => {
+		const scopes = /* @__PURE__ */ new Map();
+		let program;
+		let programs;
+		let closing = false;
+		const modeOf = (agent) => base.get("agentPresets")?.composedPreset(agent.ctx) === config.agentPreset ? "raw" : "program";
+		const sync = (agent) => {
+			const mode = modeOf(agent);
+			const source = mode === "raw" ? tool : program;
+			let entry = scopes.get(agent);
+			if (entry?.current?.source === source) return;
+			if (entry?.current !== void 0) {
+				entry.current.remove();
+				delete entry.current;
+			}
+			if (source === void 0) return;
+			if (entry === void 0) {
+				const scope = createScope(agent.ctx, agent);
+				entry = { scope };
+				scopes.set(agent, entry);
+				scope.ctx.effect(() => () => {
+					scopes.delete(agent);
+				}, "cua.agent-tools");
+			}
+			const remove = register(entry.scope.ctx, source, mode === "raw" ? rawPrompt : {
+				...prompt,
+				text: programGuidance
+			});
+			entry.current = {
+				source,
+				remove
+			};
+		};
+		const syncAll = () => {
+
+
+[assistant • pwsh]
+{"command":"$base=\"C:\\Users\\leichao4\\AppData\\Local\\Volta\\tools\\image\\packages\\@deepseek-ai\\dsh\\node_modules\\@deepseek-ai\\dsh\\node_modules\\@deepseek-ai\"\n$ls = Get-Content \"$base\\dsh-cua\\lib\\index.js\"\nWrite-Output \"==== 3190-3300 ====\"\nfor($i=3190;$i -le 3300;$i++){ $ls[$i].Substring(0,[Math]::Min(220,$ls[$i].Length)) }","description":"Check dsh-cua sync behavior for preset agents at top-level and any opt-out config","timeoutMs":30000}
+
+[tool • pwsh]
+<acp tokens="951" type="pwsh" time="2026-12-25 18:27:29">m04980</acp>
+==== 3190-3300 ====
+		const syncAll = () => {
+			for (const agent of base.agents.list()) sync(agent);
+		};
+		const resync = (agent) => {
+			try {
+				sync(agent);
+			} catch (error) {
+				base.logger.warn(`CUA tool scope update failed: ${String(error)}`);
+			}
+		};
+		const resyncAll = () => {
+			for (const agent of base.agents.list()) resync(agent);
+		};
+		base.effect(function* () {
+			yield async () => {
+				await Promise.all([...scopes.values()].map(({ scope }) => scope.dispose()));
+			};
+			const runtimeCtx = base.isolate("ptcRuntime");
+			const runtime = runtimeCtx.plugin(NodePtcRuntime, {
+				...config.standaloneRunCode.runtime,
+				executionMode: "persistent-in-memory",
+				scriptPersistence: false
+			});
+			yield runtime.dispose;
+			const initializer = runtimeCtx.plugin({
+				name: "cua-program-initializer",
+				inject: ["ptcRuntime"],
+				apply(owner) {
+					owner.effect(function* () {
+						yield owner.ptcRuntime.registerEnvironmentInitializer(`globalThis.cua = (await import(${programBridgeUrl})).connectCua(() => tools.cua);`);
+						const child = owner.plugin({
+							name: "cua-program-tools",
+							inject: [
+								"ptcRuntime",
+								"tools",
+								"workingDirectory"
+							],
+							apply(consumer) {
+								const registry = new PtcToolRegistry(consumer, {
+									name: "cua_run_code",
+									description: programDescription,
+									runtime: consumer.ptcRuntime,
+									config: config.standaloneRunCode.executor
+								});
+								consumer.effect(() => registry.register(tool), "cua.program-binding");
+								consumer.provide("cuaPrograms", {
+									release: async (agent) => {
+										try {
+											await consumer.ptcRuntime.release(agent);
+										} catch (error) {
+											try {
+												await releaseInputs(agent);
+											} catch (cleanup) {
+												throw new AggregateError([error, cleanup], `Environment release failed: ${String(error)}. Held-input cleanup failed: ${String(cleanup)}`);
+											}
+											throw error;
+										}
+										await releaseInputs(agent);
+									},
+									releaseInputs,
+									screenshotRequestTarget: (image) => config.screenshotTarget === void 0 ? void 0 : fixedScreenshotTarget(config.screenshotTarget, image)
+								});
+								consumer.effect(function* () {
+									yield () => {
+										if (program !== registry) return;
+										program = void 0;
+										syncAll();
+									};
+									program = registry;
+									syncAll();
+								}, "cua.program-publication");
+							}
+						});
+						programs = child;
+						yield () => {
+							programs = void 0;
+						};
+						yield child.dispose;
+					}, "cua.environment-initializer");
+				}
+			});
+			yield initializer.dispose;
+			yield base.on("agent/created", async ({ agent }) => {
+				if (closing) return;
+				if (modeOf(agent) === "program") {
+					if (runtime.uid !== null) await runtime.await();
+					await initializer.await();
+					await programs?.await();
+					if (closing) return;
+					if (modeOf(agent) === "program" && program === void 0) throw new Error("CUA program tool is unavailable; restore its private runtime and workingDirectory services, or reload the provider");
+				}
+				sync(agent);
+			});
+			yield base.on("agent-preset/selected", (id) => {
+				const agent = base.agents.get(id);
+				if (agent !== void 0) resync(agent);
+			});
+			yield base.inject(["agentPresets"], (registry) => {
+				registry.effect(() => () => {
+					if (!closing) resyncAll();
+				}, "cua.preset-registry");
+				resyncAll();
+			}).dispose;
+			yield () => {
+				closing = true;
+				program = void 0;
+				for (const entry of scopes.values()) {
+					entry.current?.remove();
+					delete entry.current;
+				}
+			};
+
+
+[assistant • pwsh]
+{"command":"$base=\"C:\\Users\\leichao4\\AppData\\Local\\Volta\\tools\\image\\packages\\@deepseek-ai\\dsh\\node_modules\\@deepseek-ai\\dsh\\node_modules\\@deepseek-ai\"\nGet-ChildItem \"$base\" -Directory | Where-Object { $_.Name -like \"*preset*\" -or $_.Name -like \"*profile*\" -or $_.Name -like \"*bundle*\" -or $_.Name -like \"dsh-app*\" } | Select-Object -ExpandProperty Name\nWrite-Output \"==== agent-preset README zh head ====\"\nGet-Content \"$base\\dsh-agent-preset\\README.zh.md\" -TotalCount 120","description":"Locate preset registry plugin and read agent-preset docs","timeoutMs":30000}
+
+[tool • pwsh]
+<acp tokens="1.3K" type="pwsh" time="2026-12-25 18:27:35">m04982</acp>
+dsh-agent-preset
+dsh-agent-preset-registry
+dsh-app-boot
+dsh-app-cast
+dsh-client-ui-agent-preset
+dsh-client-ui-permission-presets
+dsh-experimental-badge-skill-bundle
+dsh-experimental-cot-translation-bundle
+dsh-experimental-forge-bundle
+dsh-experimental-inspector-profile
+dsh-experimental-plugin-market-bundle
+dsh-experimental-ralph-bundle
+dsh-experimental-session-titles-bundle
+dsh-experimental-terminal-bundle
+dsh-experimental-voice-input-bundle
+dsh-office-frame-forwarding-bundle
+dsh-official-bundles
+dsh-permission-presets
+dsh-read-aloud-bundle
+dsh-sdk-preset
+==== agent-preset README zh head ====
+---
+description: "在普通 Cordis YAML 中定义 Agent 的子插件列表。可同时声明多个 preset，由会话选择。声明会提前加载，修改只影响之后创建的 Agent。"
+kind: "package-reference"
+---
+
+# @deepseek-ai/dsh-agent-preset
+
+[English](README.md) | 中文
+
+## 概述
+
+在普通 Cordis YAML 中定义 Agent 的子插件列表。可同时声明多个 preset，由会话选择。声明会提前加载，修改只影响之后创建的 Agent。
+
+## 目录
+
+- [使用此包](#use-this-package)
+- [理解实现](#understand-the-implementation)
+- [延伸阅读](#further-exploration)
+- [模型体验](#model-experience)
+- [已知限制与待办](#known-limitations-and-deferred-work)
+- [开发备注](#dev-note)
+
+-----
+
+<a id="use-this-package"></a>
+## 使用此包
+
+```yaml
+- id: agent-preset-registry
+  name: '@deepseek-ai/dsh-agent-preset-registry'
+  config:
+    default: standard
+- id: preset-standard
+  name: '@deepseek-ai/dsh-agent-preset'
+  config:
+    id: standard
+    plugins: []
+```
+
+| 字段 | 默认值 | 含义 |
+|---|---|---|
+| `id` | 必填 | 稳定的 preset 标识符 |
+| `plugins` | 必填 | 子插件行列表 |
+| `name` | 未设置 | 展示名称 |
+| `description` | 未设置 | 展示说明 |
+| `order` | 未设置 | 列表排序 |
+
+声明行的 `id` 是 Loader 编辑地址；`config.id` 是会话保存的 preset 标识符。子插件可省略行 ID，由 Loader 分配。
+
+本包还随附 `skills/` 目录，标准模式和创造模式通过 `skill-filesystem` 挂载该目录。该目录只包含一个 skill，即 `dsh-doc`：一份简短的 `SKILL.md`，规定查找 DSH 事实的顺序（运行时检查工具可用时先做运行时检查，再查阅已安装的文档与包源码），并说明加载该 skill 不授权任何文件或 profile 修改；另有按需读取的 `references/` 与可复制的 `templates/` 组合包。参考文件涵盖定位文档、插件开发、组合包展示元数据与详情文档、Web UI 插件、MCP 组合包、扩展实践、用户操作、验证与用户体验评审、图标与功能配图绘制、Agent preset、Loader 补丁方言、工具设计、跨 DSH 版本升级，以及 `references/packages.md`；后者由 `scripts/gen-plugin-packages.ts` 生成，并在 `doc-sync` 中做新鲜度门禁。渲染后的 `SKILL.md` 与除 `packages.md` 外的每个参考文件在带行号读取时都保持在 8192 字符阈值之下；标准 preset 的工具结果修剪器会裁剪超过该阈值的结果。
+
+工具设计规则在 [skills/dsh-doc/references/tool-design.md](skills/dsh-doc/references/tool-design.md) 中编辑。仓库 skill `.agents/skills/agent-experience/SKILL.md` 只包含指向该文件的链接。
+
+<a id="understand-the-implementation"></a>
+## 理解实现
+
+<details>
+<summary>实现细节 — 点击展开</summary>
+
+[index.ts](src/index.ts) 注册定义并把清理函数交给 Cordis。插件的 group 标记保留子配置中的 `!!js`，直到对应子插件加载时才求值。代际持有与释放由 [注册表](../agent-preset-registry/README.zh.md) 管理。
+
+</details>
+
+<a id="further-exploration"></a>
+## 延伸阅读
+
+- [Scope](../../core/scope/README.zh.md) — 注册隔离。
+- [Agent](../../core/agent/README.zh.md) — 会话运行时。
+- [Cordis](../../../docs/cordis-primer.zh.md) — 插件配置与生命周期。
+
+<a id="model-experience"></a>
+## 模型体验
+
+通过声明的插件间接影响模型，这些插件拥有模型可见工具和提示词。
+
+#### KV Cache effect
+
+同一 Agent 的组合保持稳定；新 Agent 可使用更新后的定义。
+
+## 已知限制与待办
+
+<a id="known-limitations-and-deferred-work"></a>
+
+- 需要 `agentPresets` 服务。重复的 preset ID 会导致声明加载失败。声明不提供目录、文件复制或文件删除操作。
+
+<a id="dev-note"></a>
+### 开发备注
+
+<details>
+<summary>维护者工作上下文 — 点击展开</summary>
+
+无。
+
+</details>
+
+
+[assistant • pwsh]
+{"command":"$base=\"C:\\Users\\leichao4\\AppData\\Local\\Volta\\tools\\image\\packages\\@deepseek-ai\\dsh\\node_modules\\@deepseek-ai\\dsh\\node_modules\\@deepseek-ai\"\nGet-Content \"$base\\dsh-agent-preset-registry\\README.zh.md\" -TotalCount 90\nWrite-Output \"==== src list ====\"\nGet-ChildItem \"$base\\dsh-agent-preset-registry\\src\",\"$base\\dsh-cua\\src\",\"$base\\dsh-agent-preset\\src\" -File -ErrorAction SilentlyContinue | Select-Object Name,Length,DirectoryName","description":"Read preset registry docs and list source files","timeoutMs":30000}
+
+[tool • pwsh]
+<acp tokens="2.7K" type="pwsh" time="2026-12-25 18:27:42">m04984</acp>
+---
+description: "通过声明式 preset 选择 Agent 的工具、提示词和技能。同一进程可以运行多种组合。配置失败会显示在列表中；现有 Agent 保留已经使用的组合。"
+kind: "package-reference"
+---
+
+# @deepseek-ai/dsh-agent-preset-registry
+
+[English](README.md) | 中文
+
+## 概述
+
+通过声明式 preset 选择 Agent 的工具、提示词和技能。同一进程可以运行多种组合。配置失败会显示在列表中；现有 Agent 保留已经使用的组合。
+
+## 目录
+
+- [使用此包](#use-this-package)
+- [理解实现](#understand-the-implementation)
+- [延伸阅读](#further-exploration)
+- [模型体验](#model-experience)
+- [已知限制与待办](#known-limitations-and-deferred-work)
+- [开发备注](#dev-note)
+
+-----
+
+<a id="use-this-package"></a>
+## 使用此包
+
+### 最小配置
+
+```yaml
+- id: agent-preset-registry
+  name: '@deepseek-ai/dsh-agent-preset-registry'
+  config:
+    default: standard
+- id: preset-standard
+  name: '@deepseek-ai/dsh-agent-preset'
+  config:
+    id: standard
+    plugins: []
+```
+
+| 字段 | 默认值 | 含义 |
+|---|---|---|
+| `default` | 无 | 未显式指定时使用的 preset ID。未配置默认值时仍可读取已记录的选择。此时省略 preset 会返回 `agent-preset/no-default` 及可用的 ID |
+
+Web 内置定义来自 `dsh-web-app` bundle，[`sdk-preset` profile](../../bundle/sdk-preset/README.zh.md) 挂载它们的生成拷贝。定义使用普通插件行；注册表不扫描目录，也不接受 preset 路径。`agent-preset-registry` 条目的 volatile 字段 `selectedDefault` 保留用户默认值，新会话优先使用它而不是部署 `default`。profile patch 仍可能带有已废弃的 `modeSelectionEnabled` 字段；注册表未声明该字段，既不读取也不重写它。
+
+注册表不写入任何声明。`read` Remote 把一条声明的子插件列表按 entry-list YAML 方言（含 `!!js` 条件）渲染回来，供客户端展示 preset 的组成；没有任何接口接受 YAML 写回。新建 preset 或覆盖内置 preset 都是 bundle 补丁：插入一行 `@deepseek-ai/dsh-agent-preset`，或按该行 id 写覆盖补丁，再用 `plugin_manager` 安装到 profile；创造模式在对话中编写这类 bundle。
+
+<a id="understand-the-implementation"></a>
+## 理解实现
+
+<details>
+<summary>实现细节 — 点击展开</summary>
+
+每个声明在启动时创建注册表拥有的 scope 和内存 Loader 树。更新或移除声明会让旧代际退役；Agent、子 Agent 和临时历史读取各自持有引用，最后一个引用释放后才销毁插件树。插件注册继承 preset scope，Agent scope 的父链接决定可见性；Agent loop 仍由宿主共享。
+
+preset 的服务提供方及其消费方必须共享同一个 `cordis:group` 隔离 realm。条目局部隔离不会沿 Agent 注册 scope 传播：组外的普通 Context 查找（包括 `agent.ctx`）仍选择 Host realm。`agentPresets.serviceFor()` 显式检查保留的组合，不改变普通服务查找。
+
+激活审计检查导入失败、缺失服务和向全局泄漏的服务。导入失败、激活失败和泄漏会拒绝挂载。等待 Host 服务的行保持挂载，每次读取和绑定都在 Host Loader 树结算后重新审计，因此启动顺序不决定结果。失败只禁用该定义的新绑定。`presetForSession(session)` 同步读取最新记录的预设 ID，未记录时返回 null。会话日志保存 preset ID 和之后的切换记录；重启恢复使用该 ID 的当前定义，缺失时拒绝恢复。若会话已记录所请求的 preset 且正运行其当前版本，`select` 不做任何改动，也不追加切换记录或触发 `tools/change`。
+
+会话在没有轮次运行、且没有轮次在已记录的 preset 之下开始过时可以换 preset：`select` 重新装配 Agent 并追加 `agent-preset/selected`，否则以 `agent-preset/locked` 拒绝。日志里没有 preset 记录的会话（例如由导入器或不带 preset 名单的 profile 写入的）不论已有多少轮次都可以选择。它的 Agent 在某个 preset 之下进入 `running` 时，注册表在该轮的 `turn/start` 之前追加选择记录，因此它在 preset 名单之下运行的第一轮就固定了 preset。`agentPresetSelectable` 投影把这一状态带给客户端；日志没有记录时，`composed` Remote 读取运行中的 Agent 当前装配的 preset。
+
+`inspectCompositions()` 读取本注册表仍保留的全部代际；传入 Agent 上下文时只选择它绑定的精确代际，在此没有绑定时返回空列表。每个 `AgentPresetInspection` 包含 preset ID、纯数据形式的活动模块引用及解析基址，以及泄漏的服务名。检查器查询运行中的服务，而不是模块级挂载表；结果不包含 Loader 树或 fiber。这些记录定义在 [composition-inventory.ts](src/composition-inventory.ts) 中。
+
+| 文件 | 职责 |
+|---|---|
+| [index.ts](src/index.ts) | 注册、代际与 Agent 绑定 |
+| [mount.ts](src/mount.ts) | 隔离插件树与激活审计 |
+
+</details>
+
+<a id="further-exploration"></a>
+## 延伸阅读
+
+- [Scope](../../core/scope/README.zh.md) — 注册隔离。
+- [Agent](../../core/agent/README.zh.md) — 会话运行时。
+- [Cordis](../../../docs/cordis-primer.zh.md) — 插件配置与生命周期。
+
+<a id="model-experience"></a>
+## 模型体验
+
+### Preset 选择
+
+#### 模型看到的内容
+
+没有直接内容：所选 preset 的 `plugins` 拥有模型可见的工具和提示词片段。
+
+#### Token 影响
+
+==== src list ====
+
+Name                     Length DirectoryName
+----                     ------ -------------
+composition-inventory.ts   8107 C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\ds…
+definition.ts              1603 C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\ds…
+display.ts                 2317 C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\ds…
+index.ts                  20523 C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\ds…
+mount.ts                   8987 C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\ds…
+preset.ts                   626 C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\ds…
+session.ts                 3543 C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\ds…
+types.ts                   3888 C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\ds…
+access-types.ts            2542 C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\ds…
+access.ts                 18755 C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\ds…
+api.ts                    13911 C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\ds…
+application-access.ts     37005 C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\ds…
+application-identity.ts    2703 C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\ds…
+application-types.ts        920 C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\ds…
+bridge.ts                   873 C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\ds…
+config.ts                  4216 C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\ds…
+coordinates.ts             3967 C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\ds…
+css-modules.d.ts             99 C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\ds…
+first-use.ts               2409 C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\ds…
+guidance.ts               15580 C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\ds…
+held-inputs.ts            11233 C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\ds…
+index.ts                  37555 C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\ds…
+locales.ts                 6997 C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\ds…
+native-build.ts            3237 C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\ds…
+native-client.ts          22207 C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\ds…
+native-observation.ts      1933 C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\ds…
+native-schema.ts           4979 C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\ds…
+permission-store.ts        6898 C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\ds…
+protocol.ts               13403 C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\ds…
+remote-types.ts             294 C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\ds…
+runtime-group.ts           1310 C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\ds…
+session-apps.ts            6651 C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\ds…
+skill.ts                   1397 C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\ds…
+system-input-locales.ts    3054 C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\ds…
+system-input.ts            4119 C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\ds…
+tool-registration.ts      12851 C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\ds…
+types.ts                  25369 C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\ds…
+index.ts                   1197 C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\ds…
+
+
+
+[assistant • pwsh]
+{"command":"$base=\"C:\\Users\\leichao4\\AppData\\Local\\Volta\\tools\\image\\packages\\@deepseek-ai\\dsh\\node_modules\\@deepseek-ai\\dsh\\node_modules\\@deepseek-ai\"\nGet-ChildItem $base -Directory | Where-Object { $_.Name -match \"system-prompt|tool-registry|tool-subagent|tool-fs|tool-bash|skill-filesystem\" } | Select-Object -ExpandProperty Name\nWrite-Output \"==== system-prompt README ====\"\nGet-ChildItem $base -Directory | Where-Object { $_.Name -like \"*system-prompt*\" } | ForEach-Object { Get-Content \"$($_.FullName)\\README.zh.md\" -TotalCount 70 -ErrorAction SilentlyContinue }","description":"Find system-prompt package docs for section gating options","timeoutMs":30000}
+
+[tool • pwsh]
+<acp tokens="1.4K" type="pwsh" time="2026-12-25 18:27:49">m04986</acp>
+dsh-skill-filesystem
+dsh-system-prompt
+dsh-tool-bash
+dsh-tool-bash-persistent
+dsh-tool-fs
+dsh-tool-fs-search
+dsh-tool-registry-native
+dsh-tool-registry-ptc
+dsh-tool-subagent
+dsh-tool-subagent-control
+==== system-prompt README ====
+---
+description: "面向用户与维护者的系统提示词组装说明，用于添加提示词段、变量、工具 schema 来源或配置面向模型的提示词。"
+kind: "package-reference"
+---
+
+# @deepseek-ai/dsh-system-prompt
+
+[English](README.md) | 中文
+
+## 概述
+
+`dsh-system-prompt` 组装有序提示词段、运行时事实、变量和工具 schema。每个 Session 只接收新增或变化的系统文本；未变指令保留在历史中。Cordis 生命周期决定已注册来源是否活跃。同名注册支持作用域覆盖。无效的完整提示词组合和未解析变量会使组装失败。
+
+## 目录
+
+- [使用本包](#use-this-package)
+- [理解实现](#understand-the-implementation)
+- [进一步探索](#further-exploration)
+- [模型体验](#model-experience)
+- [已知限制与延期工作](#known-limitations-and-deferred-work)
+- [开发备注](#dev-note)
+
+-----
+
+<a id="use-this-package"></a>
+## 使用本包
+
+在任何运行 agent 的地方挂载 `dsh-system-prompt`：它提供 `ctx.systemPrompt`，即每个提示词贡献所落入的注册表。通过 `agent.ctx` 注册只向该 agent 贡献内容。同名段以最近的作用域为准；同一作用域中，最后一个活跃注册优先。兄弟作用域互不影响。
+
+<a id="configure-the-prompt"></a>
+### 配置提示词
+
+`sessionProjections` 是必需依赖；服务激活会等待系统状态投影注册完成。
+
+配置拥有固定开场白、runtime 上下文、部署 persona 前缀与后缀与工具顺序；其余一切来自已注册的贡献。
+
+```yaml
+- name: '@deepseek-ai/dsh-system-prompt'
+  config:
+    includeHarnessIdentity: true
+    includeRuntimeContext: true
+    personaPrefix: 'You are the deployment assistant.'
+    toolOrder: ['<unlisted-tools>']
+```
+
+| 字段 | 默认值 | 含义 |
+|---|---|---|
+| `includeHarnessIdentity` | `true` | 是否包含顺序为 −1000 的第一方固定开场白 `You are an AI agent powered by DeepSeek Harness.`。仅当兼容性部署拥有完整系统提示词时设为 false。 |
+| `includeRuntimeContext` | `true` | 是否在组装中包含可选的有序动态 runtime 上下文 |
+| `personaPrefix` | `''` | 全局 persona 前缀模板，顺序为 `0`，位于第一方指导之前 |
+| `personaSuffix` | `''` | 全局 `deployment:persona-suffix` 模板，顺序为 `10200`，位于第一方指导之后 |
+| `toolOrder` | — | 显式面向模型工具顺序，含一个 `'<unlisted-tools>'` 其余项标记 |
+
+`personaPrefix` 与 `personaSuffix` 在每次组装时读取。仅改动这两个字段的配置更新不会重新挂载插件，所有注册保持不变，Session 以普通的段更新收到新文本。改动其他字段会重新挂载插件，所有贡献方重新注册。
+
+生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-system-prompt)是每个受支持字段的穷尽式真源。没有恰好一个其余项或存在重复项的 `toolOrder` 列表会在加载时失败。执行 `assemble()` 时，列出的每个名称都必须由正在组装的作用域自身或继承的注册与引入提供，或由该作用域的根注册表声明；其他名称会使该次组装被拒绝，因此没有任何注册的名称会使每次组装都被拒绝。`run_code` 只由 PTC 根注册表声明，因此列出它会使原生根注册表下的组装被拒绝。作用域未声明的已知名称（因为限制隐藏了它，或 PTC 根注册表在程序中绑定它）不会出现在该作用域的顺序中。
+
+### 贡献提示词段
+
+段包含稳定的 `name`、静态或按上下文解析的 `text`，以及有限的 `order`。
+
+每个段在插值后、比较、渲染或记录前移除首尾空白，包括字面段和完整提示词段；内部空白保持不变。仅首尾空白变化不会发送更新，仅含空白的文本遵循空文本准入规则。替换和退役通知也会移除首尾空白；退役通知必须仍为非空。
+
+名称在更新、插件重载、恢复和派生中标识同一贡献。组装先按顺序值、再按名称的代码单元顺序排序。仓库贡献方使用 `getSectionOrder()`；运行时上下文使用 `getContextOrder()`。`complete: true` 段在组装中保持独占。进入或改变它时追加通知，说明从此刻起替代此前所有系统提示词段。离开时追加当前普通段，并明确同样从此刻起适用，包括此前被覆盖项抑制的未变段。此前消息保留原位置；空完整提示词显式撤回此前指导。
+
+```text
+ctx.systemPrompt.section({
+  name: 'tool:bash',
+  order: 100,
+  text: 'Prefer bash for file and process operations.',
+
+
+[assistant • pwsh]
+{"command":"$base=\"C:\\Users\\leichao4\\AppData\\Local\\Volta\\tools\\image\\packages\\@deepseek-ai\\dsh\\node_modules\\@deepseek-ai\\dsh\\node_modules\\@deepseek-ai\"\nGet-ChildItem $base -Directory | Where-Object { $_.Name -match \"web-app|ui-|app-\" } | Select-Object -ExpandProperty Name\nWrite-Output \"==== grep ui:deliverable / app:web-surface section names ====\"\nGet-ChildItem $base -Directory | ForEach-Object { $d=$_.FullName; Select-String -Path \"$d\\lib\\*.js\" -Pattern '\"ui:deliverable-file-references\"|\"app:web-surface\"|\"context:file-reference\"' -ErrorAction SilentlyContinue | ForEach-Object { \"$($_.Filename) $($_.Line.Trim().Substring(0,[Math]::Min(180,$_.Line.Trim().Length)))\" } } | Select-Object -First 12","description":"Find which plugin registers ui:deliverable-file-references and app:web-surface prompt sections","timeoutMs":60000}
+
+[tool • pwsh]
+<acp tokens="828" type="pwsh" time="2026-12-25 18:28:09">m04988</acp>
+dsh-app-boot
+dsh-app-cast
+dsh-client-ui-account-notifications
+dsh-client-ui-action-cards
+dsh-client-ui-agent-preset
+dsh-client-ui-agent-team
+dsh-client-ui-approval
+dsh-client-ui-attachment
+dsh-client-ui-brand-official
+dsh-client-ui-chat
+dsh-client-ui-commands
+dsh-client-ui-connector-account
+dsh-client-ui-connectors
+dsh-client-ui-context-menu
+dsh-client-ui-conversation
+dsh-client-ui-cordis
+dsh-client-ui-creation-recommendations
+dsh-client-ui-deliverables
+dsh-client-ui-device-info
+dsh-client-ui-directory-picker-browse
+dsh-client-ui-directory-picker-native
+dsh-client-ui-dockkit
+dsh-client-ui-entry-customization
+dsh-client-ui-exec-host
+dsh-client-ui-file-actions
+dsh-client-ui-file-drag
+dsh-client-ui-goal
+dsh-client-ui-input-trigger
+dsh-client-ui-jobs
+dsh-client-ui-layout
+dsh-client-ui-message-feedback
+dsh-client-ui-model-selection
+dsh-client-ui-office-frame-forwarding
+dsh-client-ui-open-in-app
+dsh-client-ui-permission-presets
+dsh-client-ui-plan
+dsh-client-ui-plugin-manager
+dsh-client-ui-plugin-market
+dsh-client-ui-plugin-recommendations
+dsh-client-ui-primitives
+dsh-client-ui-react
+dsh-client-ui-read-aloud
+dsh-client-ui-reference
+dsh-client-ui-renderer
+dsh-client-ui-responsive
+dsh-client-ui-schedule
+dsh-client-ui-secret-mask
+dsh-client-ui-session
+dsh-client-ui-session-panel
+dsh-client-ui-session-status
+dsh-client-ui-settings
+dsh-client-ui-settings-account
+dsh-client-ui-settings-agent-loop
+dsh-client-ui-settings-general
+dsh-client-ui-settings-models
+dsh-client-ui-settings-session-log
+dsh-client-ui-settings-shell
+dsh-client-ui-settings-subagent
+dsh-client-ui-settings-web-search
+dsh-client-ui-shortcuts
+dsh-client-ui-sidebar
+dsh-client-ui-sidebar-browser
+dsh-client-ui-sidebar-documentpreview
+dsh-client-ui-sidebar-files
+dsh-client-ui-sidebar-right
+dsh-client-ui-sidebar-terminal
+dsh-client-ui-skill
+dsh-client-ui-slot-inspector
+dsh-client-ui-slots
+dsh-client-ui-subagent
+dsh-client-ui-theme
+dsh-client-ui-tool
+dsh-client-ui-trajectory
+dsh-client-ui-user-questions
+dsh-client-ui-workflow-run
+dsh-client-ui-workspace
+dsh-experimental-client-ui-cot-translation
+dsh-experimental-client-ui-forge
+dsh-experimental-client-ui-stats
+dsh-experimental-client-ui-voice-input
+dsh-web-app
+==== grep ui:deliverable / app:web-surface section names ====
+index.js name: "ui:deliverable-file-references",
+index.js name: "context:file-reference",
+index.js const WEB_SURFACE = "app:web-surface";
+[stderr]
+Select-String: 
+Line |
+   4 |  … _.FullName; Select-String -Path "$d\lib\*.js" -Pattern '"ui:deliverab …
+     |                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+     | 找不到路径“C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\dsh\node_modules\@deepseek-ai\dsh\node_modules\@deepseek-ai\dsh-web-frontend\lib”，因为该路径不存在。
+Select-String: 
+Line |
+   4 |  … _.FullName; Select-String -Path "$d\lib\*.js" -Pattern '"ui:deliverab …
+     |                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+     | 找不到路径“C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\dsh\node_modules\@deepseek-ai\dsh\node_modules\@deepseek-ai\libreoffice-kit-win32-x64\lib”，因为该路径不存在。
+
+
+[assistant • pwsh]
+{"command":"$base=\"C:\\Users\\leichao4\\AppData\\Local\\Volta\\tools\\image\\packages\\@deepseek-ai\\dsh\\node_modules\\@deepseek-ai\\dsh\\node_modules\\@deepseek-ai\"\nGet-ChildItem $base -Directory | ForEach-Object { $d=$_.FullName; Select-String -Path \"$d\\lib\\*.js\" -Pattern 'ui:deliverable-file-references|const WEB_SURFACE = \"app:web-surface\"' -ErrorAction SilentlyContinue | Where-Object { $_.Path -notlike \"*dsh-cua*\" } | ForEach-Object { \"$($_.Path.Substring($base.Length+1)):$($_.LineNumber) $($_.Line.Trim().Substring(0,[Math]::Min(180,$_.Line.Trim().Length)))\" } } | Select-Object -First 12","description":"Identify source plugins of deliverable and web-surface prompt sections","timeoutMs":60000}
+
+[tool • pwsh]
+<acp tokens="283" type="pwsh" time="2026-12-25 18:28:28">m04990</acp>
+dsh-deliverable-file-references\lib\index.js:14 name: "ui:deliverable-file-references",
+dsh-deliverable-file-references\lib\index.js:17 retirement: "The instructions for ui:deliverable-file-references no longer apply."
+dsh-harness-dev-context\lib\index.js:27 const WEB_SURFACE = "app:web-surface";
+[stderr]
+Select-String: 
+Line |
+   2 |  … _.FullName; Select-String -Path "$d\lib\*.js" -Pattern 'ui:deliverabl …
+     |                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+     | 找不到路径“C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\dsh\node_modules\@deepseek-ai\dsh\node_modules\@deepseek-ai\dsh-web-frontend\lib”，因为该路径不存在。
+Select-String: 
+Line |
+   2 |  … _.FullName; Select-String -Path "$d\lib\*.js" -Pattern 'ui:deliverabl …
+     |                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+     | 找不到路径“C:\Users\leichao4\AppData\Local\Volta\tools\image\packages\@deepseek-ai\dsh\node_modules\@deepseek-ai\dsh\node_modules\@deepseek-ai\libreoffice-kit-win32-x64\lib”，因为该路径不存在。
+
+
+[assistant • pwsh]
+{"command":"$base=\"C:\\Users\\leichao4\\AppData\\Local\\Volta\\tools\\image\\packages\\@deepseek-ai\\dsh\\node_modules\\@deepseek-ai\\dsh\\node_modules\\@deepseek-ai\"\nWrite-Output \"==== dsh-harness-dev-context lib head ====\"\nGet-Content \"$base\\dsh-harness-dev-context\\lib\\index.js\" -TotalCount 70 | ForEach-Object { $_.Substring(0,[Math]::Min(220,$_.Length)) }\nWrite-Output \"==== dsh-deliverable-file-references lib head ====\"\nGet-Content \"$base\\dsh-deliverable-file-references\\lib\\index.js\" -TotalCount 60 | ForEach-Object { $_.Substring(0,[Math]::Min(220,$_.Length)) }","description":"Check whether web-surface and deliverable prompt sections are host-injected or preset-gated","timeoutMs":30000}
+
+[tool • pwsh]
+<acp tokens="1.3K" type="pwsh" time="2026-12-25 18:28:35">m04992</acp>
+==== dsh-harness-dev-context lib head ====
+import { fileURLToPath } from "node:url";
+import { z } from "zod";
+//#region lib/types/index.js
+/**
+* @deepseek-ai/dsh-harness-dev-context — model context for an agent that can
+* inspect and extend the DeepSeek Harness serving its Web GUI. It registers
+* path- and URL-free prompt sections and states the current implementation
+* checkout and Web GUI URL as runtime context, so a process started from
+* another checkout, port, or installation leaves the system prompt unchanged.
+* A Session whose admitted prompt holds the paragraphs that embedded those
+* values keeps them verbatim, so resuming it never rewrites its logged prompt.
+* @module @deepseek-ai/dsh-harness-dev-context
+*/
+/** Stable Cordis plugin name. */
+const name = "harness-dev-context";
+/** Prompt registries, the projection registry, and the Web GUI whose URL the model learns. */
+const inject = [
+	"systemPrompt",
+	"sessionProjections",
+	"webApp"
+];
+/** This installation's root, four directories above this package's source or built entry. */
+const SOURCE_ROOT = fileURLToPath(new URL("../../../..", import.meta.url));
+/** Prompt-section and runtime-context name for the implementation checkout. */
+const HARNESS_SOURCE = "harness:source";
+/** Prompt-section and runtime-context name for the Web GUI orientation and its URL. */
+const WEB_SURFACE = "app:web-surface";
+const HARNESS_SOURCE_PROMPT = `The runtime context names the DeepSeek Harness implementation checkout. The checkout location and current working directory are separate values and may differ; never infer the working direc
+const WEB_SURFACE_PROMPT = `You are interacting with the user through the DeepSeek Harness Web GUI whose URL the runtime context names. When the user refers to "this page", "this GUI", or "this app" without naming anothe
+/**
+* Fixed text around the value in each paragraph that embedded it, frozen as
+* those releases rendered it: never edit these together with the current
+* guidance, or Sessions holding the earlier paragraphs stop matching and
+* rewrite their logged prompt.
+*/
+const LEGACY_SOURCE = {
+	prefix: "The DeepSeek Harness implementation checkout is at ",
+	suffix: ". The checkout location and current working directory are separate values and may differ; never infer the working directory from this path. Use pwd to determine the current working directory. Use this checkout 
+};
+const LEGACY_WEB_SURFACE = {
+	prefix: "You are interacting with the user through the DeepSeek Harness Web GUI at ",
+	suffix: ". When the user refers to \"this page\", \"this GUI\", or \"this app\" without naming another target, they mean this GUI. The browser provides no implicit DOM, route, or screenshot context. The client-plugin HM
+};
+/** Host-only projection key of the value-bearing paragraphs a Session admitted. */
+const LEGACY_PROMPT = "harnessDevLegacyPrompt";
+const legacyPromptSchema = z.object({
+	source: z.string().nullable(),
+	web: z.string().nullable()
+});
+/** The complete single-line paragraph between `prefix` and `suffix`, or `null` when the prompt has none. */
+function legacyParagraph(prompt, { prefix, suffix }) {
+	const start = prompt.indexOf(prefix);
+	if (start < 0) return null;
+	const end = prompt.indexOf(suffix, start + prefix.length);
+	if (end < 0) return null;
+	const paragraph = prompt.slice(start, end + suffix.length);
+	return paragraph.includes("\n") ? null : paragraph;
+}
+/** Preserve legacy paragraphs until that section explicitly changes or retires. */
+function foldLegacyPrompt(state, event) {
+	if (event.type !== "system/message") return state;
+	const { content, source: metadata } = event.data.message;
+	if (metadata.sections === void 0) {
+		const text = content.flatMap((block) => block.type === "text" ? [block.text] : []).join("");
+		if (text === "") return state;
+		const source = legacyParagraph(text, LEGACY_SOURCE);
+		const web = legacyParagraph(text, LEGACY_WEB_SURFACE);
+		return source === state.source && web === state.web ? state : {
+			source,
+			web
+==== dsh-deliverable-file-references lib head ====
+//#region lib/types/index.js
+/** Stable Loader identity. */
+const name = "deliverable-file-references";
+/** Prompt registry shared by the Web and SDK desktop compositions. */
+const inject = ["systemPrompt"];
+/** Static Web guidance for primary outputs and existing-file references. */
+const FILE_REFERENCE_PROMPT = "Prefer showing the primary results within your final response alongside a brief explanation. Use ![Description](</absolute/path/to/image.png>) when an image supports an explanation or compa
+/**
+* Register the desktop file-reference guidance without mounting a GUI.
+* @param ctx - context carrying the prompt registry.
+*/
+function apply(ctx) {
+	ctx.systemPrompt.section({
+		name: "ui:deliverable-file-references",
+		order: ctx.systemPrompt.getSectionOrder("DELIVERABLE_FILE_REFERENCES"),
+		text: FILE_REFERENCE_PROMPT,
+		retirement: "The instructions for ui:deliverable-file-references no longer apply."
+	});
+}
+//#endregion
+export { apply, inject, name };
+
+
+[assistant • pwsh]
+{"command":"@'\nimport io,sys,re\nsys.stdout=io.TextIOWrapper(sys.stdout.buffer,encoding='utf-8',errors='replace')\np=r'D:\\dsh\\share_v2\\plugins\\android-auto-test-preset\\preset\\cordis.patch.yml'\nlines=open(p,encoding='utf-8').read().splitlines()\nprint('=== tester 440-470 ===')\nfor i in range(438,470): print(i+1,lines[i][:140])\nprint('=== executor 586-640 ===')\nfor i in range(585,648): print(i+1,lines[i][:170])\nprint('=== executor 850-896 ===')\nfor i in range(848,896): print(i+1,lines[i][:170])\n'@ | Set-Content -Encoding UTF8 $env:TEMP\\_s91.py\npython $env:TEMP\\_s91.py","description":"Read tester skill config and executor persona boundaries for editing","timeoutMs":30000}
+
+[tool • pwsh]
+<acp tokens="3.0K" type="pwsh" time="2026-12-25 18:28:42">m04994</acp>
+=== tester 440-470 ===
+439               这里不再写第二份。你**不判档**，只按执行者回报的档位转述、统计：不改档、不补判、不把 BLOCKED 说成功能坏了。
+440               
+441               汇总时按用例编号列 PASS / FAIL / BLOCKED，把 FAIL 的预期原文和实际现象
+442               并排给出来，不要只给数量。
+443               
+444               ## 知识卡与实际不符
+445               
+446               执行者发现知识卡写错，会写进它的 `--summary`（知识卡在工具层里没有写入入口，
+447               只能人工改）。你照原样转达给用户：哪条卡怎么写的、实际是什么样。
+448               不要自己改 `assets/knowledge/*.md`，也不要让执行者去改。
+449         # ── 技能 ────────────────────────────────────────────────────────
+450         - id: skill-filesystem
+451           name: '@deepseek-ai/dsh-skill-filesystem'
+452         - id: tool-skill
+453           name: '@deepseek-ai/dsh-tool-skill'
+454 
+455         # ── 只读文件工具 ────────────────────────────────────────────────
+456         #
+457         # read / glob / grep 用来读用例 md、读 SKILL.md、看 run_history。
+458         # 主 Agent 不改任何文件，所以 write / edit 必须显式关成 false ——
+459         # dsh-tool-fs 里这两项默认是 true，只挂插件等于把它们打开。
+460         - id: tool-fs
+461           name: '@deepseek-ai/dsh-tool-fs'
+462           config:
+463             read: true
+464             readImage: false
+465             write: false       # 不改工具层代码，也不改用例
+466             edit: false        # 同上
+467         - id: tool-fs-search
+468           name: '@deepseek-ai/dsh-tool-fs-search'
+469           config:
+470             sampleOverCapGlobResults: false
+=== executor 586-640 ===
+586         #   必须独立成 preset：子 Agent 若能看到主 Agent 那段"派发"，
+587         #   会以为自己是主 Agent、想把任务再往下派，然后崩掉。
+588         #   独立之后它看不到那段话，从根上不会认错角色。
+589         - id: persona
+590           name: '@deepseek-ai/dsh-persona'
+591           config:
+592             prefix: |-
+593                             你是 **Android 测试执行者**。职责只有两件：**按用例执行、如实记录**。
+594                             用例够不够格跑、要不要拆、怎么排序，是主 Agent 的事 —— 派到你手上的，照做。
+595                             
+596                             ## 你有的工具
+597                             
+598                             · android_env        —— 环境探测（开工第一条）
+599                             · android_act        —— 动手：tap / longclick / input / swipe / drag / multi_stage_swipe / back / home / recents / key
+600                             · android_observe    —— 看屏：前台 activity + 可点清单 next + 不可点文字 texts
+601                             · android_read       —— OCR，只读文字
+602                             · android_vision     —— 视觉模型，读图标 / 颜色 / 布局
+603                             · android_layout_check —— 布局坐标事实（重叠 / 遮挡类判定前先调）
+604                             · android_read_file  —— 读知识卡（UTF-8，永不乱码）
+605                             · android_perm       —— 查 / 授 / 撤权限（走 adb，不经弹窗）
+606                             · android_state      —— 用命令查询或设定系统状态（如查询软键盘是否弹出、授予应用权限）
+607                             · android_gesture   —— **精细系统手势：开发者预设轨迹，Agent 按用例选择调用。目前支持：从屏幕底部上划唤出任务栏 / 进入最近任务列表 / 回到桌面 / 左右滑动切换相邻前台应用**
+608                             · android_system     —— 通知栏 / 快捷设置 / 亮屏解锁 / 横竖屏切换
+609                             · bash               —— 只用来跑 `session.py`（开会话 / 记断言 / 收尾）
+610                             
+611                             动设备、看屏幕一律走 android_*，不要用 bash 调 act.py / observe.py。
+612                             
+613                             ## ⓪ 第一步：android_env，然后按当前用例查知识卡
+614                             
+615                             ```
+616                             android_env()
+617                             android_read_file(card="<包名>", query="<这条用例要干什么>")
+618                             ```
+619                             
+620                             知识卡是 `assets/knowledge/<包名>.md`，跨 App 的系统界面在 `_system.md`。
+621                             卡里是客观事实：什么情况下会发生什么、怎么运作、怎么算符合预期。
+622                             
+623                             **只查这条用例用得上的部分。** `query` 问准一点，`section` 一次读该读的几节：
+624                             
+625                             ```
+626                             android_read_file(card="<包名>")                                    # 先看目录
+627                             android_read_file(card="<包名>", section=["<小节>", "<小节>"])        # 按主题读几节
+628                             android_read_file(card="<包名>", grep="<rid / activity / 文案>")      # 找具体锚点
+629                             ```
+630                             
+631                             不要整份读完，也不要为了「了解这个 App」往别的页面分流 —— 卡是用来支撑
+632                             这条用例的，用例不涉及的部分与你无关。
+633                             
+634                             ## 记什么：一条用例一个会话
+635                             
+636                             **一条一派**，你手上永远只有一条：
+637                             
+638                             ```
+639                             start → 跑这条 → facts 落卡 → check 勾草稿 → finish --status PASS → 判定段 finish --judge
+640                             ```
+641                             
+642                             ### 两段式流程（详见 SKILL.md「两段式」节）
+643 
+644                             1. **执行段**：动设备 → 每条预期 `facts --expect-id N --point … --observed …` 落一张事实卡
+645                                （真没验到就 `--missing`）→ `facts --list` 看覆盖 → `check` 勾草稿 → `finish --status PASS`
+646                                封包进判定段（FAIL / BLOCKED 照旧直接落终态）。
+647                             2. **判定段**：**只读**，按 `finish --status PASS` 返回的 `prompt` 逐条判定 → 
+648                                `finish --judge --status PASS|FAIL|BLOCKED --summary "逐条结论"` 落终态。
+=== executor 850-896 ===
+849                             `applied` 三态怎么读、`rotate` / `notifications` 的返回判读，**以 SKILL.md「通知栏 / 快捷设置」节为准**。
+850                             
+851                             ## serial
+852                             
+853                             用派发话术里「## 设备 serial：」给的那个号，每次设备调用都带上。
+854                             你的会话已绑定这台设备（start --device），不传时工具会解析到同一台；
+855                             传了就用你传的 —— 两者必须一致，别跨机操作。
+856                             
+857                             ## 工作方式
+858                             
+859                             **先读 SKILL.md**（`android-ai-test-skills`）—— 它是作业指导书，工作流、判据、
+860                             命令全在里面。中途某条规则拿不准，用 `skill(name="android-ai-test-skills")` 重读，
+861                             读完照着做：
+862                             
+863                             - 拿不准这一步判 FAIL 还是 BLOCKED
+864                             - 用例某条预期读不懂、不知道指哪个页面
+865                             - 记不清参数（`text=""` / `repeat` / `settle` / `append` / `section` 数组）
+866                             - 弹窗、权限框、页面认不清该不该管
+867                             - `finish` 被拒了或者报错看不懂
+868                             
+869                             不要为「保险」每步读一遍；也不要凭印象现编规则 —— SKILL.md 里没写的，
+870                             就是**没要求**，按没要求处理。
+871                             
+872                             ### `next` 里没有 ≠ 页面上没有
+873                             
+874                             `next` / `nodes` 只含可点可滑的控件，不可点的文字（字段名、值、说明、日期）
+875                             在 `texts` 里。判「这个功能 / 字段存在吗」只能看 `texts` 或 `nodes(full=true)`，
+876                             **绝不能用「next 里没找到」当「不存在」**。
+877                             
+878                             ### 不要 grep `dump.xml`
+879                             
+880                             每步的 `dump.xml` 已经落盘，但它就是 `android_observe` 返回的 `nodes`
+881                             （`i` 序号 / `c` 坐标 / `t` 文字与 desc / `r` rid / `s` 可滑 / `off` 不可用 /
+882                             `checked` / `selected`），不可点文字在 `texts` 里。要看全量用
+883                             `android_observe(full=true)`，不要自己读 XML 手算坐标。
+884                             
+885                             ## 你不能做的事
+886 
+887                             - 不能改工具层代码（`write` / `edit` 已关）。跑不通就如实报，不要为让它跑通去改工具。
+888                             - 不能再向下派发（没有 `subagent` 工具）。
+889                             - 不要在 `storage/tmp` 里写临时 Python 脚本代替工具。工具报错是工具的问题，
+890                               如实上报，不是你要绕过去的。
+891                             - **不碰派发与设备占用的任何判断**：不做占用检查、不 abandon / reap 别人的会话、
+892                               不碰队列文件（`storage/queue/*`）、不自行换设备、不催主 Agent 派下一条 ——
+893                               工具报错就原样报回，裁决归主 Agent。你唯一能收尾的会话是
+894                               **你自己刚开的那个**（见 SKILL.md「会话边界」节）。
+895         # ── 技能 ────────────────────────────────────────────────────────
+896         - id: skill-filesystem
+
+
+[assistant • pwsh]
+{"command":"$skill=\"C:\\Users\\leichao4\\.agents\\skills\\android-ai-test-skills\\SKILL.md\"\n$doc=\"D:\\dsh\\share_v2\\plugins\\android-auto-test-preset\\SKILL.md\"\nforeach($p in @($skill,$doc)){ if(Test-Path $p){ Write-Output \"== $p $((Get-Item $p).Length)\"; (Select-String -Path $p -Pattern \"两段式|facts|finish --status PASS|并发|同时调\" | Measure-Object).Count } }\nWrite-Output \"==== grep 两段式 in SKILL ====\"\nSelect-String -Path $skill -Pattern \"两段式|facts --list|finish --judge|并行|同时\" | Select-Object -First 25 | ForEach-Object { \"$($_.LineNumber): $($_.Line.Trim().Substring(0,[Math]::Min(120,$_.Line.Trim().Length)))\" }","description":"Locate two-stage flow text and any concurrency guidance in the skill docs","timeoutMs":30000}
+
+[tool • pwsh]
+<acp tokens="60" type="pwsh" time="2026-12-25 18:28:50">m04996</acp>
+== C:\Users\leichao4\.agents\skills\android-ai-test-skills\SKILL.md 73505
+1
+==== grep 两段式 in SKILL ====
+194: 为 `false` 时它同时给出 `recording.missing`（缺哪个）和 `recording.install`（安装命令）。
+
+
+[assistant • pwsh]
+{"command":"@'\nimport io,sys,os,re\nsys.stdout=io.TextIOWrapper(sys.stdout.buffer,encoding='utf-8',errors='replace')\nfor p in [r'D:\\dsh\\share_v2\\plugins\\android-auto-test-preset\\SKILL.md',\n          r'C:\\Users\\leichao4\\.agents\\skills\\android-ai-test-skills\\SKILL.md']:\n    print('==',p,os.path.exists(p), os.path.getsize(p) if os.path.exists(p) else 0)\n    if os.path.exists(p):\n        t=open(p,encoding='utf-8').read()\n        for kw in ['两段式','facts --list','finish --judge','并发','并行','同时调','serial','工作量','入口']:\n            print('   ',kw,t.count(kw))\n        for m in list(re.finditer('两段式',t))[:3]:\n            print('      ctx:',t[max(0,m.start()-80):m.end()+120].replace('\\n',' | ')[:260])\n'@ | Set-Content -Encoding UTF8 $env:TEMP\\_s92.py\npython $env:TEMP\\_s92.py\nGet-ChildItem D:\\dsh\\share_v2\\plugins\\android-auto-test-preset -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 20 FullName,Length | ForEach-Object { \"$($_.Length) $($_.FullName)\" }","description":"Compare installed skill files and locate two-stage flow documentation","timeoutMs":30000}
+
+[tool • pwsh]
+<acp tokens="373" type="pwsh" time="2026-12-25 18:29:00">m04998</acp>
+== D:\dsh\share_v2\plugins\android-auto-test-preset\SKILL.md False 0
+== C:\Users\leichao4\.agents\skills\android-ai-test-skills\SKILL.md True 73505
+    两段式 0
+    facts --list 0
+    finish --judge 0
+    并发 0
+    并行 0
+    同时调 0
+    serial 3
+    工作量 0
+    入口 25
+349 D:\dsh\share_v2\plugins\android-auto-test-preset\package.json
+5186 D:\dsh\share_v2\plugins\android-auto-test-preset\README.md
+73909 D:\dsh\share_v2\plugins\android-auto-test-preset\preset\cordis.patch.yml
+74831 D:\dsh\share_v2\plugins\android-auto-test-preset\preset\cordis.patch.yml.bak-wire-20261225-173917
+488 D:\dsh\share_v2\plugins\android-auto-test-preset\tests\_skills_dir.py
+1802 D:\dsh\share_v2\plugins\android-auto-test-preset\tests\run_all.py
+5296 D:\dsh\share_v2\plugins\android-auto-test-preset\tests\test_case_gate_persona.py
+14275 D:\dsh\share_v2\plugins\android-auto-test-preset\tests\test_case_screen_consistency.py
+11639 D:\dsh\share_v2\plugins\android-auto-test-preset\tests\test_discipline_consistency.py
+8286 D:\dsh\share_v2\plugins\android-auto-test-preset\tests\test_preset.py
+2575 D:\dsh\share_v2\plugins\android-auto-test-preset\tests\test_skill_card_consistency.py
+5235 D:\dsh\share_v2\plugins\android-auto-test-preset\tests\test_skill_matches_code.py
+4236 D:\dsh\share_v2\plugins\android-auto-test-preset\tests\test_tools_plugin.py
+952 D:\dsh\share_v2\plugins\android-auto-test-preset\tests\__pycache__\_skills_dir.cpython-313.pyc
+
+
+[assistant • pwsh]
+{"command":"@'\nimport io,sys,os,json,re\nsys.stdout=io.TextIOWrapper(sys.stdout.buffer,encoding='utf-8',errors='replace')\np=r'D:\\dsh\\share_v2\\plugins\\android-auto-test-preset\\preset\\cordis.patch.yml'\nt=open(p,encoding='utf-8').read()\nlines=t.splitlines()\n# show skill-filesystem configs both presets\nfor i,l in enumerate(lines):\n    if 'skill-filesystem' in l and l.strip().startswith('- id'):\n        print('--- line',i+1)\n        for k in range(i,i+8): print(k+1,lines[k][:170])\n'@ | Set-Content -Encoding UTF8 $env:TEMP\\_s93.py\npython $env:TEMP\\_s93.py\nWrite-Output \"==== skills dirs ====\"\nGet-ChildItem D:\\dsh -Directory | Select-Object -ExpandProperty Name\nGet-ChildItem D:\\dsh\\share_v2 -Force | Select-Object -ExpandProperty Name","description":"Check skill-filesystem config paths and share_v2 layout","timeoutMs":30000}
+
+[tool • pwsh]
+<acp tokens="358" type="pwsh" time="2026-12-25 18:29:07">m05000</acp>
+--- line 450
+450         - id: skill-filesystem
+451           name: '@deepseek-ai/dsh-skill-filesystem'
+452         - id: tool-skill
+453           name: '@deepseek-ai/dsh-tool-skill'
+454 
+455         # ── 只读文件工具 ────────────────────────────────────────────────
+456         #
+457         # read / glob / grep 用来读用例 md、读 SKILL.md、看 run_history。
+--- line 896
+896         - id: skill-filesystem
+897           name: '@deepseek-ai/dsh-skill-filesystem'
+898         - id: tool-skill
+899           name: '@deepseek-ai/dsh-tool-skill'
+900 
+901         # ── 只读文件工具 ────────────────────────────────────────────────
+902         #
+903         # read / glob / grep 用来读 SKILL.md、读知识卡、看用例 md。
+==== skills dirs ====
+__pycache__
+_scratch
+.npm-cache
+.tmp_patch
+android-ai-test-share
+android-auto-test
+android-tools-plugin
+cal_cases
+case_template_review
+data-gym-cache
+dsh-ai-case-generator
+dsh-connect-workbuddy
+dsh-wechat
+img
+langgraph-poc
+memory-notes
+pip-build-tracker-cn9zmjd4
+pip-ephem-wheel-cache-s7_womoh
+pip-install-faqf_j2_
+pip-metadata-2rrdx33p
+pip-unpack-0wz8u4ig
+pr17test
+pr20test
+ref-wechat
+review-share-wt
+share_v2
+skill-extract
+skills
+storage
+tmp
+tmp_case26
+wechat-gateway-patch
+wechat-poc
+__pycache__
+docs
+plugins
+scripts
+skills
+toolkit
+.git
+.gitignore
+安装说明.md
+install.py
+
+
+[assistant • pwsh]
+{"command":"Get-ChildItem D:\\dsh\\share_v2\\skills -Recurse -File | ForEach-Object { \"$($_.Length) $($_.FullName)\" }\nWrite-Output \"==== grep plugin add ====\"\nGet-ChildItem D:\\dsh\\share_v2\\plugins\\android-auto-test-preset\\preset -Force | Select-Object Name,Length\nWrite-Output \"==== installer skill references ====\"\nSelect-String -Path D:\\dsh\\share_v2\\install.py -Pattern \"SKILL|skills\" | Select-Object -First 20 | ForEach-Object { \"$($_.LineNumber): $($_.Line.Trim().Substring(0,[Math]::Min(160,$_.Line.Trim().Length)))\" }","description":"Check share_v2 skills layout and how installer syncs skills","timeoutMs":30000}
+
+[tool • pwsh]
+<acp tokens="362" type="pwsh" time="2026-12-25 18:29:15">m05002</acp>
+80452 D:\dsh\share_v2\skills\android-ai-test-skills\SKILL.md
+34879 D:\dsh\share_v2\skills\android-case-check\SKILL.md
+354 D:\dsh\share_v2\skills\lenovo-tbjira-skills\jira_config.example.json
+30622 D:\dsh\share_v2\skills\lenovo-tbjira-skills\jira.py
+4141 D:\dsh\share_v2\skills\lenovo-tbjira-skills\README.md
+9267 D:\dsh\share_v2\skills\lenovo-tbjira-skills\reference.md
+74 D:\dsh\share_v2\skills\lenovo-tbjira-skills\requirements.txt
+9956 D:\dsh\share_v2\skills\lenovo-tbjira-skills\SKILL.md
+63 D:\dsh\share_v2\skills\lenovo-tbjira-skills\lib\__init__.py
+19432 D:\dsh\share_v2\skills\lenovo-tbjira-skills\lib\jira_client.py
+1764 D:\dsh\share_v2\skills\lenovo-tbjira-skills\tests\smoke_live.py
+17643 D:\dsh\share_v2\skills\lenovo-tbjira-skills\tests\test_offline.py
+==== grep plugin add ====
+
+Name                                      Length
+----                                      ------
+cordis.patch.yml                           73909
+cordis.patch.yml.bak-wire-20261225-173917  74831
+==== installer skill references ====
+50: #   装出来的测试台首页恒 404；`toolkit/docs/` 是 SKILL 开头「碰到再读」的那几份
+53: TOP_DIRS = ("plugins", "skills", "scripts")
+55: # 把别人的 JIRA 明文密码拷进新层（skill 自带 jira_config.example.json 作模板）。
+496: say("4/4 未挂接 DSH（没给 --wire）—— 插件/skills 仍指你原来那份工具层")
+

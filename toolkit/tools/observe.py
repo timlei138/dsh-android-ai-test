@@ -33,6 +33,8 @@ def main() -> None:
     args = p.parse_args()
 
     guard_terminated("observe")   # 会话已因崩溃终止 → 拒绝执行
+    from guard import session_stage_guard
+    session_stage_guard("observe", read_only=True)   # 判定段只读放行（observe 不算写设备）
 
     try:
         d = connect(args.serial)

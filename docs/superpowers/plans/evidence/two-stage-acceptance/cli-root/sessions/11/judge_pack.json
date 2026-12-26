@@ -1,0 +1,137 @@
+{
+  "session_id": 11,
+  "title": "验收-两段式",
+  "case": null,
+  "case_text": "# 测试用例 验收场景\n\n前置：已进入课程表首页\n\n## 预期结果\n1. 顶部显示「今日课程」标题\n2. 列表显示 3 节课\n3. 底部无「会员推广」横幅\n",
+  "run_id": "via-97880",
+  "device": "fake",
+  "pack_path": "D:\\dsh\\share_v2\\docs\\superpowers\\plans\\evidence\\two-stage-acceptance\\cli-root\\sessions\\11\\judge_pack.json",
+  "packed_at": "2026-12-25T17:06:24",
+  "items": [
+    {
+      "expect_id": 1,
+      "expect_label": "1",
+      "text": "顶部显示「今日课程」标题",
+      "execution_status": "PASS",
+      "execution_actual": "预期1 一致",
+      "facts": [
+        {
+          "fact_id": 17,
+          "point": "",
+          "observed": "预期1 正常",
+          "missing": false,
+          "note": "",
+          "event_id": 30,
+          "evidence": "D:\\dsh\\share_v2\\docs\\superpowers\\plans\\evidence\\two-stage-acceptance\\cli-root\\evidence\\11\\k1\\shot.png",
+          "evidence_seq": 1,
+          "created_at": "2026-12-25T17:06:21.266"
+        }
+      ]
+    },
+    {
+      "expect_id": 2,
+      "expect_label": "2",
+      "text": "列表显示 3 节课",
+      "execution_status": "PASS",
+      "execution_actual": "预期2 一致",
+      "facts": [
+        {
+          "fact_id": 18,
+          "point": "",
+          "observed": "预期2 正常",
+          "missing": false,
+          "note": "",
+          "event_id": 31,
+          "evidence": "D:\\dsh\\share_v2\\docs\\superpowers\\plans\\evidence\\two-stage-acceptance\\cli-root\\evidence\\11\\k2\\shot.png",
+          "evidence_seq": 2,
+          "created_at": "2026-12-25T17:06:21.703"
+        }
+      ]
+    },
+    {
+      "expect_id": 3,
+      "expect_label": "3",
+      "text": "底部无「会员推广」横幅",
+      "execution_status": "PASS",
+      "execution_actual": "预期3 一致",
+      "facts": [
+        {
+          "fact_id": 19,
+          "point": "",
+          "observed": "预期3 正常",
+          "missing": false,
+          "note": "",
+          "event_id": 40,
+          "evidence": "D:\\dsh\\share_v2\\docs\\superpowers\\plans\\evidence\\two-stage-acceptance\\cli-root\\evidence\\11\\k3\\shot.png",
+          "evidence_seq": 11,
+          "created_at": "2026-12-25T17:06:24.255"
+        }
+      ]
+    }
+  ],
+  "facts": [
+    {
+      "id": 17,
+      "session_id": 11,
+      "expect_id": 1,
+      "point": "",
+      "observed": "预期1 正常",
+      "missing": 0,
+      "note": "",
+      "event_id": 30,
+      "created_at": "2026-12-25T17:06:21.266"
+    },
+    {
+      "id": 18,
+      "session_id": 11,
+      "expect_id": 2,
+      "point": "",
+      "observed": "预期2 正常",
+      "missing": 0,
+      "note": "",
+      "event_id": 31,
+      "created_at": "2026-12-25T17:06:21.703"
+    },
+    {
+      "id": 19,
+      "session_id": 11,
+      "expect_id": 3,
+      "point": "",
+      "observed": "预期3 正常",
+      "missing": 0,
+      "note": "",
+      "event_id": 40,
+      "created_at": "2026-12-25T17:06:24.255"
+    }
+  ],
+  "orphan_facts": [],
+  "coverage": {
+    "must": 3,
+    "covered": 3,
+    "missing_items": [],
+    "missing_facts": [],
+    "ok": true,
+    "total": 3,
+    "missing_count": 0
+  },
+  "evidence": {
+    "30": {
+      "evidence": "D:\\dsh\\share_v2\\docs\\superpowers\\plans\\evidence\\two-stage-acceptance\\cli-root\\evidence\\11\\k1\\shot.png",
+      "seq": 1,
+      "kind": "observe",
+      "tool": "observe"
+    },
+    "31": {
+      "evidence": "D:\\dsh\\share_v2\\docs\\superpowers\\plans\\evidence\\two-stage-acceptance\\cli-root\\evidence\\11\\k2\\shot.png",
+      "seq": 2,
+      "kind": "observe",
+      "tool": "observe"
+    },
+    "40": {
+      "evidence": "D:\\dsh\\share_v2\\docs\\superpowers\\plans\\evidence\\two-stage-acceptance\\cli-root\\evidence\\11\\k3\\shot.png",
+      "seq": 11,
+      "kind": "observe",
+      "tool": "observe"
+    }
+  }
+}
