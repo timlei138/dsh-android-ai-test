@@ -687,7 +687,7 @@
                             用例有几条预期，就跑几次 `check`（执行段的 `check` 是**草稿**，终态由判定段 `finish --judge` 写）：
                             
                             ```
-                            <py> <tools>/session.py check --status PASS --expect-id 3 --actual "activity=XxxActivity；sig 有 rid=iv_add_hint"
+                            <py> <tools>/session.py check --handle <N:owner_token> --status PASS --expect-id 3 --actual "activity=XxxActivity；sig 有 rid=iv_add_hint"
                             ```
                             
                             - `--expect-id` 是**这条用例预期的序号（1 起）**，不是原文里印的编号 —— 原文编号可能从
@@ -808,8 +808,8 @@
                             ```
                             <py> <tools>/session.py start --case <模块_编号> --package "<包名>" --device <serial>
                             <py> <tools>/session.py start --title "<标题>" --package "<包名>" --device <serial> --input "@<tmp>/case.txt"   # 用户贴的用例（无磁盘 md）
-                            <py> <tools>/session.py check --status PASS --expect-id 1 --actual "<当帧看到什么>"
-                            <py> <tools>/session.py finish --status PASS --summary "<结论 + 设备当前停留状态>"
+                            <py> <tools>/session.py check --handle <N:owner_token> --status PASS --expect-id 1 --actual "<当帧看到什么>"
+                            <py> <tools>/session.py finish --handle <N:owner_token> --status PASS --summary "<结论 + 设备当前停留状态>"
                             # 旧流程到此落终态；两段式（有清单）上面这句只是封包进判定段，
                             # 还要再按返回的 prompt 走：<py> <tools>/session.py finish --judge --status PASS|FAIL|BLOCKED --summary "<逐条结论>"
                             ```
@@ -833,7 +833,7 @@
 
                             需要查看系统当前输入法、判断软键盘是否弹出时：
                             ```
-                            android_state(action="input_method_status", handle=N)
+                            android_state(action="input_method_status", handle="N:<owner_token>")
                             ```
 
                             ## 状态预置：清数据 / 起停 App / 权限

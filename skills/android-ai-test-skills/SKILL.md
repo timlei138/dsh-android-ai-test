@@ -170,19 +170,19 @@ android_act(action="tap", x=<x>, y=<y>, via="rid=<目标 rid>", why="点保存")
 **③ 落事实卡**（执行段逐条落 `facts`，见下面「两段式」节）：
 
 ```
-<py> <tools>/session.py facts --expect-id 1 --point "<第几步/哪个界面/哪个控件>" --observed "<这一帧实测原文>"
+<py> <tools>/session.py facts --handle <N:owner_token> --expect-id 1 --point "<第几步/哪个界面/哪个控件>" --observed "<这一帧实测原文>"
 ```
 
 **④ 勾草稿**（`check` 一条一条勾，见下文；执行段的 `check` 只是草稿，`verdict_source=provisional`）：
 
 ```
-<py> <tools>/session.py check --status PASS --expect-id 1 --actual "<这一帧看到什么>"
+<py> <tools>/session.py check --handle <N:owner_token> --status PASS --expect-id 1 --actual "<这一帧看到什么>"
 ```
 
 **⑤ 收尾 / 判定**（两段式，详见下面「两段式」节）：
 
 ```
-<py> <tools>/session.py finish --status PASS --summary "<执行小结 + 设备当前状态>"    # 封包 → 返回 prompt → 进入判定段
+<py> <tools>/session.py finish --handle <N:owner_token> --status PASS --summary "<执行小结 + 设备当前状态>"    # 封包 → 返回 prompt → 进入判定段
 <py> <tools>/session.py finish --judge --status PASS --summary "<逐条判定结论>"      # 判定段落终态
 ```
 
@@ -299,7 +299,7 @@ android_act(action="tap", x=<x>, y=<y>, via="rid=<目标 rid>", why="点保存")
 每条预期走一条 `check`：
 
 ```
-<py> <tools>/session.py check --status PASS --expect-id 3 --actual "activity=XxxActivity；sig 里有 rid=iv_add_hint"
+<py> <tools>/session.py check --handle <N:owner_token> --status PASS --expect-id 3 --actual "activity=XxxActivity；sig 里有 rid=iv_add_hint"
 ```
 
 - `--expect-id N` 就是 `start` 返回的 `expect_items` 里第 N 条（开会话时清单就给你了，
@@ -326,9 +326,9 @@ android_act(action="tap", x=<x>, y=<y>, via="rid=<目标 rid>", why="点保存")
 一条预期一张卡：
 
 ```
-<py> <tools>/session.py facts --expect-id 3 --point "点保存后回到列表页，第 1 行" --observed "text=测试A1；开关=关"
-<py> <tools>/session.py facts --expect-id 4 --missing --observed "列表页没有找到「导出」控件"     # 真没验到
-<py> <tools>/session.py facts --list                                                          # 随时看落了哪些卡 + 覆盖摘要
+<py> <tools>/session.py facts --handle <N:owner_token> --expect-id 3 --point "点保存后回到列表页，第 1 行" --observed "text=测试A1；开关=关"
+<py> <tools>/session.py facts --handle <N:owner_token> --expect-id 4 --missing --observed "列表页没有找到「导出」控件"     # 真没验到
+<py> <tools>/session.py facts --handle <N:owner_token> --list                                                          # 随时看落了哪些卡 + 覆盖摘要
 ```
 
 - `--observed` 必填（`--missing` 时可省）：写**实测原文**（文案 / 开/关 / 颜色 / 条目数），不是结论。
@@ -356,7 +356,7 @@ android_act(action="tap", x=<x>, y=<y>, via="rid=<目标 rid>", why="点保存")
 必须补 `--reversal-why "<为什么这次过了>"` 才放行。
 
 ```
-<py> <tools>/session.py check --status PASS --expect-id 1 --actual "<这一帧看到什么>" --reversal-why "<上次为什么 FAIL、这次为什么 PASS，比的是什么版本>"
+<py> <tools>/session.py check --handle <N:owner_token> --status PASS --expect-id 1 --actual "<这一帧看到什么>" --reversal-why "<上次为什么 FAIL、这次为什么 PASS，比的是什么版本>"
 ```
 
 - 被拦时工具会把**上次那条 FAIL 的 `actual` 原文**摔给你。先读它，再回答：
@@ -953,7 +953,7 @@ android_system(action="rotate", to="landscape")   # 切横竖屏，返回切换�
 ```
 # 卡住时这么做（status 按「Session 判定规则」选；bash 跑，唯一允许用 bash 的就是 session.py）
 # 有清单的用例：用 check 勾掉这一条 —— 证据自动绑当帧，不用传 event-id
-<py> <tools>/session.py check --status FAIL --expect-id <N> --actual "无法验证：<卡在哪>；已尝试 2 次（<试过什么>）"
+<py> <tools>/session.py check --handle <N:owner_token> --status FAIL --expect-id <N> --actual "无法验证：<卡在哪>；已尝试 2 次（<试过什么>）"
 
 # 无清单的自由文本会话才用 finding，要自带证据事件 id
 <py> <tools>/session.py finding --status FAIL --event-id <最后一次证据> --expect "<这条预期>" --actual "无法验证：<卡在哪>；已尝试 2 次（<试过什么>）"
