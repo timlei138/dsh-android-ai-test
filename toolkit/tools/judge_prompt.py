@@ -4,7 +4,7 @@
 用户提案（2026-12-25）：判定不与"当时还看不看得见屏幕"绑定 —— 执行段只落
 「事实卡」（观察点 / 实测原文 / 是否没验到 / 绑带证据的当帧事件），finish
 --status PASS 封包 → **同一个子 Agent** 第二阶段只读事实包逐条判，再
-`finish --judge --status ...` 落终态。
+`finish --judge --verdicts '<逐条JSON>'` 落终态。
 
 为什么单独一个模块（而不是写在 session.py 里、或写进 SKILL.md）：
   · AC-07 要求「引导文本只写一处」—— 落盘文件与返回 prompt 必须同源。
@@ -39,15 +39,16 @@ _GUIDE = """\
 三、结论要**逐条提交成 JSON**（手写 summary / --status 不能代替结论）：
   · 结构：{{ "<预期id>": {{ "v": "PASS|FAIL|BLOCKED", "facts": [卡的 id], "why": "一句说明" }} }}
     —— PASS/FAIL 必须引用**本条预期**的事实卡 id；missing 卡不能判 PASS；
+    同一预期有多张卡时，**PASS 必须引用本条最新卡**（旧卡不能判 PASS）；
     FAIL/BLOCKED 必须写 why。
-  · 提交：`finish --judge --status PASS|FAIL|BLOCKED --verdicts '<逐条JSON>'`，
-    或把同一段 JSON 存成文件用 `--verdict-file <路径>` 交。
+  · 提交：`finish --judge --verdicts '<逐条JSON>'`（或 `--verdict-file <路径>`），
+    `--status PASS|FAIL|BLOCKED` 可带上做核对（不带则按逐条结论机械派生）。
   · 工具按逐条结论**机械派生**会话结论（全 PASS→PASS；任一 FAIL→FAIL；
     有 BLOCKED→BLOCKED），`--status` 只做核对，与派生不一致会被拒收；
     终态 summary 由工具按逐条结论渲染（你写的 --summary 作为开头一段保留）。
 
-四、校验不过（缺条 / PASS 引了 missing 卡或没引卡 / FAIL·BLOCKED 缺 why /
-跨条引用）→ **rc=3 拒收、不落终态**，返回 need_evidence 逐条点名：
+四、校验不过（缺条 / PASS 引了 missing 卡或没引卡 / PASS 引的不是本条最新卡 /
+FAIL·BLOCKED 缺 why / 跨条引用）→ **rc=3 拒收、不落终态**，返回 need_evidence 逐条点名：
   · 结论本身要改 → 按 need_evidence 补齐 --verdicts 再交一次；
   · 事实不够 / 要重测 → `finish --back` 回执行段（解封）补卡，再
     `finish --status PASS` 重新封包、重新判（回退**只走 --back**，没有 reopen）。
@@ -175,8 +176,8 @@ def judge_stage_hint(sid: int, pack_path: str | None = None) -> str:
     """
     where = pack_path or "finish 返回的 prompt"
     return (f"  该做的：读 {where}（或 `session.py facts --list`）逐条判定，然后\n"
-            "  session.py finish --judge --status PASS|FAIL|BLOCKED "
-            "--verdicts '<逐条JSON>'（或 --verdict-file <路径>）。\n"
+            "  session.py finish --judge --verdicts '<逐条JSON>'" 
+            "（或 --verdict-file <路径>）[--status PASS|FAIL|BLOCKED]。\n"
             "  确实要补事实卡再操作：`session.py finish --back` → 解封回执行段补卡，"
             "再 `finish --status PASS` 重新封包。")
 

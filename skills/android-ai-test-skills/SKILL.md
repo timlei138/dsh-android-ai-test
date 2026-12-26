@@ -183,7 +183,7 @@ android_act(action="tap", x=<x>, y=<y>, via="rid=<目标 rid>", why="点保存")
 
 ```
 <py> <tools>/session.py finish --handle <N:owner_token> --status PASS --summary "<执行小结 + 设备当前状态>"    # 封包 → 返回 prompt → 进入判定段
-<py> <tools>/session.py finish --judge --status PASS --summary "<逐条判定结论>"      # 判定段落终态
+<py> <tools>/session.py finish --judge --verdicts '<逐条JSON>' --status PASS|FAIL|BLOCKED      # 判定段落终态（或 --verdict-file <路径>）
 ```
 
 > `<toolkit>` = 工具层根目录（`<tools>` 的上一级）；主 Agent 话术里的 `<target>` 是同一个目录，只是写法不同。

@@ -333,10 +333,8 @@ def session_stage_guard(tool: str, read_only: bool = False) -> None:
     if stage != "judge":
         return
     log_rejection(tool, f"session #{sid} is in judge stage")
+    # 提示文案与 common._judge_stage_hint / judge_prompt 同一套（单一出处，C-2 口径）
+    from common import _judge_stage_hint
     raise SessionRequiredError(
         f"会话 #{sid} 已在**判定段**（执行段已结束、事实包已封）—— 拒绝执行 {tool}。\n"
-        "  判定段只读不操作：不要再点屏、不要再跑用例。\n"
-        "  该做的：读 finish 返回的 prompt（或 `session.py facts --list`）逐条判定，\n"
-        "  然后 `session.py finish --judge --status PASS|FAIL|BLOCKED "
-        "--verdicts '<逐条JSON>'`（或 --verdict-file <路径>）。\n"
-        "  确实要补事实卡再操作：`session.py finish --back` 解封回执行段。")
+        + _judge_stage_hint(sid))

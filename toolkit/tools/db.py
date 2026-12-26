@@ -869,6 +869,12 @@ class SessionDB:
                            verdicts: dict | None, auto_status: str) -> None:
         """C-2：记录 auto 旁路落终态时的「事实包指纹 + 逐条结论」。
 
+        `pack_sha` 传空（None / ''）表示「不知道该会话的包指纹」—— 旧版
+        （2026-12-26 C-2 之前、或 auto 旁路会话根本没封包）的旁路落终态**客观上
+        算不出**包指纹。空指纹与真实 sha256 永不相同，`_auto_merge_reject` 据此
+        走「旧版无指纹 → 保守左倾」分支（不许用判官封包打同一张脸）。注意不能把
+        「不知道」写成某个看起来像指纹的假值，否则该分支静默失效、合并铁律漏放。
+
         包指纹 = 该会话 facts 的 [(id, expect_id, missing, observed, point, event_id)]
         的 sha256（见 session.py `_facts_pack_sha`）。判官封包落终态前对照同一
         用例上一次的这份快照：指纹相同且结论仍相同 → 拒（打回后原样再判）。
@@ -880,7 +886,7 @@ class SessionDB:
             " ON CONFLICT(session_id) DO UPDATE SET pack_sha=excluded.pack_sha,"
             " verdicts=excluded.verdicts, auto_status=excluded.auto_status,"
             " created_at=excluded.created_at",
-            (session_id, pack_sha or "",
+            (session_id, pack_sha if pack_sha else "",
              json.dumps(verdicts or {}, ensure_ascii=False),
              auto_status or "", self._now()))
         conn.commit()

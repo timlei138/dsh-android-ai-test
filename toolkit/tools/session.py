@@ -695,13 +695,15 @@ def _derive_verdicts(db, sid: int, items: list, raw) -> tuple[dict, list]:
 
     规则（计划 §2）：
       · 每条预期都要有结论；v ∈ PASS|FAIL|BLOCKED；
-      · PASS：必须引用本条事实卡，且所引卡 missing=0；
+      · PASS：必须引用本条事实卡，且所引卡 missing=0，并且**必须引本条最新卡**
+        （latest_fact_id：同一预期多张卡时只看最新那张，旧卡不能拿来判 PASS）；
       · FAIL：必须引用本条事实卡，且带 why（非空）；
       · BLOCKED：带 why；
       · facts 里的 fid 必须确实属于本条预期（跨条引用 = 证据对不上，拒收）。
     """
     facts = db.facts_of(sid)
     by_fid = {int(f["id"]): f for f in facts}
+    latest_of = _latest_fact_ids(facts)
     errors: list = []
 
     def _err(it, why):
@@ -762,6 +764,15 @@ def _derive_verdicts(db, sid: int, items: list, raw) -> tuple[dict, list]:
                 _missing = [int(f["id"]) for f in own if int(f.get("missing") or 0)]
                 _err(it, "PASS 引用了 missing 卡 %s（missing=1 的卡表示没验到，不能判 PASS）"
                      % _missing)
+            else:
+                # 同一预期多张卡：PASS 必须引**本条最新卡**（latest_fact_id）——
+                # 旧卡即使 missing=0 也不能拿来判 PASS（否则新卡已 missing=1 时
+                # 用旧卡绕过覆盖闸）。
+                _latest_id = latest_of.get(eid)
+                if _latest_id is not None and _latest_id not in fid_list:
+                    _err(it, "PASS 引用的不是本条最新卡：请引用本条最新卡 #%s"
+                         "（旧卡 #%s 已不是最新，不能拿来判 PASS）"
+                         % (_latest_id, sorted(int(f["id"]) for f in own)))
         elif v == "FAIL":
             if not own:
                 _err(it, "FAIL 必须引用本条的事实卡（facts:[fid]）")
@@ -1050,7 +1061,7 @@ def _finalize_and_emit(db, sid: int, status: str, summary: str, *,
 
     规范化 finish 尾部原代码里的是：`_finalize_tail`（停录屏 / 导 _steps.yaml /
     异常标注 / ack）+ 统计 + self_check + 输出。抽成函数后三条判定段路径
-    （`_finish_judge` PASS / 判定段自动收尾 / 判定段 FAIL·BLOCKED）都走同一条路，
+    （`_finish_judge` 判定段 PASS / FAIL / BLOCKED 三条路径）都走同一条路，
     不再出现「判定段落了终态但录屏没停、步骤没导、异常没标」。
 
     关键顺序沿用原实现（这些注释原来写在 finish 命令体里，搬到这里）：
@@ -1478,7 +1489,7 @@ def _finalize_tail(db, sid: int, status: str, *, _crash_n: int = None,
     """终态收尾：停录屏 → 导出 _steps.yaml（仅 kind=test）→ 异常标注 → 计数。
 
     2026-12-26（AC-04 根因）：判定段三条终态路径
-    （`_finish_judge` / 判定段自动收尾 / 判定段 FAIL·BLOCKED）原来只落终态，
+    （`_finish_judge` 判定段 PASS / FAIL / BLOCKED）原来只落终态，
     不做这些收尾：录屏不停、steps 不导出、崩溃与 ack 不进异常标注。
     收敛成这一个函数，正常 finish / 判定段 / abandon / reap 都调它。
 
@@ -3032,10 +3043,10 @@ def main() -> None:
             db, args,
             empty_hint="没有进行中的会话（要收尾别的会话请加 --id）")
         summary = maybe_file(args.summary)
-        # ④ 自动收尾（2026-12-25）：会话已在判定段、这次 finish 又没带 --judge ——
-        #   不再「非 --judge 一律拒收」（那会把执行者卡死成 running），改按事实包
-        #   自动落终态（见 _auto_judge 注释）。真正要判 PASS 的仍是执行段
-        #   finish --status PASS 封包 + finish --judge 显式判定这条主路。
+        # ④ 判定段里不带 --judge 的 finish：**一律拒收**（评审裁决 2026-12-26，
+        #   见 _auto_judge 注释）。判定段落终态只有一条路：`finish --judge
+        #   --verdicts '<逐条JSON>'`（或 --verdict-file）；缺口/要重测走
+        #   `finish --back` 解封回执行段。旧的「按草稿自动收尾」旁路已删。
         _in_judge_stage = _facts_stage(db, sid) == "judge"
         if _in_judge_stage and args.judge:
             # 判定段里**显式 --judge**：交给 _finish_judge（B-1 起是逐条结论接口）：
@@ -3049,8 +3060,9 @@ def main() -> None:
             _finish_judge(db, sid, args, summary, _pre_items or [])
             return
         if _in_judge_stage and getattr(args, "back", False):
-            # ⑤③ 显式重开：解封 + 回执行段（不落终态）。给执行者一条「自行
-            #   决定重测」的路，不必先被自动收尾按派生结论钉死成 BLOCKED。
+            # ⑤③ 显式退回执行段（唯一的回退入口，没有 reopen）：解封 + 回
+            #   执行段（不落终态）。给执行者一条「自行决定重测/补卡」的路，
+            #   不受 --verdicts 校验是否通过的影响。
             db.unseal_facts(sid)
             db.set_session_stage(sid, "execute")
             db.log_event(sid, "judge", "session finish --back",

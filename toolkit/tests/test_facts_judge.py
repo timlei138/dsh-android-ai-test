@@ -756,6 +756,290 @@ def _():
         assert len(fx.db.facts_of(sid)) == 2, "非法批次不得落任何一条"
 
 
+# ─────────────────────────────────────────────────────────────── AC-01b（第二个应用/复测）
+def _make_snap_session(fx, n_expected=2):
+    """手工建一个「清单 3 条、落 3 张卡」的判定段会话夹具。"""
+    sid = fx.session(TEXT)
+    fx.frame(sid, "s01")
+    for i in range(1, n_expected + 1):
+        assert _cli(fx, sid, "facts", "--id", str(sid), "--expect-id", str(i),
+                    "--observed", "观察%d" % i,
+                    "--point", "第%d步" % i).returncode == 0
+    c = _cli(fx, sid, "check", "--id", str(sid), "--expect-id", "1",
+             "--status", "PASS", "--actual", "观察1")
+    assert c.returncode == 0, _out(c)[:400]
+    return sid
+
+
+# ─────────────────────────────────────────────────────────────── AC-06c 旧 auto 旁路 → --back 后可落
+@case("AC-06c 合并铁律：上一轮 auto 旁路（无包指纹）→ 本轮判官一律先被拒；--back 能回执行段补卡，"
+      "但保守左倾下补卡改判仍不放行（Lead 裁决 P1：无快照的旧会话一律拒、保守左倾）")
+def _():
+    with _Fx() as fx:
+        prev = fx.session(TEXT)
+        fx.frame(prev, "a01")
+        _cli(fx, prev, "facts", "--id", str(prev), "--expect-id", "1", "--observed", "看到入口")
+        _cli(fx, prev, "check", "--id", str(prev), "--expect-id", "1", "--status", "PASS", "--actual", "看到入口")
+        fx.frame(prev, "a02")
+        _cli(fx, prev, "facts", "--id", str(prev), "--expect-id", "2", "--observed", "没有广告弹窗")
+        _cli(fx, prev, "check", "--id", str(prev), "--expect-id", "2", "--status", "PASS", "--actual", "没有广告弹窗")
+        assert _cli(fx, prev, "finish", "--id", str(prev), "--status", "PASS", "--summary", "旧").returncode == 0
+        # 上一轮：先由判官落终态（保证是完整的一轮），再**改写留痕**成旧版 auto 旁路的样子：
+        # verdict_source=auto + auto_snapshot 里记了逐条结论、但没有包指纹（pack_sha=''）。
+        _fp = fx.db.facts_of(prev)
+        _fid1p = [f["id"] for f in _fp if f["expect_id"] == 1][0]
+        _fid2p = [f["id"] for f in _fp if f["expect_id"] == 2][0]
+        rp = _cli(fx, prev, "finish", "--id", str(prev), "--judge", "--status", "PASS",
+                  "--verdicts", _verdicts(**{"1": ("PASS", _fid1p, "相符"), "2": ("PASS", _fid2p, "相符")}))
+        assert rp.returncode == 0, ("上一轮判官落终态必须成功", _out(rp)[:500])
+        assert (fx.db.get_session(prev) or {}).get("status") == "PASS"
+        # 旧版 auto 旁路的留痕：每条 finding 的 verdict_source 都是 auto，
+        # auto_snapshot 记了逐条结论、但**没有包指纹**（pack_sha 列为空）。
+        fx.db.mark_findings_verdict_source(prev, "auto")
+        _c0 = fx.db._conn()
+        _c0.execute("INSERT INTO auto_snapshot (session_id, pack_sha, verdicts,"
+                    " auto_status, created_at) VALUES (?,?,?,?,?)"
+                    " ON CONFLICT(session_id) DO UPDATE SET pack_sha=excluded.pack_sha,"
+                    " verdicts=excluded.verdicts, auto_status=excluded.auto_status",
+                    (prev, "", json.dumps({"1": "PASS", "2": "PASS"}), "PASS",
+                     "2026-12-26T00:00:00"))
+        _c0.commit()
+        _row_snap = _c0.execute("SELECT pack_sha, verdicts FROM auto_snapshot WHERE session_id=?",
+                                (prev,)).fetchone()
+        assert _row_snap["pack_sha"] == "", dict(_row_snap)
+        # 本轮同 title：判官 PASS
+        cur = fx.session(TEXT)
+        fx.frame(cur, "b01")
+        _cli(fx, cur, "facts", "--id", str(cur), "--expect-id", "1", "--observed", "看到入口")
+        _cli(fx, cur, "check", "--id", str(cur), "--expect-id", "1", "--status", "PASS", "--actual", "看到入口")
+        fx.frame(cur, "b02")
+        _cli(fx, cur, "facts", "--id", str(cur), "--expect-id", "2", "--observed", "没有广告弹窗")
+        _cli(fx, cur, "check", "--id", str(cur), "--expect-id", "2", "--status", "PASS", "--actual", "没有广告弹窗")
+        assert _cli(fx, cur, "finish", "--id", str(cur), "--status", "PASS", "--summary", "封包").returncode == 0
+        fid1 = fx.db.facts_of(cur, 1)[0]["id"]
+        fid2 = fx.db.facts_of(cur, 2)[0]["id"]
+        r = _cli(fx, cur, "finish", "--id", str(cur), "--judge", "--status", "PASS",
+                 "--verdicts", _verdicts(**{"1": ("PASS", fid1, "相符"), "2": ("PASS", fid2, "相符")}))
+        # 先被拒（合并铁律），会话仍判定段 running
+        assert r.returncode == 3, (r.returncode, _out(r)[:300])
+        p = _json(r)
+        assert p.get("rejected") is True and p.get("stage") == "judge", p
+        _err_txt = p.get("error") or ""
+        assert ("auto 旁路" in _err_txt) or ("auto" in _err_txt and "旁路" in _err_txt), repr(_err_txt[:80])
+        assert (fx.db.get_session(cur) or {}).get("status") == "running"
+        assert fx.db.get_session_stage(cur) == "judge"
+        # --back 仍能回执行段（合并铁律只挡落终态，不挡补卡通道）
+        assert _cli(fx, cur, "finish", "--id", str(cur), "--judge", "--back",
+                    "--summary", "补卡").returncode == 0
+        assert fx.db.get_session_stage(cur) == "execute"
+        # 补卡（改 observed / 多一张卡）→ 包指纹确实变了
+        fx.frame(cur, "b03")
+        assert _cli(fx, cur, "facts", "--id", str(cur), "--expect-id", "2",
+                    "--observed", "复测：没有广告弹窗，确认无广告").returncode == 0
+        assert _cli(fx, cur, "finish", "--id", str(cur), "--status", "PASS",
+                    "--summary", "重新封包").returncode == 0
+        fid2b = fx.db.facts_of(cur, 2)[-1]["id"]
+        assert fid2b != fid2, "补卡必须落新卡"
+        assert fx.db.get_session_stage(cur) == "judge"
+        r = _cli(fx, cur, "finish", "--id", str(cur), "--judge", "--status", "PASS",
+                 "--verdicts", _verdicts(**{"1": ("PASS", fid1, "相符"), "2": ("PASS", fid2b, "复测相符")}))
+        # 定稿口径（Lead 裁决 P1，保守左倾）：`_auto_merge_reject` 对「上一轮 auto
+        # 旁路且**无包指纹**」一律拒 —— 补卡改了包也不放行，旧会话需人工/升版处理。
+        # 所以这里断言：包指纹确实变了 + 仍被拒 + 判定段保持。
+        assert r.returncode == 3, _out(r)[:400]
+        p = _json(r)
+        assert p.get("rejected") is True and p.get("stage") == "judge", p
+        assert (fx.db.get_session(cur) or {}).get("status") == "running"
+        assert fx.db.get_session_stage(cur) == "judge"
+        assert fx.db.facts_of(cur, 2)[-1]["id"] == fid2b, "补的卡还在（--back 不删卡）"
+
+
+@case("AC-05d 判官 PASS 必须引本条最新卡：最新卡 missing=1 时引旧卡(missing=0)判 PASS → 拒收并点名最新卡")
+def _():
+    with _Fx() as fx:
+        sid = fx.session(TEXT)
+        fx.frame(sid, "step01")
+        assert _cli(fx, sid, "facts", "--id", str(sid), "--expect-id", "1",
+                    "--observed", "第一次看到入口").returncode == 0
+        old_fid = fx.db.facts_of(sid, 1)[0]["id"]
+        fx.frame(sid, "step02")
+        assert _cli(fx, sid, "facts", "--id", str(sid), "--expect-id", "1",
+                    "--missing", "--observed", "重测没进到页面").returncode == 0
+        new_fid = fx.db.facts_of(sid, 1)[-1]["id"]
+        assert new_fid != old_fid
+        assert _cli(fx, sid, "facts", "--id", str(sid), "--expect-id", "2",
+                    "--observed", "没有广告弹窗").returncode == 0
+        f2 = fx.db.facts_of(sid, 2)[0]["id"]
+        # 执行段草稿按第一次观察勾 PASS，并封包（封包预检看的是「最新卡」：
+        # 最新卡 missing=1 → 缺口，封包被拒 —— 这正是覆盖闸的结构性行为）。
+        c = _cli(fx, sid, "check", "--id", str(sid), "--expect-id", "1",
+                 "--status", "PASS", "--actual", "第一次看到入口")
+        assert c.returncode == 0, _out(c)[:400]
+        fx.frame(sid, "step03")
+        c = _cli(fx, sid, "check", "--id", str(sid), "--expect-id", "2",
+                 "--status", "PASS", "--actual", "没有广告弹窗")
+        assert c.returncode == 0, _out(c)[:400]
+        r = _cli(fx, sid, "finish", "--id", str(sid), "--status", "PASS", "--summary", "封包")
+        assert r.returncode == 3, (r.returncode, _out(r)[:400])
+        assert "没验到" in _out(r) or "missing" in _out(r).lower() or "缺口" in _out(r), _out(r)[:400]
+        # 进不去判定段：覆盖缺口结构性拦下（缺卡 / 最新卡 missing=1）
+        assert fx.db.get_session_stage(sid) == "execute"
+        assert (fx.db.get_session(sid) or {}).get("status") == "running"
+        # 直接调 _derive_verdicts 的结构校验：同一预期两张卡，最新=missing，PASS 引旧卡 → 拒并点名最新卡
+        items = [{"id": 1, "label": "1", "text": "页面显示「清除该课表信息」入口"},
+                 {"id": 2, "label": "2", "text": "页面无「广告」弹窗"}]
+        raw = {"1": {"v": "PASS", "facts": [old_fid], "why": "旧卡相符"},
+               "2": {"v": "PASS", "facts": [f2], "why": "相符"}}
+        verdicts, errs = session_mod._derive_verdicts(fx.db, sid, items, raw)
+        assert errs, "PASS 引旧卡（非最新卡）必须拒收"
+        assert any(str(new_fid) in str(e.get("why") or "") for e in errs), errs
+        # 引最新卡（missing）判 PASS 同样拒
+        raw["1"] = {"v": "PASS", "facts": [new_fid], "why": "最新卡相符"}
+        verdicts, errs = session_mod._derive_verdicts(fx.db, sid, items, raw)
+        assert errs and any("missing" in str(e.get("why") or "") for e in errs), errs
+        # 改判 BLOCKED（引最新 missing 卡 + why）→ 通过结构校验
+        raw["1"] = {"v": "BLOCKED", "facts": [new_fid], "why": "重测没进到页面"}
+        verdicts, errs = session_mod._derive_verdicts(fx.db, sid, items, raw)
+        assert not errs, errs
+        assert verdicts[1]["v"] == "BLOCKED"
+
+
+@case("AC-04d 判定段拒绝的提示文案与新口径一致：--verdicts / --back，不再有「自动收尾」「自动落终态」旧说法")
+def _():
+    import common as common_mod
+    from judge_prompt import judge_stage_hint, _GUIDE
+    h = judge_stage_hint(1)
+    assert "--verdicts" in h or "--verdict-file" in h, h[:300]
+    for bad in ("自动收尾", "自动打回", "自动落终态"):
+        assert bad not in h, (bad, h[:300])
+    ch = common_mod._judge_stage_hint(7)
+    assert "判定段" in ch and "7" in ch, ch[:200]
+    assert "--verdicts" in ch or "--verdict-file" in ch, ch[:300]
+    assert "--back" in ch, ch[:300]
+    for bad in ("自动收尾", "自动打回", "自动落终态", "自动解除封包"):
+        assert bad not in ch, (bad, ch[:300])
+    # 命令只有 --verdicts / --verdict-file 这一种提交形态（--status 只作核对）
+    assert "finish --judge --verdicts" in ch and "--verdict-file" in ch, ch
+    for bad in ("自动打回", "自动落终态"):
+        assert bad not in _GUIDE, bad
+    # 判定段里 finish --status BLOCKED 不带 --judge → rc=3 拒收，返回里给出 --verdicts / --back 下一步
+    with _Fx() as fx:
+        sid = _sealed_session(fx)
+        r = _cli(fx, sid, "finish", "--id", str(sid), "--status", "BLOCKED", "--summary", "x")
+        assert r.returncode == 3, (r.returncode, _out(r)[:300])
+        p = _json(r)
+        assert p.get("auto") is False and p.get("stage") == "judge", p
+        assert p.get("rejected") is True, p
+        txt = json.dumps(p, ensure_ascii=False)
+        assert "--verdicts" in txt or "--verdict-file" in txt, txt[:400]
+        assert "--back" in txt, txt[:400]
+        assert "自动收尾" not in txt and "自动落终态" not in txt, txt[:400]
+
+
+@case("AC-04g 拒绝文案收敛：common._judge_stage_hint 与 guard 抛出的判定段拒绝文案都来自 judge_prompt.judge_stage_hint"
+      "（含 --verdicts / --back，不含 --summary 判定结论 与「自动回 execute」）")
+def _():
+    import common as common_mod
+    from judge_prompt import judge_stage_hint
+    import guard as guard_mod
+    ch = common_mod._judge_stage_hint(1)
+    assert "--verdicts" in ch and "--back" in ch, ch[:300]
+    for bad in ('--summary "判定结论"', "自动回 execute", "自动回执行段", "自动解除封包"):
+        assert bad not in ch, (bad, ch[:300])
+    for bad in ("自动收尾", "自动打回", "自动落终态"):
+        assert bad not in ch, (bad, ch[:300])
+    # judge_prompt 是命令串唯一出处：common 全文不含硬编码的 --verdicts 拷贝
+    _csrc = common_mod.__file__
+    _ctxt = open(_csrc, encoding="utf-8").read()
+    assert _ctxt.count("--verdicts") <= 1, ("common 不应再硬编码一套 --verdicts 文案", _ctxt.count("--verdicts"))
+    # guard 判定段拒绝：临时库 + 一个 stage=judge 的会话，让 guard 抛 SessionRequiredError
+    fx = _Fx()
+    fx.__enter__()
+    try:
+        sid = _sealed_session(fx)
+        assert fx.db.get_session_stage(sid) == "judge", fx.db.get_session_stage(sid)
+        _old_env = os.environ.get("ANDROID_TEST_SESSION_ID")
+        os.environ["ANDROID_TEST_SESSION_ID"] = str(sid)
+        import db as db_mod
+        _old_db = db_mod._DB
+        db_mod._DB = fx.db
+        msg = ""
+        try:
+            guard_mod.session_stage_guard("act")
+        except BaseException as e:  # noqa: BLE001  含 SystemExit/SessionRequiredError
+            msg = str(e)
+        finally:
+            db_mod._DB = _old_db
+            if _old_env is None:
+                os.environ.pop("ANDROID_TEST_SESSION_ID", None)
+            else:
+                os.environ["ANDROID_TEST_SESSION_ID"] = _old_env
+        assert msg, "判定段必须拒绝 act 写操作（guard.session_stage_guard 不得静默放行）"
+        assert "--verdicts" in msg and "--back" in msg, msg[:400]
+        for bad in ('--summary "判定结论"', "自动回 execute", "自动回执行段", "自动解除封包", "自动收尾"):
+            assert bad not in msg, (bad, msg[:400])
+    finally:
+        fx.__exit__(None, None, None)
+
+
+@case("AC-05e FAIL/BLOCKED 允许引本条任意旧卡（只需属本条 + why），PASS 必须引最新卡")
+def _():
+    with _Fx() as fx:
+        sid = fx.session(TEXT)
+        fx.frame(sid, "s01")
+        assert _cli(fx, sid, "facts", "--id", str(sid), "--expect-id", "1",
+                    "--observed", "第一次看到入口").returncode == 0
+        old_fid = fx.db.facts_of(sid, 1)[0]["id"]
+        fx.frame(sid, "s02")
+        assert _cli(fx, sid, "facts", "--id", str(sid), "--expect-id", "1",
+                    "--missing", "--observed", "重测没进到页面").returncode == 0
+        new_fid = fx.db.facts_of(sid, 1)[-1]["id"]
+        assert _cli(fx, sid, "facts", "--id", str(sid), "--expect-id", "2",
+                    "--observed", "没有广告弹窗").returncode == 0
+        fid2 = fx.db.facts_of(sid, 2)[-1]["id"]
+        items = [{"id": 1, "label": "1", "text": "页面显示「清除该课表信息」入口"},
+                 {"id": 2, "label": "2", "text": "页面无「广告」弹窗"}]
+        # 直接调 _derive_verdicts 的结构校验（判定段里才会用到；本用例不进判定段：
+        # 预期1 的最新卡 missing=1，封包预检会结构性拦下）
+        S = session_mod
+        # FAIL 引**旧卡**（missing=0 的上一张）+ why → 允许（§2：FAIL 只要求引用本条卡 + why）
+        v, errs = S._derive_verdicts(fx.db, sid, items, {
+            "1": {"v": "FAIL", "facts": [old_fid], "why": "第二次没进到页面，产品不符"},
+            "2": {"v": "PASS", "facts": [fid2]}})
+        assert not errs, errs
+        assert v[1]["v"] == "FAIL" and v[2]["v"] == "PASS", v
+        # BLOCKED 引旧卡 + why → 允许
+        v2, errs2 = S._derive_verdicts(fx.db, sid, items, {
+            "1": {"v": "BLOCKED", "facts": [old_fid], "why": "重测进不去页面"},
+            "2": {"v": "BLOCKED", "why": "缺前置"}})
+        assert not errs2, errs2
+        assert v2[1]["v"] == "BLOCKED" and v2[2]["v"] == "BLOCKED", v2
+        # 对照：PASS 引旧卡 → 拒（最新卡 missing=1）
+        v3, errs3 = S._derive_verdicts(fx.db, sid, items, {
+            "1": {"v": "PASS", "facts": [old_fid], "why": "旧卡相符"},
+            "2": {"v": "PASS", "facts": [fid2], "why": "相符"}})
+        assert errs3 and any(str(new_fid) in str(e.get("why") or "") for e in errs3), errs3
+        assert new_fid != old_fid
+
+
+@case("AC-04e 执行段直接 finish --judge（未封包）被拒：给出「先 finish --status PASS 封包」的下一步")
+def _():
+    with _Fx() as fx:
+        sid = fx.session(TEXT)
+        r = _cli(fx, sid, "finish", "--id", str(sid), "--judge", "--status", "FAIL",
+                 "--summary", "没封包就想判")
+        assert r.returncode == 3, (r.returncode, _out(r)[:300])
+        p = _json(r)
+        assert p.get("rejected") is True and p.get("stage") == "execute", p
+        assert "finish --status PASS" in json.dumps(p, ensure_ascii=False), _out(r)[:400]
+        assert (fx.db.get_session(sid) or {}).get("status") == "running"
+        assert fx.db.get_session_stage(sid) == "execute"
+        # 执行段带 --judge --status PASS（未封包）→ 按普通执行段 finish 处理（封包或拒），不落终态
+        r = _cli(fx, sid, "finish", "--id", str(sid), "--judge", "--status", "PASS", "--summary", "x")
+        row = fx.db.get_session(sid) or {}
+        assert row.get("status") == "running", (r.returncode, row.get("status"))
+
+
 def main() -> int:
     failed = []
     for name, fn in CASES:

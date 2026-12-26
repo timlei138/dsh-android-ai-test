@@ -2338,14 +2338,17 @@ def guard_terminated(tool: str) -> None:
 
 
 def _judge_stage_hint(sid: int) -> str:
-    """判定段「只读不操作」的唯一提示文案（工具层拒绝共用这一处）。"""
-    return (f"执行段已结束、事实包已封存（会话 #{sid}）：判定段只读不操作 —— "
-            "不要再点屏、不要再跑用例。\n"
-            "  该做的：按 finish 返回的 prompt（或 session.py facts --list）"
-            "逐条判定，然后\n"
-            "  session.py finish --judge --status PASS|FAIL|BLOCKED --summary \"判定结论\"。\n"
-            "  确实要补事实卡再操作：先提交 finish --judge 让缺口把它打回执行段"
-            "（stage 自动回 execute）。")
+    """判定段「只读不操作」的唯一提示文案（工具层拒绝共用这一处）。
+
+    流程/命令口径与 `judge_prompt.judge_stage_hint()` **同一套**（判定纪律只在
+    `judge_prompt._GUIDE` 写一次）：判定段唯一落终态 = `finish --judge
+    --verdicts '<逐条JSON>'`（或 `--verdict-file <路径>`）；回执行段唯一入口 =
+    `finish --back`。**没有**「自动封包 / 自动打回执行段」这回事（C-2 起
+    `finish --judge` 校验不过只拒收、判定段保持）。
+    """
+    from judge_prompt import judge_stage_hint
+    return ("执行段已结束、事实包已封存（会话 #%s）：判定段只读不操作 —— "
+            "不要再点屏、不要再跑用例。\n" % sid) + judge_stage_hint(sid)
 
 
 def _session_stage(dbase, sid: int) -> str:
