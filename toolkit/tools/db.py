@@ -1137,6 +1137,26 @@ class SessionDB:
         conn.commit()
         return cur.rowcount
 
+    def mark_provisional_findings(self, session_id: int, source: str = "agent") -> int:
+        """执行段直接落终态（非 --judge）：草稿 provisional→agent，**不动**已是 judge/auto 的行。
+
+        ★ 评审 E2（2026-12-27，AC-07.2）：`check` 写的 finding 一律 `provisional`
+        （「草稿」），只有判官落终态时才统一改成 `judge`。原来执行段
+        `finish --status FAIL/BLOCKED` 直接落终态时没人动这一列 —— 结论已经定了、
+        会话已经收尾，findings 却永远挂着 `provisional` 章，`report`
+        的 `source_counts` 也就永远显示「草稿」，看不出这是一条落地结论。
+        改成：终态时把 **provisional** 摘掉换 `agent`（这一次是人/执行 Agent 定的案）。
+        用 `WHERE verdict_source='provisional'` 而不是全表改写：已经是 guess/auto
+        的采样不能被这条覆盖（那是另一次判定留下的审计痕迹）。
+        """
+        conn = self._conn()
+        cur = conn.execute(
+            "UPDATE findings SET verdict_source=? WHERE session_id=?"
+            " AND COALESCE(verdict_source,'')='provisional'",
+            (source, session_id))
+        conn.commit()
+        return cur.rowcount
+
     def tool_fail_counts(self, session_id: int) -> dict:
         """统计 kind='tool_fail' 事件：vision 归 llm_error（LLM 通道不可用），
         其余算 tool_retry 的数据源。返回计数、涉及工具与最多两条错误样本。"""

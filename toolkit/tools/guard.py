@@ -306,6 +306,27 @@ def require_active_session(tool: str, db=None,
 
 # 用户裁决（2026-12-25 两段式计划 §9）：判定段只读不操作 —— 事实包已封，
 # 再做动作会让"判官判的东西"和"包里的事实"对不上。
+#
+# ★ 只读放行的**单一出处**（评审 E1，2026-12-27）：`guard_terminated`（common.py）
+#   和 `session_stage_guard`（本文件）都要判「这个工具在判定段能不能用」，
+#   两边各写一份白名单迟早会漂 —— 实测漂过一次：guard_terminated 在
+#   session_stage_guard(read_only=True) 之前就 exit(3)，把 observe/read/vision
+#   在判定段全拒了，只读放行成了死代码。
+#   `JUDGE_READ_ONLY_TOOLS` 是本工具层在判定段**允许**的工具集合；
+#   `session_stage_guard` 是逐调用点 finer-grained 的补充（同一工具下按子命令分，
+#   例如 state input_method_status / system notifications）。两处都从这里取判定。
+JUDGE_READ_ONLY_TOOLS = frozenset({"observe", "read", "vision", "logcat"})
+
+
+def judge_read_only(tool: str) -> bool:
+    """该工具名在判定段是否属只读放行（唯一的判定函数，别处不要另写集合）。
+
+    tool 接受 `"observe"` 或 `"system notifications"` 这类带子命令的形式：
+    只取第一个词与集合比。**不猜**：不在集合里的一律按写设备处理（保持拒）。
+    """
+    return (tool or "").split(" ", 1)[0].strip().lower() in JUDGE_READ_ONLY_TOOLS
+
+
 def session_stage_guard(tool: str, read_only: bool = False) -> None:
     """两段式的阶段闸：会话已进判定段（stage='judge'）时拒绝写设备的动作。
 
@@ -316,8 +337,10 @@ def session_stage_guard(tool: str, read_only: bool = False) -> None:
 
     read_only=True 的动作（observe / read / vision 等）一律放行 —— 判定段允许
     "再看一眼证据"，但看完不能改事实包。读不到库时 fail-closed：宁拒不猜。
+    read_only 缺省时用 `judge_read_only(tool)` 兜底（工具名命中放行集合即放行），
+    这样没显式传参的调用点不会因为漏传就把只读工具拒掉。
     """
-    if read_only:
+    if read_only or judge_read_only(tool):
         return
     try:
         from db import current_session, get_db

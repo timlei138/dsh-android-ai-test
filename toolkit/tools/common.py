@@ -2326,7 +2326,11 @@ def guard_terminated(tool: str) -> None:
     # ★ 两段式（2026-12-25）：判定段**只读不操作**。这里挂的是统一的工具入口，
     #   act / system / gesture / state / logcat / read 写设备全走这条；只读的
     #   observe（以及 read --image 复核证据）走 session_stage_guard 的只读放行。
-    if stage == "judge":
+    #   ★ 评审 E1（2026-12-27）：本函数是最先跑的入口，原来 `stage=="judge"`
+    #     不分只读一律 exit(3)，把后面 session_stage_guard(read_only=True) 的
+    #     只读放行变成了死代码（判定段 observe/read 全被拒）。放行集合只在
+    #     guard.judge_read_only 一处定义，这里**不另写白名单**。
+    if stage == "judge" and not guard.judge_read_only(tool):
         emit(False, {
             "stage": "judge",
             "rejected": True,

@@ -3386,6 +3386,16 @@ def main() -> None:
         # reversal_from 与结论同事务落库（review Minor-2），不再单独写
         ok = db.finish_session(sid, args.status, summary, args.package,
                                reversal_from=_rev_from)
+        # ★ 评审 E2（2026-12-27，AC-07.2）：非 --judge 的执行段直接落终态
+        #   （FAIL / BLOCKED / ERROR）—— 本次结论不是判官判的：把 check 写的
+        #   草稿（provisional）统一摘章为 agent，report 的 source_counts 才显示
+        #   这是一条落地结论而不是永远挂着的「草稿」。只改 provisional 行；
+        #   已是 judge/auto 的留痕不动。判定段 finish --judge 走自己的分支（盖章
+        #   judge），不经过本行。
+        try:
+            db.mark_provisional_findings(sid, "agent")
+        except Exception as _e2:  # noqa: BLE001  结论已落库，盖章失败不挡收尾
+            _cl_err = _cl_err or f"verdict_source 盖章失败：{_e2}"
         # 终态收尾（停录屏 → 导 steps → 异常标注 → 计数 → self_check → emit）
         # 统一走 _finalize_and_emit（2026-12-26 B-4：判定段三条终态路径与
         # 正常 finish 收敛成同一条收尾链）。
@@ -3435,6 +3445,11 @@ def main() -> None:
             "reason": ("运行目录已不存在（stale run_id）" if _stale_run
                        else "当前会话没有 run_id")}
         db.finish_session(sid, final, f"作废：{reason}")
+        # ★ E2：abandon 收尾同样把草稿 provisional 摘成 agent（只改 provisional）。
+        try:
+            db.mark_provisional_findings(sid, "agent")
+        except Exception:  # noqa: BLE001  结论已落库，盖章失败不挡收尾
+            pass
         # ★ AC-06：判定段里被 abandon 的会话 —— 收尾后 stage 复位 execute、事实包
         #   解封、findings 不再挂 judge 章（草稿都不是判官判的）。admin 收尾不重跑
         #   判官，标记复位到 agent（原来没盖过 judge 的保持原采样）。
@@ -3488,6 +3503,11 @@ def main() -> None:
                 final = "FAIL" if s["terminated"] else "ERROR"
                 _run_id = (db.get_session(s["id"]) or {}).get("run_id")
                 db.finish_session(s["id"], final, reason)
+                # ★ E2：reap 收尾同样把草稿 provisional 摘成 agent（只改 provisional）。
+                try:
+                    db.mark_provisional_findings(s["id"], "agent")
+                except Exception:  # noqa: BLE001  结论已落库，盖章失败不挡收尾
+                    pass
                 # ★ AC-06：判定段里被 reap 的会话 —— 收尾后复位（同 abandon）。
                 _was_judge = _facts_stage(db, s["id"]) == "judge"
                 _reset = False

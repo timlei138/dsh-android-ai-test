@@ -824,8 +824,9 @@ def _():
         row = fx.db.get_session(sid) or {}
         assert row.get("status") == "FAIL", row.get("status")
         assert fx.db.get_session_stage(sid) == "execute"
-        # 执行段 check 落的是草稿章 provisional（没被判官复核），不是 agent
-        assert {f.get("verdict_source") for f in fx.db.findings_of(sid)} == {"provisional"}
+        # 执行段 check 落的是草稿章 provisional；执行段自己 finish 落终态后统一摘章为
+        # agent（E2 / AC-07.2，2026-12-27 改口径）：没走判定段、不是判官判的。
+        assert {f.get("verdict_source") for f in fx.db.findings_of(sid)} == {"agent"}
         # 无 facts 也不崩
         assert fx.db.facts_of(sid) == []
 
@@ -1368,6 +1369,149 @@ def _():
         assert row.get("status") == "PASS", row.get("status")
         assert row.get("facts_sealed") in (0, None), ("终态后 DB 仍封包", row.get("facts_sealed"))
         assert fx.db.get_session_stage(s2) == "execute"
+
+
+@case("E2/AC-07.2 非判定 finish 落终态：findings.verdict_source 从 provisional 统一改 agent；"
+      "判定段判官落终态仍 judge；report source_counts 对得上")
+def _():
+    # ① 执行段 finish --status FAIL → 草稿摘成 agent
+    with _Fx() as fx:
+        sid = _fail_session(fx, version="1.0.0")
+        srcs = {(f.get("verdict_source") or "") for f in fx.db.findings_of(sid)}
+        assert srcs == {"agent"}, ("执行段正式 FAIL 收尾后 findings 应全为 agent", srcs)
+        assert len(fx.db.findings_of(sid)) >= 2
+        r = _cli(fx, sid, "report", "--id", str(sid))
+        assert r.returncode == 0, _out(r)[:400]
+        rep = _json(r)
+        one = (rep.get("sessions") or [_one_for(rep, sid)])[0]
+        sc = one.get("source_counts") or {}
+        assert sc.get("agent") == len(one.get("findings") or []), (sc, one.get("findings"))
+        assert "provisional" not in sc, ("终态报告不应再显示草稿", sc)
+    # ② 执行段 finish --status BLOCKED → 草稿摘成 agent（不进判定段）
+    with _Fx() as fx:
+        sid = fx.session(TEXT, version="1.0.0")
+        fx.frame(sid, "step01")
+        fx.frame(sid, "step02")
+        assert _cli(fx, sid, "check", "--id", str(sid), "--expect-id", "1",
+                    "--status", "BLOCKED", "--actual", "进不去页面").returncode == 0
+        fx.frame(sid, "step03")   # 两次勾选之间必须有新带证据帧
+        assert _cli(fx, sid, "check", "--id", str(sid), "--expect-id", "2",
+                    "--status", "BLOCKED", "--actual", "进不去页面").returncode == 0
+        # 未 finish 之前还是草稿
+        assert {(f.get("verdict_source") or "") for f in fx.db.findings_of(sid)} == {"provisional"}
+        r = _cli(fx, sid, "finish", "--id", str(sid), "--status", "BLOCKED",
+                 "--summary", "前置不成立，进不去页面")
+        assert r.returncode == 0, _out(r)[:500]
+        assert fx.db.get_session_stage(sid) == "execute"
+        srcs = {(f.get("verdict_source") or "") for f in fx.db.findings_of(sid)}
+        assert srcs == {"agent"}, ("执行段正式 BLOCKED 收尾后 findings 应全为 agent", srcs)
+    # ③ 判定段判官落终态 FAIL → 仍 judge（不被 agent 覆盖）
+    with _Fx() as fx:
+        sid = _sealed_session(fx)
+        fid1 = fx.db.facts_of(sid, 1)[0]["id"]
+        fid2 = fx.db.facts_of(sid, 2)[0]["id"]
+        r = _cli(fx, sid, "finish", "--id", str(sid), "--judge", "--status", "FAIL",
+                 "--verdicts", _verdicts(**{"1": ("PASS", fid1, "相符"),
+                                             "2": ("FAIL", fid2, "与预期不符")}))
+        assert r.returncode == 0, _out(r)[:500]
+        srcs = {(f.get("verdict_source") or "") for f in fx.db.findings_of(sid)}
+        assert srcs == {"judge"}, ("判官落终态 findings 必须是 judge", srcs)
+        r = _cli(fx, sid, "report", "--id", str(sid))
+        assert r.returncode == 0, _out(r)[:400]
+        one = (rep_one := _json(r).get("sessions") or [_one_for(_json(r), sid)])[0]
+        sc = one.get("source_counts") or {}
+        assert sc.get("judge") == len(one.get("findings") or []), sc
+        assert "agent" not in sc and "provisional" not in sc, sc
+    # ④ 只改 provisional：已是 judge 的行不被「执行段收尾」顺手改掉
+    with _Fx() as fx:
+        sid = fx.session(TEXT, version="1.0.0")
+        ev = fx.frame(sid, "step01")
+        f_judge = fx.db.add_finding(sid, "FAIL", "预", "x", "y", ev,
+                                    expect_id=1, expect_label="1", verdict_source="judge")
+        f_prov = fx.db.add_finding(sid, "FAIL", "预", "x", "y", ev,
+                                   expect_id=2, expect_label="2",
+                                   verdict_source="provisional")
+        n = fx.db.mark_provisional_findings(sid, "agent")
+        assert n == 1, ("只应改 provisional 行", n)
+        by_id = {f["id"]: f for f in fx.db.findings_of(sid)}
+        assert by_id[f_judge]["verdict_source"] == "judge"
+        assert by_id[f_prov]["verdict_source"] == "agent"
+
+
+def _one_for(rep: dict, sid: int) -> dict:
+    """report --id 输出形态：{"session": {...}} 或 {"sessions": [...]} 都兼容。"""
+    if isinstance(rep.get("session"), dict):
+        return rep["session"]
+    for s in rep.get("sessions") or []:
+        if s.get("session_id") == sid or s.get("id") == sid:
+            return s
+    return (rep.get("sessions") or [{}])[0]
+
+
+@case("E1 判定段只读放行：guard_terminated 不再拦 observe/read/vision（单一来源 guard.JUDGE_READ_ONLY_TOOLS）；"
+      "act/gesture/system rotate/state start 仍 rc=3 拒收")
+def _():
+    import guard as guard_mod
+    # ① 放行集合 = 计划 §9 那一句「observe / read / vision / facts --list / finish --judge / report」
+    assert set(guard_mod.JUDGE_READ_ONLY_TOOLS) == {"observe", "read", "vision", "logcat"}, (
+        "判定段只读放行集合被改了？只在 guard.JUDGE_READ_ONLY_TOOLS 一处定义", guard_mod.JUDGE_READ_ONLY_TOOLS)
+    for t in ("observe", "read", "vision", "read --image"):
+        assert guard_mod.judge_read_only(t), t
+    for t in ("act tap", "gesture home", "system rotate", "state start", "session facts", ""):
+        assert not guard_mod.judge_read_only(t), t
+    with _Fx() as fx:
+        sid = _sealed_session(fx)
+        assert fx.db.get_session_stage(sid) == "judge", fx.db.get_session_stage(sid)
+        # ② CLI 级：判定段跑只读工具，**不能**是「已在判定段，拒绝执行」那条分支
+        #    （rc 别的原因失败没关系 —— 本机没有设备时 observe 会报设备错，那是依赖层）
+        env = dict(os.environ)
+        env["ANDROID_TEST_STORAGE"] = str(fx.root)
+        env["ANDROID_TEST_RECORD"] = str(fx.root)
+        env["PYTHONIOENCODING"] = "utf-8"
+        env["ANDROID_TEST_SESSION_ID"] = str(sid)
+        (fx.root / "current_session").write_text(str(sid), encoding="utf-8")
+        for tool, sub in (("observe", ()), ("read", ()),
+                          ("act", ("tap", "--x", "10", "--y", "10"))):
+            r = subprocess.run([sys.executable, str(ROOT / "tools" / f"{tool}.py"), *sub],
+                               env=env, capture_output=True, text=True,
+                               encoding="utf-8", cwd=str(ROOT), timeout=120)
+            txt = _out(r)
+            said_judge_reject = "已在判定段" in txt or "判定段" in txt and "拒绝执行" in txt
+            if tool in ("observe", "read"):
+                assert not said_judge_reject, (
+                    f"判定段 {tool} 被 guard_terminated 误拒（只读应放行）: {txt[:400]}")
+            else:
+                assert r.returncode == 3, (f"判定段 {tool} 写设备必须 rc=3", r.returncode, txt[:400])
+                assert "判定段" in txt, txt[:400]
+        # ③ 函数级：guard_terminated 入口本身（放行集合内直接 return，不 sys.exit）
+        import common as common_mod
+        import db as db_mod
+        _old_db = db_mod._DB
+        db_mod._DB = fx.db
+        _old_env = os.environ.get("ANDROID_TEST_SESSION_ID")
+        os.environ["ANDROID_TEST_SESSION_ID"] = str(sid)
+        try:
+            import runtime as runtime_mod
+            _old_storage = runtime_mod.STORAGE_DIR
+            runtime_mod.STORAGE_DIR = fx.root
+            try:
+                for tool in ("observe", "read", "vision"):
+                    common_mod.guard_terminated(tool)   # 放行 → 不抛、不 exit
+                for tool in ("act tap", "system rotate"):
+                    raised = ""
+                    try:
+                        common_mod.guard_terminated(tool)
+                    except BaseException as e:  # noqa: BLE001  含 SystemExit
+                        raised = str(e)
+                    assert raised, f"判定段 {tool} 必须被 guard_terminated 拒"
+            finally:
+                runtime_mod.STORAGE_DIR = _old_storage
+        finally:
+            db_mod._DB = _old_db
+            if _old_env is None:
+                os.environ.pop("ANDROID_TEST_SESSION_ID", None)
+            else:
+                os.environ["ANDROID_TEST_SESSION_ID"] = _old_env
 
 
 def main() -> int:
