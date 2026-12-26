@@ -540,7 +540,7 @@
         - id: android-tools
           name: '@local/dsh-android-tools'
           config:
-            target: 'D:\dsh\share_v2\toolkit'
+            target: ''
             enabledTools:
               - android_env
               - android_read_file
@@ -962,7 +962,7 @@
         - id: android-tools
           name: '@local/dsh-android-tools'
           config:
-            target: 'D:\dsh\share_v2\toolkit'
+            target: ''
 
         # ── 压缩 ────────────────────────────────────────────────────────
         #
