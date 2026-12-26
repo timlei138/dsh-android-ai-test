@@ -288,6 +288,7 @@ def all_sessions(include: tuple[str, ...] | None = None,
     out = []
     for r in rows:
         r = dict(r)
+        r.pop("owner_token", None)  # ★ A1（2026-12-25）：列表 API 不带出执行者 token
         r["local_id"] = r.get("id")
         r["run_id"] = r.get("run_id") or ""
         # 录屏旗标不在这算：整表 2000 行逐行探测（目录 stat / 冷缓存 ffprobe）

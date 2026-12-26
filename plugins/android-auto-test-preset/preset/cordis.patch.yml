@@ -312,10 +312,12 @@
               如果上面「用例原文」是**用户直接贴的**、磁盘上没有对应 md，改用
               `<py> <tools>/session.py start --title "<标题>" --input "@<用例文件>" --device <serial> --package <包名>`（用 `--title`+`--input`，不传 `--case`）。
               `start` 的 stdout 有好几行 JSON（先 record_dir，再 `"sid"`，最后是带 expect_items / last_steps 的大对象），
-              取含 `"sid":N` 那行的 —— 取那个**整数 N** 当句柄。
-              **只取 N，不要把引号带上**：话术里写成 `handle=461`，不要写 `handle="461"`（参数不该有引号）。
-              这条用例的**每一次设备调用（act / observe / read / state / gesture / system）都带 handle=N**，
-              从 start 之后到 finish 为止，全程只用这一个。
+              取含 `"sid":N` 那行的 **`"handle"` 字段整串**（形如 `461:<owner_token>`，不是只有整数 N）当句柄。
+              **原样整串照抄、不带引号**：话术里写成 `handle=461:<owner_token>`，不要写 `handle="461:<owner_token>"`。
+              这条用例的**每一次设备调用（act / observe / read / state / gesture / system）都带 handle=该整串**，
+              `check` / `finish` / `facts` 也一样；从 start 之后到 finish 为止，全程只用这一个。
+              **属主校验**：只写 `handle=461`（不带 token）或被别人拿走 token，写操作会被明确拒绝 —— 句柄只在 start 那次 stdout 出现过，
+              你不是这条会话的执行者就不要接管它（包括主 Agent 自己）。
               **同一台设备上，这个 handle 就是你的排队号：拿着它期间不许再起第二个会话、不许并行跑第二条用例**
               （设备锁会拦，但拦下来那条就废了 —— 顺序排好，上一条 finish 完再 start 下一条）。
               句柄失效时工具会直接报错、不碰设备、不落证据（`handle_rejected`）：那说明**这个会话已经结束**
@@ -654,12 +656,14 @@
                             记录、步骤回放、`_steps.yaml`、通过率都按会话切分：一个会话塞两条，
                             两条的步骤会混进同一份回放，`_steps.yaml` 只落第一条，事后也没法按用例查历史。
                             
-                            ### 句柄：`start` 回的 sid，此后每次设备调用都要带上
+                            ### 句柄：`start` 回的 `sid:owner_token` 整串，此后每次设备调用都要带上
                             
-                            `session.py start` 会回一行 JSON，里面有 `"sid":N` —— 句柄就是那个**整数 N**
-                            （话术/命令行里写 `handle=461`，别把引号带上）。这个会话期间的**每一次设备调用**
-                            都带 `handle=N`（`android_act` / `android_observe` / `android_read` / `android_state` /
-                            `android_gesture` / `android_system`，以及授/撤权限时的 `android_perm`；手敲命令行就是 `--handle N`）。
+                            `session.py start` 会回一行 JSON，里面有 `"sid":N` 和 `"handle":"N:<owner_token>"`
+                            —— 句柄就是那个**整串 `N:<owner_token>`**（`owner_token` 是开会话那次 start 才生成的属主令牌）。
+                            这个会话期间的**每一次设备调用**以及 `check` / `finish` / `facts`
+                            都带 `handle=该整串`（`android_act` / `android_observe` / `android_read` / `android_state` /
+                            `android_gesture` / `android_system`，以及授/撤权限时的 `android_perm`；手敲命令行就是 `--handle N:<owner_token>`）。
+                            只写整数 sid 会被属主校验拒；token 只在 start 的 stdout 出现过，别处（list/webui/队列）都拿不到。
                             
                             **它管的是证据落谁家。** 归属只有一个来源：**库里的 `sessions.run_id`**。工具拿 sid 回库查两件事
                             —— **这个会话还开着吗**、**它自己的运行目录是哪个**；任一不成立就地报错 `handle_rejected`，

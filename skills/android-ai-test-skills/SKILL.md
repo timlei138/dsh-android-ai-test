@@ -130,9 +130,10 @@ description: Android 真机 GUI 测试。当用户给出测试用例（步骤+�
   `bash` / `zsh` 照上面的形状直接写；`powershell` 要加 `&`、续行用反引号等，
   写法见文末「Windows / PowerShell 写法」。不要把某一个平台的写法当成通用写法 ——
   zsh 里以 `&` 开头的行是解析错误（`parse error near '&'`），命令根本不会执行。
-- **`start` 的 stdout 不止一行**：先是 `{"record_dir":…}`，再是 `{"sid":N,"handle":"N"}`，
+- **`start` 的 stdout 不止一行**：先是 `{"record_dir":…}`，再是 `{"sid":N,"handle":"N:<owner_token>","owner_token":"…"}`，
   **最后一行才是带 `session_id` / `expect_items` / `last_steps` / `cold_start` 的大对象**。
-  句柄从含 `"sid"` 的那行取；只解析一行会取不到，**别因此重开一次 `start`**（会被「已有运行中的会话」拒）。
+  句柄从含 `"sid"` 的那行取（`handle` 字段整串照抄，别只取整数）；只解析一行会取不到，
+  **别因此重开一次 `start`**（会被「已有运行中的会话」拒）。
 
 **中文长文本别放命令行**，先写成 UTF-8 文件再用 `@文件` 传（`--input` / `--summary` / `--actual` 都支持）：
 
@@ -1066,18 +1067,25 @@ abandon 不覆盖已写的结论」）—— 所以先 finish 再想作废，来
 <py> <tools>/session.py abandon --id N --reason "作废：装机冒烟，不是用例"
 ```
 
-### ★ 归属句柄：`start` 回一个 sid，之后每次设备调用都带上 `handle=`
+### ★ 归属句柄：`start` 回的 `sid:owner_token` 整串，之后每次调用都原样带上 `handle=`
 
-`session.py start` 除了 `record_dir`，还会回一行 `{"sid":N,"handle":"N"}`。**这个 N 就是本次运行的归属句柄**：
+`session.py start` 除了 `record_dir`，还会回一行 `{"sid":N,"handle":"N:<owner_token>","owner_token":"…"}`。
+**这个 `N:<owner_token>` 整串就是本次运行的归属句柄**（2026-12-25 起加属主校验：光知道 sid 不够，
+必须是开会话那次 start 亲口告诉你的那一串）：
 从 start 之后到 finish 为止，每一次设备调用（`android_act` / `android_observe` / `android_read` /
-`android_state` / `android_gesture` / `android_system`，以及授/撤权限时的 `android_perm`）都带 `handle=N`（命令行工具就是 `--handle N`）。
+`android_state` / `android_gesture` / `android_system`，以及授/撤权限时的 `android_perm`）
+都**原样整串**带 `handle="N:<owner_token>"`（命令行工具就是 `--handle N:<owner_token>`；
+`check` / `finish` / `facts` 也一样）。**不要只写 sid**：那样会被属主校验拒（见下）。
 
-**为什么非要带**：证据归属只有一个来源 —— **库里的 `sessions.run_id`**。工具拿 sid 回库查两件事：
-**这个会话还开着吗**、**它自己的运行目录是哪个**；任一不成立就地报错 `handle_rejected`，
-**不碰设备、不落证据**。宁可一次调用白跑。不带句柄就没有这层保护：并发会话互顶、
-已中止的执行者继续截图，都会让帧静默写进别人的会话 —— 归属看着是对的，内容是别人的。
+**为什么非要带**：证据归属只有一个来源 —— **库里的 `sessions.run_id`**。工具拿 handle 里解析出的 sid 回库查三件事：
+**这个会话还开着吗**、**它自己的运行目录是哪个**、**token 是不是这条会话的**；任一不成立就地报错
+（`handle_rejected` / 属主校验拒绝），**不碰设备、不落证据**。宁可一次调用白跑。不带句柄就没有这层保护：
+并发会话互顶、已中止的执行者继续截图，都会让帧静默写进别人的会话 —— 归属看着是对的，内容是别人的。
+token 只在 `start` 的 stdout 出现过一次，别的地方（`session.py list`、webui、队列）都取不到，
+也就意味着**你不是这条会话的执行者就不要接管它**（包括主 Agent 自己）。
 
-**看到 `handle_rejected` 怎么办**：它的意思就是「这个会话已经结束」（被收尾 / 被作废 / 编号拿错）。
+**看到 `handle_rejected` / 「开了属主校验」怎么办**：前者意思是「这个会话已经结束」（被收尾 / 被作废 / 编号拿错），
+后者意思是「句柄不完整或 token 不对」。
 立刻停手把情况如实报回去 —— **不要换参数重试，更不要"去掉 handle 再试一次"绕过保护**，
 不带句柄的调用不受这层保护。要接着干就重新 `start` 拿新句柄。
 

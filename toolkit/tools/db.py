@@ -394,6 +394,11 @@ class SessionDB:
                          # ★ 异常标注（用户提案 2026-12-04）：结论四档不动，这一列把
                          #   "跑的过程中特殊情况"聚在会话级（跑中崩溃/结论翻转/人工 ack…）
                          "ALTER TABLE sessions ADD COLUMN anomalies TEXT NOT NULL DEFAULT '[]'",
+                         # ★ A1 会话属主（2026-12-24 #983 双写事故）：start 生成 owner_token，
+                         #   设备调用句柄须为 `sid:owner_token`。token 只经 start 的 stdout 流向
+                         #   开启它的那个进程 —— 只从库里/队列/日志"知道会话号"的进程，
+                         #   从此写不进这条会话（act/check/finish 全拒）。NULL=旧会话，不校验。
+                         "ALTER TABLE sessions ADD COLUMN owner_token TEXT",
         # ★ review BUG-5：previous_case_run 每次 check 都查一次，
         #   ORDER BY id DESC 在无索引时是全表扫描。用例数会话数上去后
         #   就能感知。两条部分索引（SQLite 不支持 IF NOT EXISTS 对索引
@@ -455,7 +460,8 @@ class SessionDB:
     # ── 写 ──────────────────────────────────────────────────────
     def start_session(self, title: str, user_input: str, device: str | None = None,
                       case_id: int | None = None, kind: str = "test",
-                      run_id: str | None = None) -> int:
+                      run_id: str | None = None,
+                      owner_token: str | None = None) -> int:
         """开一个会话。run_id 不传时自动取当前运行目录名。
 
         run_id 是单库的主隔离维度：同一个 uuid 下的会话（正常只有一个，
@@ -468,8 +474,9 @@ class SessionDB:
             run_id = rec.name if rec is not None else None
         cur = self._conn().execute(
             "INSERT INTO sessions (run_id, title, user_input, device, case_id,"
-            " kind, started_at) VALUES (?,?,?,?,?,?,?)",
-            (run_id, title, user_input, device, case_id, kind, self._now()))
+            " kind, started_at, owner_token) VALUES (?,?,?,?,?,?,?,?)",
+            (run_id, title, user_input, device, case_id, kind, self._now(),
+             owner_token))
         self._conn().commit()
         return cur.lastrowid
 
@@ -1783,6 +1790,10 @@ class SessionDB:
         # ⚠️ 证据可能被手工清理或误删 —— 那时按钮要置灰，而不是点进去才发现播不了。
         # 放在这里统一算（列表页要按行显示），避免前端为每条记录各发一次请求。
         for r in out:
+            # ★ A1（2026-12-25）：owner_token 是执行者私有句柄的一半，
+            #   展示/列表读路径一律不带出（设计注释声称「token 只经 start 的
+            #   stdout 流向执行者」——SELECT s.* 直接把它泄给了 list/webui）。
+            r.pop("owner_token", None)
             evs = self._conn().execute(
                 "SELECT evidence FROM events WHERE session_id=? AND evidence IS NOT NULL"
                 " AND evidence != '' LIMIT 50", (r["id"],)).fetchall()
@@ -1945,12 +1956,26 @@ class SessionDB:
             return None
         return row["device"] if row else None
 
+    def get_session_row(self, session_id: int) -> dict | None:
+        """轻量单行读取（**含** owner_token）：属主校验等内部路径专用。
+
+        ⚠️ 与 get_session 的分工：get_session 是**展示**读路径（webui/CLI
+        会把它序列化出去），自 2026-12-25 起剥掉 owner_token；需要 token 的
+        属主校验（session._sid_or_exit / common._set_handle_env）必须走本函数。
+        新增展示类读路径时同样不得把 owner_token 带出去。
+        """
+        row = self._conn().execute(
+            "SELECT * FROM sessions WHERE id=?", (session_id,)).fetchone()
+        return dict(row) if row else None
+
     def get_session(self, session_id: int) -> dict | None:
         row = self._conn().execute(
             "SELECT * FROM sessions WHERE id=?", (session_id,)).fetchone()
         if not row:
             return None
         s = dict(row)
+        # ★ A1（2026-12-25）：展示读路径不带 owner_token（校验走 get_session_row）
+        s.pop("owner_token", None)
         s["events"] = [dict(r) for r in self._conn().execute(
             "SELECT * FROM events WHERE session_id=? ORDER BY seq", (session_id,))]
         s["findings"] = [dict(r) for r in self._conn().execute(
@@ -1995,8 +2020,11 @@ class SessionDB:
         按 run_id 查出来（否则历史记录会"消失"）。调用方要判回放可用性，
         用 `run_dir_missing(run_id)`。
         """
-        return [dict(r) for r in self._conn().execute(
+        rows = [dict(r) for r in self._conn().execute(
             "SELECT * FROM sessions WHERE run_id=? ORDER BY id", (run_id,))]
+        for r in rows:
+            r.pop("owner_token", None)  # ★ A1：展示读路径不带 token
+        return rows
 
     def list_runs(self, limit: int = 200) -> list[dict]:
         """运行列表（按 run_id 聚合），新的在前。
