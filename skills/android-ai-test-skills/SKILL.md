@@ -130,10 +130,9 @@ description: Android 真机 GUI 测试。当用户给出测试用例（步骤+�
   `bash` / `zsh` 照上面的形状直接写；`powershell` 要加 `&`、续行用反引号等，
   写法见文末「Windows / PowerShell 写法」。不要把某一个平台的写法当成通用写法 ——
   zsh 里以 `&` 开头的行是解析错误（`parse error near '&'`），命令根本不会执行。
-- **`start` 的 stdout 不止一行**：先是 `{"record_dir":…}`，再是 `{"sid":N,"handle":"N:<owner_token>","owner_token":"…"}`，
+- **`start` 的 stdout 不止一行**：先是 `{"record_dir":…}`，再是 `{"sid":N,"handle":"N:owner_token",…}`，
   **最后一行才是带 `session_id` / `expect_items` / `last_steps` / `cold_start` 的大对象**。
-  句柄从含 `"sid"` 的那行取（`handle` 字段整串照抄，别只取整数）；只解析一行会取不到，
-  **别因此重开一次 `start`**（会被「已有运行中的会话」拒）。
+  句柄取含 `"sid"` 那行的 `handle` 字段**整串**；只解析一行会取不到，**别因此重开一次 `start`**（会被「已有运行中的会话」拒）。
 
 **中文长文本别放命令行**，先写成 UTF-8 文件再用 `@文件` 传（`--input` / `--summary` / `--actual` 都支持）：
 
@@ -167,23 +166,16 @@ description: Android 真机 GUI 测试。当用户给出测试用例（步骤+�
 android_act(action="tap", x=<x>, y=<y>, via="rid=<目标 rid>", why="点保存")
 ```
 
-**③ 落事实卡**（执行段逐条落 `facts`，见下面「两段式」节）：
-
-```
-<py> <tools>/session.py facts --handle <N:owner_token> --expect-id 1 --point "<第几步/哪个界面/哪个控件>" --observed "<这一帧实测原文>"
-```
-
-**④ 勾草稿**（`check` 一条一条勾，见下文；执行段的 `check` 只是草稿，`verdict_source=provisional`）：
+**③ 勾断言**（`check` 一条一条勾，见下文）：
 
 ```
 <py> <tools>/session.py check --handle <N:owner_token> --status PASS --expect-id 1 --actual "<这一帧看到什么>"
 ```
 
-**⑤ 收尾 / 判定**（两段式，详见下面「两段式」节）：
+**④ 收尾：**
 
 ```
-<py> <tools>/session.py finish --handle <N:owner_token> --status PASS --summary "<执行小结 + 设备当前状态>"    # 封包 → 返回 prompt → 进入判定段
-<py> <tools>/session.py finish --handle <N:owner_token> --judge --verdict-file <路径> --status PASS|FAIL|BLOCKED   # 判定段落终态
+<py> <tools>/session.py finish --handle <N:owner_token> --status FAIL --summary "<结论 + 设备当前状态>"
 ```
 
 > `<toolkit>` = 工具层根目录（`<tools>` 的上一级）；主 Agent 话术里的 `<target>` 是同一个目录，只是写法不同。
@@ -212,9 +204,9 @@ android_act(action="tap", x=<x>, y=<y>, via="rid=<目标 rid>", why="点保存")
 一条一派：你手上永远只有一条，不存在"开一个会话连跑几条"。
 
 ```
-① start  → 跑第 1 条 → facts 落卡 → check 勾草稿 → finish --status PASS → 判定段 finish --judge    ← 这条结束
-② start  → 跑第 2 条 → facts 落卡 → check 勾草稿 → finish --status PASS → 判定段 finish --judge    ← 再开一个新的
-③ start  → 跑第 3 条 → facts 落卡 → check 勾草稿 → finish --status PASS → 判定段 finish --judge
+① start  → 跑第 1 条 → check 逐条勾 → finish    ← 这条结束
+② start  → 跑第 2 条 → check 逐条勾 → finish    ← 再开一个新的
+③ start  → 跑第 3 条 → check 逐条勾 → finish
 ```
 
 设备状态怎么处理，**仍然由用例要求决定**（见「判据只有一条：用例要求了吗」）：
@@ -312,29 +304,6 @@ android_act(action="tap", x=<x>, y=<y>, via="rid=<目标 rid>", why="点保存")
 勾完一条，`check` 的返回里就带 `remaining` / `remaining_ids`（还剩哪几条）和 `hint`，
 照着它安排下一步即可 —— 全程没有「专门检查」这个动作。
 
-#### ⚠️ 第一步：先落事实卡，再勾草稿
-
-**`check` 写的是草稿，`facts` 写的是事实。** 判定段读不到屏幕，只读事实卡 ——
-一条预期没有事实卡，判定段就**不能**判它 PASS（只能 BLOCKED 打回让你补）。
-
-| 命令 | 写什么 | 谁写 |
-|---|---|---|
-| `facts` | 观察点 / 实测原文 / 是否没验到 / 当帧事件 | 执行段（你） |
-| `check` | 草稿结论（`verdict_source=provisional`） | 执行段（你） |
-| `finish --judge` | 终态结论（`verdict_source=judge`） | 判定段（同一个你） |
-
-一条预期一张卡：
-
-```
-<py> <tools>/session.py facts --handle <N:owner_token> --expect-id 3 --point "点保存后回到列表页，第 1 行" --observed "text=测试A1；开关=关"
-<py> <tools>/session.py facts --handle <N:owner_token> --expect-id 4 --missing --observed "列表页没有找到「导出」控件"     # 真没验到
-<py> <tools>/session.py facts --handle <N:owner_token> --list                                                          # 随时看落了哪些卡 + 覆盖摘要
-```
-
-- `--observed` 必填（`--missing` 时可省）：写**实测原文**（文案 / 开/关 / 颜色 / 条目数），不是结论。
-- 不传 `--event-id` 就自动绑「最新带证据的那一帧」，和 `check` 同一口径。
-- **没验到就 `--missing`**：覆盖缺口 ≠ 产品缺陷。没验到是 BLOCKED，验了不符才是 FAIL。
-
 #### ⚠️ 两次勾选之间必须真看一眼
 
 **连着打勾会被拒**（「自上一次勾选之后没有产生新的看/动事件」）。
@@ -363,7 +332,7 @@ android_act(action="tap", x=<x>, y=<y>, via="rid=<目标 rid>", why="点保存")
   ① 应用版本 / 设备 / 用例有没有变？② 有没有人修过这个点、有没有证据？
   ③ 如果什么都没变却"自己好了"，**优先怀疑上次或这次是假 PASS**，不要写一句"再试就好了"糊过去。
 - 理由会被工具原样写进 finding note（带 `【翻转自检】`），`finish` 再写进 summary 和 `_steps.yaml`；
-  记录会带上 `verdict_flip` 异常标注，之后复核时能按它筛出来。
+  WebUI 上这条记录会显示「PASS ⚠反转」黄标，可单独筛选出来复核。
 - **BLOCKED → PASS** 是软提醒：不写 `--reversal-why` 也放行，但同样带标记；
   仍建议写明上次为什么没验成、这次怎么验成了。
 - ERROR → PASS、PASS → PASS 不需要这一步（首次跑、重复通过都不算翻转）。
@@ -637,8 +606,6 @@ android_read_file(card="<包名>", section=["<小节1>", "<小节2>"])
 
 ### 🔴 核心纪律：**一次看全，判完就走，不回头**
 
-**一次发两个工具**（给慢模型省往返）：拿坐标的 `android_observe` 后紧跟的 `android_act`（`android_observe` 的 next 里已经有坐标，不用再等一轮），以及一个动作后紧跟的 `android_observe`，都可以放在同一条消息里并行发出。参数互不依赖才并行；判定类（`check` / `facts`）仍要先看到结果再发。
-
 你是个测试员，不是逐条打卡的机器。**站在一屏前面，扫一眼，能判的全判掉。**
 
 **最常见的浪费**：同一块屏幕反复扫 4-5 次、跨十分钟，而答案最初那一屏就给了。
@@ -819,7 +786,7 @@ android_vision(image="<上一次 act/observe 返回的 evidence.png>",
 
 - `image` 直接抄 `android_act` / `android_observe` 返回里的 `evidence.png`，**不要自己找路径、也不要问主 Agent 要**。
 - `prompt` 必须**具体、可判**（「有没有加号图标」→ 答有/没有），不要开放描述（「描述这个界面」）—— 开放题会让模型回长文，又慢又容易被截断。
-- 它返回 `{text, usage, hint}`。**空回答 ≠ 画面里没有**：工具会自己报失败并提示加大 `max_tokens`（默认 4000）或把问题问短，别把空白当成否定证据。
+- 它返回 `{text, usage, hint}`。**空回答 ≠ 画面里没有**：工具会自己报失败并提示加大 `max_tokens`（默认 2000）或把问题问短，别把空白当成否定证据。
 - 它只是辅助判据，PASS/FAIL 结论仍要结合 nodes / OCR 证据。
 
 > **布局类结论要双证**（重叠 / 遮挡 / 截断 / 错位 / 挤压 / 自适应）：
@@ -976,7 +943,7 @@ android_system(action="rotate", to="landscape")   # 切横竖屏，返回切换�
 
 > **本节是四档结论（PASS / FAIL / BLOCKED / ERROR）的唯一出处。** 主 Agent 和执行者的 persona、
 > 上面「遇阻」「预期一条没验到」等节都**引用这里**，不再各写一份。每条预期的结论在 `check` / `finding`
-> 时就按这里的口径写；**整条用例的会话结论**才在 `finish` 时写（两段式下：执行段 `finish --status PASS` 只封包，终态由判定段 `finish --judge` 写，见「两段式」节）。
+> 时就按这里的口径写；**整条用例的会话结论**才在 `finish` 时写。
 
 `running` 是**中间态**，不是结论；结论只有四种：
 
@@ -992,7 +959,7 @@ android_system(action="rotate", to="landscape")   # 切横竖屏，返回切换�
   记 FAIL（有清单用 `check`，没有用 `finding`）并 `finish --status FAIL` 收尾
 - 其它进程崩溃 → 不打断执行，**也不改结论**：用例按其预期判定（预期全过就是 PASS）。
   工具已自动落 crash.log + crash 事件，`finish` 会把崩溃汇进 `anomalies` 异常标注
-  （记录的 `anomalies` 字段里能查到），你在 summary 写一行崩的进程与现象即可
+  （列表/详情页有徽章），你在 summary 写一行崩的进程与现象即可
 - `anomalies` 不止崩溃一类：`pass_with_crash`（其它进程崩但结论 PASS）/ `fail_with_crash` /
   `verdict_flip`（上次 FAIL 这次 PASS）/ `ack_override`（崩溃词被人工确认）/ `tool_retry`（同目标
   重试过多）/ `llm_error`。徽章 = 「结论成立，但有值得复查的背景」，不是第五种结论
@@ -1002,20 +969,17 @@ android_system(action="rotate", to="landscape")   # 切横竖屏，返回切换�
 
 "部分符合"也是 FAIL —— 在 actual 里写清哪条符合、哪条不符即可。
 
-**三条律（执行段落事实/草稿、判定段逐条定案，判定全靠你，工具不做语义检查）：**
+**三条律（判定一次定案，判定全靠你，工具不做语义检查）：**
 
 1. **判据只有预期原文。** 禁「功能等价」：预期要的文案/数值与实际不一致，就是不符 ——
    不是「等价实现」。actual 里写「与预期不同 / 实际文案是 X」时，结论不能是 PASS
    （除非预期原文本身就要求它不出现）。**认为用例预期本身写错了？那是用例问题，
    报回主 Agent 修用例 —— 不许自己放宽标准给 PASS。**
 2. **三态确定：** 符合 → PASS；不符 → FAIL；验不了 → BLOCKED。没有第四种「基本符合」。
-3. **判定分两段：执行段只落事实，判定段才定案。** check / finding 写下的结论只是**草稿**
-   （`verdict_source=provisional`），随时可改；终态由 `finish --judge` 以判官逐条结论机械派生
-   写入（任一 FAIL→FAIL；无 FAIL 有 BLOCKED→BLOCKED；否则 PASS），`finish --status PASS`
-   封包之后不再改动。执行段里，预期里的具体值/文案要亲手核对、把实测值原样写进 observed /
-   actual；证明不了就不给 PASS（`missing` 卡 / 缺口按 BLOCKED 口径交给判官）。
-   **要补卡或改结论，只能 `finish --back` 解封回执行段**，补完重新 `finish --status PASS` 封包再判；
-   判定段里**不许**再下设备（写操作一律拒收）。**FAIL 是正常结果，不扣分**，圆话才是事故。
+3. **判定一次定案。** 判定发生在 check 的当下：按预期原文现场判，判完不再改动。
+   你手上已有 case 预期原文和当帧现实，判断本身就够了。举证是你的纪律：
+   预期里的具体值/文案要亲手核对、把实测值写进 actual；证明不了就不给 PASS。
+   **FAIL 是正常结果，不扣分**，圆话才是事故。
 
 > 典型错判：actual 明写「全页未出现预期要的文案，实际文案是另一个」，却以
 > 「功能入口存在，仅文案不同」勾 PASS，差异只写进 summary 散文。
@@ -1070,25 +1034,20 @@ abandon 不覆盖已写的结论」）—— 所以先 finish 再想作废，来
 <py> <tools>/session.py abandon --id N --reason "作废：装机冒烟，不是用例"
 ```
 
-### ★ 归属句柄：`start` 回的 `sid:owner_token` 整串，之后每次调用都原样带上 `handle=`
+### ★ 归属句柄：`start` 回一个 `handle`，之后每次设备调用都带上
 
-`session.py start` 除了 `record_dir`，还会回一行 `{"sid":N,"handle":"N:<owner_token>","owner_token":"…"}`。
-**这个 `N:<owner_token>` 整串就是本次运行的归属句柄**（2026-12-25 起加属主校验：光知道 sid 不够，
-必须是开会话那次 start 亲口告诉你的那一串）：
+`session.py start` 除了 `record_dir`，还会回一行 `{"sid":N,"handle":"N:owner_token",…}`。**`handle` 字段整串就是本次运行的归属句柄**，
+原样照抄：带属主 token 的会话会拒绝只写数字的句柄。
 从 start 之后到 finish 为止，每一次设备调用（`android_act` / `android_observe` / `android_read` /
-`android_state` / `android_gesture` / `android_system`，以及授/撤权限时的 `android_perm`）
-都**原样整串**带 `handle="N:<owner_token>"`（命令行工具就是 `--handle N:<owner_token>`；
-`check` / `finish` / `facts` 也一样）。**不要只写 sid**：那样会被属主校验拒（见下）。
+`android_state` / `android_gesture` / `android_system`，以及授/撤权限时的 `android_perm`）都带它；
+命令行的 `check` / `finding` / `findings-batch` / `finish` 带 `--handle <N:owner_token>`。
 
-**为什么非要带**：证据归属只有一个来源 —— **库里的 `sessions.run_id`**。工具拿 handle 里解析出的 sid 回库查三件事：
-**这个会话还开着吗**、**它自己的运行目录是哪个**、**token 是不是这条会话的**；任一不成立就地报错
-（`handle_rejected` / 属主校验拒绝），**不碰设备、不落证据**。宁可一次调用白跑。不带句柄就没有这层保护：
-并发会话互顶、已中止的执行者继续截图，都会让帧静默写进别人的会话 —— 归属看着是对的，内容是别人的。
-token 只在 `start` 的 stdout 出现过一次，别的地方（`session.py list`、队列）都取不到，
-也就意味着**你不是这条会话的执行者就不要接管它**（包括主 Agent 自己）。
+**为什么非要带**：证据归属只有一个来源 —— **库里的 `sessions.run_id`**。工具拿 sid 回库查两件事：
+**这个会话还开着吗**、**它自己的运行目录是哪个**；任一不成立就地报错 `handle_rejected`，
+**不碰设备、不落证据**。宁可一次调用白跑。不带句柄就没有这层保护：并发会话互顶、
+已中止的执行者继续截图，都会让帧静默写进别人的会话 —— 归属看着是对的，内容是别人的。
 
-**看到 `handle_rejected` / 「开了属主校验」怎么办**：前者意思是「这个会话已经结束」（被收尾 / 被作废 / 编号拿错），
-后者意思是「句柄不完整或 token 不对」。
+**看到 `handle_rejected` 怎么办**：它的意思就是「这个会话已经结束」（被收尾 / 被作废 / 编号拿错）。
 立刻停手把情况如实报回去 —— **不要换参数重试，更不要"去掉 handle 再试一次"绕过保护**，
 不带句柄的调用不受这层保护。要接着干就重新 `start` 拿新句柄。
 
@@ -1105,7 +1064,7 @@ token 只在 `start` 的 stdout 出现过一次，别的地方（`session.py lis
 <py> <tools>/session.py start --title "验证 xx 是否生效" --input "@<说明文件>" --package <包名> --diag
 ```
 
-加上之后：**不计入正式用例统计（会话标 `kind=diag`）、不导出 `_steps.yaml`**，
+加上之后：**不进「测试记录」、不计入仪表盘成功率、不导出 `_steps.yaml`**，
 收尾照样用 `finish`（结论该写还是写，只是不混进用例通过率）。
 
 | 这次跑动是… | 怎么开 |
@@ -1216,39 +1175,6 @@ token 只在 `start` 的 stdout 出现过一次，别的地方（`session.py lis
   只有静置后仍在的才算稳定态问题。
 - 区分方法：同一操作后看两帧 —— 动作后即抓一帧、静置 2~3 秒后再抓一帧；
   两帧不一致按过渡残影处理，**以静置帧为判定基准**，视图树坐标核对也用静置帧。
-
-### ★ 两段式：执行段落事实卡 → 判定段只读事实包落终态
-
-同一个会话、同一个你，**两段**：
-
-| 段 | 你能做什么 | 结束方式 |
-|---|---|---|
-| 执行段（stage=execute） | 动设备、`facts` / `facts-batch` 落卡、`check` 勾草稿、`finding` | `finish --status PASS` → **封包进判定段**（PASS 不再直接落终态；覆盖有缺口会被拒收、留在执行段）；FAIL / BLOCKED 照旧直接落终态 |
-| 判定段（stage=judge） | **只读**：读 prompt / `judge_pack.json` / `facts --list`；`act` / `check` / `facts` / `finding` 写操作一律被拒 | `finish --judge --verdict-file <路径> --status PASS\|FAIL\|BLOCKED`（JSON 先写进文件，写法见封包返回的 `prompt`）落终态 |
-
-```
-执行段：start → 跑 → facts 落卡（一条预期一张）→ facts --list 看缺口 → 补齐 / check 勾草稿 → finish --status PASS
-判定段：finish --status PASS 的返回里 prompt 逐条列了预期 × 事实卡 × 证据路径
-       → 逐条判定 → finish --judge --verdict-file <路径> --status PASS|FAIL|BLOCKED
-```
-
-**判定段只按封好的事实包判，不再碰设备。** 怎么判（三类判据 / 逐条 JSON 结构 / 引用格式）
-**以 `finish --status PASS` 返回的 `prompt` 为准** —— 那是工具现场生成的，这里不复述；
-事实包同时落在 `judge_pack.json`（有 run 目录在 `storage/run_history/<run_id>/`，否则
-`storage/sessions/<sid>/`），与返回内联同源；`missing=1` 的卡是覆盖缺口（没验到），不是产品缺陷。
-
-- **判定段里不带 `--judge` 的 finish 一律拒收**（rc=3、不落终态、判定段保持）：不带 `--judge`
-  不再有「按草稿自动收尾」的旁路，判 PASS 只能靠 `--judge` + 逐条 JSON。
-- **`--verdicts` 校验不过**（缺条 / PASS 引了 missing 卡或没引卡 / FAIL·BLOCKED 缺 why /
-  跨条引用）→ rc=3 拒收、不落终态、判定段保持，返回 `need_evidence` 逐条点名；结论本身要改就
-  补齐 JSON 再交一次。
-- **要补卡 / 重测**：`finish --back` 解封回执行段补卡后重新 `finish --status PASS` 封包、
-  重新判（一次会话最多 5 次 `--back`，第 6 次拒收）。
-- **判 BLOCKED**：缺卡 / `missing` 卡（没验到）的那几条在逐条 JSON 里写 `"v":"BLOCKED"` + `why`，
-  其余照判；缺口不拦 BLOCKED，只拦全 PASS。
-- 不要硬凑 PASS：PASS 只在卡齐、observed 站得住时给。
-- `report` 每条结论带 `note` / `verdict_source`（`provisional` = 执行段草稿；`judge` = 判定段落定案；
-  `agent` = 非两段式直接收尾 / 旧记录）；会话项带 `facts` 与 `coverage`。
 
 ## 知识卡：只读，写不了
 

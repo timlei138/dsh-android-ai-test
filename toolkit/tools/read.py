@@ -46,8 +46,6 @@ def main() -> None:
     # 那是复核证据，不是对已终止会话继续操作。
     if not args.image:
         guard_terminated("read")
-        from guard import session_stage_guard
-        session_stage_guard("read", read_only=True)
         try:
             d = connect(args.serial)
         except Exception as e:  # noqa: BLE001

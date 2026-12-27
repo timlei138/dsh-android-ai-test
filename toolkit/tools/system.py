@@ -447,9 +447,6 @@ def main() -> None:
     args = p.parse_args()
 
     guard_terminated(f"system {args.action}")   # 会话已因崩溃终止 → 拒绝执行
-    from guard import session_stage_guard
-    session_stage_guard(f"system {args.action}",
-                        read_only=args.action in ("notifications", "quick_settings", "close_shade"))
 
     try:
         d = connect(args.serial)

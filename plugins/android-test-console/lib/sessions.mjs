@@ -110,6 +110,15 @@ export function runHasVideo(dirs, runId, light = false) {
   return answer;
 }
 
+/**
+ * sessions 行对外前唯一的出口处理：owner_token 是执行者的属主凭证，
+ * 只经 `session.py start` 的输出下发，任何读接口都不带出（与 db.py 同口径）。
+ */
+function publicRow(row) {
+  const { owner_token: _secret, ...rest } = row;
+  return rest;
+}
+
 // ── 列表 ─────────────────────────────────────────────────────────────
 
 /** 全部会话列表（单库直查；webui.py all_sessions 的移植，路由未直接使用，供对照/兼容）。 */
@@ -133,7 +142,7 @@ export function allSessions(dirs, { include = null, kind = "test", statuses = nu
     [],
   );
   let out = rows.map((r) => ({
-    ...r,
+    ...publicRow(r),
     local_id: r.id,
     run_id: r.run_id || "",
     has_video: false,
@@ -242,7 +251,7 @@ export function sessionsPage(dirs, opts = {}) {
           : db.prepare(sel).all(...prm);
       const out = [];
       for (const r of rows) {
-        const row = { ...r };
+        const row = publicRow(r);
         row.local_id = row.id;
         row.run_id = row.run_id || "";
         row.anomalies = parseAnomalies(row.anomalies);
@@ -281,7 +290,7 @@ export function sessionDetail(dirs, sid, _includeEvents = true) {
     (db) => {
       const row = queryGet(db, "SELECT * FROM sessions WHERE id=?", [localId]);
       if (!row) return null;
-      const s = { ...row };
+      const s = publicRow(row);
       s.events = queryAll(db, "SELECT * FROM events WHERE session_id=? ORDER BY seq", [localId]);
       s.findings = queryAll(db, "SELECT * FROM findings WHERE session_id=? ORDER BY id", [localId]);
       const byId = new Map(s.events.map((e) => [e.id, e]));

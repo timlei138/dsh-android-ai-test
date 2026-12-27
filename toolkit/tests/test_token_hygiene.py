@@ -137,37 +137,6 @@ good = _cli(session, ["session.py", "check", "--id", str(sid), "--handle", handl
 check("对 token 过属主闸（拦在「无事件」这道后续闸）",
       "先 observe" in good or "没有任何事件" in good, good[:120])
 
-# ── 2b) 两段式 facts 子命令同样认整串句柄（2026-12-26 回归：--handle 仍是 type=int 的漏改） ──
-import argparse  # noqa: E402
-# facts --handle 必须是字符串型（sid:owner_token 整串），不是 int N
-_old_argv = sys.argv
-sys.argv = ["session.py", "facts", "--handle", handle, "--expect-id", "1",
-            "--point", "x", "--observed", "y"]
-_parse_err = None
-try:
-    import contextlib as _cl
-    with _cl.redirect_stderr(io.StringIO()), _cl.redirect_stdout(io.StringIO()):
-        session.main()
-except SystemExit as ex:
-    _parse_err = str(ex)
-except Exception as ex:  # noqa: BLE001
-    _parse_err = f"{type(ex).__name__}: {ex}"
-finally:
-    sys.argv = _old_argv
-check("facts 子命令接受整串 handle（不报 invalid int value）",
-      _parse_err is None or "invalid int value" not in _parse_err, _parse_err or "")
-_rc_facts_bad = _cli(session, ["session.py", "facts", "--id", str(sid), "--handle",
-                               f"{sid}:{'0' * len(token)}", "--expect-id", "1",
-                               "--point", "x", "--observed", "y"])
-check("facts 错 token 被属主校验拒", "属主" in _rc_facts_bad, _rc_facts_bad[:120])
-_rc_facts_bare = _cli(session, ["session.py", "facts", "--id", str(sid), "--handle", str(sid),
-                                "--expect-id", "1", "--point", "x", "--observed", "y"])
-check("facts 只给裸 sid（无 token）被属主校验拒", "属主" in _rc_facts_bare, _rc_facts_bare[:120])
-_rc_facts_list = _cli(session, ["session.py", "facts", "--list", "--handle", handle])
-check("facts --list 带整串 handle 只读可读（不报属主/invalid int）",
-      "属主" not in _rc_facts_list and "invalid int" not in _rc_facts_list
-      and '"ok":true' in _rc_facts_list, _rc_facts_list[:160])
-
 # ── 3) 设备调用侧（common._set_handle_env）同样不受剥离影响 ──
 err = None
 try:

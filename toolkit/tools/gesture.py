@@ -205,8 +205,6 @@ def main() -> None:
     if args.perm_action is not None or args.perm is not None:
         fail("gesture 不接受权限处理参数", rejected=True)
     guard_terminated(f"gesture {args.action}")
-    from guard import session_stage_guard
-    session_stage_guard(f"gesture {args.action}")
     try:
         device = connect(args.serial)
     except Exception as error:

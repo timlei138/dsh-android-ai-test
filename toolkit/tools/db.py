@@ -314,30 +314,8 @@ CREATE TABLE IF NOT EXISTS finding_events(
   event_id INTEGER NOT NULL REFERENCES events(id),
   PRIMARY KEY(finding_id, event_id)
 );
-CREATE TABLE IF NOT EXISTS facts(
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  session_id INTEGER NOT NULL REFERENCES sessions(id),
-  expect_id INTEGER NOT NULL,
-  point TEXT,
-  observed TEXT,
-  missing INTEGER DEFAULT 0,
-  note TEXT,
-  event_id INTEGER REFERENCES events(id),
-  created_at TEXT
-);
 CREATE INDEX IF NOT EXISTS idx_events_session ON events(session_id, seq);
 CREATE INDEX IF NOT EXISTS idx_findings_session ON findings(session_id);
-CREATE INDEX IF NOT EXISTS idx_facts_session ON facts(session_id, expect_id);
--- C-2（2026-12-26）：旧 auto 旁路落终态时留下的「包指纹 + 逐条结论」快照。
--- 判官封包落终态前对照：同一份事实包里同一条预期还是同一个结论 → 不许
--- 「打回重判后原样再判成一样」。删会话/清库时随行删除（无外键约束）。
-CREATE TABLE IF NOT EXISTS auto_snapshot(
-  session_id INTEGER PRIMARY KEY REFERENCES sessions(id),
-  pack_sha TEXT,
-  verdicts TEXT,
-  auto_status TEXT,
-  created_at TEXT
-);
 CREATE INDEX IF NOT EXISTS idx_sessions_kind ON sessions(kind);
 """
 
@@ -426,25 +404,11 @@ class SessionDB:
                          # ★ 判定来源：这条 finding 的结论是谁下的
                          #   agent = 执行者填的（历史全部数据 + 现在的 check）
                          #   tool  = 工具按规则推导出来的
-                         "ALTER TABLE findings ADD COLUMN verdict_source TEXT",
-                         # ★ 两段式（2026-12-25）：会话处在执行段还是判定段。
-                         #   只在 finish 流程里用；旧会话默认 execute。
-                         "ALTER TABLE sessions ADD COLUMN stage TEXT NOT NULL DEFAULT 'execute'",
-                         # 事实包封包标记：finish --status PASS 时置 1，
-                         # 判官打回（缺卡/missing）时 unseal 清回 0。
-                         "ALTER TABLE sessions ADD COLUMN facts_sealed INTEGER DEFAULT 0",
-                         "ALTER TABLE sessions ADD COLUMN facts_sealed_at TEXT"):
+                         "ALTER TABLE findings ADD COLUMN verdict_source TEXT"):
                 try:
                     conn.execute(stmt)
                 except sqlite3.OperationalError:
                     pass
-            # ★ 旧数据回填 stage：ALTER 的 DEFAULT 只对**新行**生效，老行是 NULL。
-            #   幂等：只补 NULL 的行（用户裁决：不另建表、不回填 facts）。
-            try:
-                conn.execute(
-                    "UPDATE sessions SET stage='execute' WHERE stage IS NULL")
-            except sqlite3.OperationalError:
-                pass
             # 旧数据回填：历史 findings 的结论一律是执行者下的（工具没下过）。
             # 幂等：只补 NULL 的行，已有值的不动。
             try:
@@ -715,17 +679,7 @@ class SessionDB:
 
     def finish_session(self, session_id: int, status: str, summary: str = "",
                        package: str | None = None,
-                       reversal_from: str | None = None,
-                       verdicts: list | None = None) -> bool:
-        """落终态 —— **唯一**的终态转移，终态不变量全在这一个事务里保证：
-
-        · stage='execute'、事实包解封（收尾后的会话不存在「还在判定段」）；
-        · 不残留 provisional 草稿（判官定案 → judge，否则 → agent）；
-        · `verdicts`（判定段逐条结论，字段见 `_write_verdict`）与会话结论同生共死：
-          终态门禁不过就整体回滚，findings 一行都不改。
-
-        任何新增的收尾路径只要调它就自动满足以上三条，不需要自己复位。
-        """
+                       reversal_from: str | None = None) -> bool:
         if status not in STATUSES:
             raise ValueError(f"Invalid session status: {status}")
         conn = self._conn()
@@ -734,11 +688,6 @@ class SessionDB:
             row = conn.execute("SELECT * FROM sessions WHERE id=?", (session_id,)).fetchone()
             if not row or row["status"] not in INTERIM:
                 raise ValueError("Finish requires an existing unfinished session")
-            if verdicts:
-                for item in verdicts:
-                    self._write_verdict(conn, session_id, **item)
-                conn.execute("UPDATE findings SET verdict_source='judge'"
-                             " WHERE session_id=?", (session_id,))
             findings = conn.execute("SELECT * FROM findings WHERE session_id=?", (session_id,)).fetchall()
             statuses = {finding["status"] for finding in findings}
             # ★ 崩溃口径（2026-12-04 修订）：终态（terminated）只由 target/related
@@ -785,12 +734,6 @@ class SessionDB:
                 " package=COALESCE(?, package),"
                 " reversal_from=COALESCE(?, reversal_from) WHERE id=?",
                 (status, summary, self._now(), package, reversal_from, session_id))
-            conn.execute(
-                "UPDATE sessions SET stage='execute', facts_sealed=0,"
-                " facts_sealed_at=NULL WHERE id=?", (session_id,))
-            conn.execute(
-                "UPDATE findings SET verdict_source='agent' WHERE session_id=?"
-                " AND verdict_source='provisional'", (session_id,))
             conn.commit()
             return True
         except (sqlite3.Error, ValueError, OSError):
@@ -858,74 +801,7 @@ class SessionDB:
             " WHERE session_id=? AND expect_id IS NOT NULL ORDER BY id",
             (out["id"],)).fetchall()
         out["findings"] = [dict(f) for f in fs]
-        # C-2：上一次是否走过 auto 旁路（verdict_source=auto / auto_snapshot 有行）
-        try:
-            _snap = conn.execute(
-                "SELECT pack_sha, verdicts, auto_status, created_at FROM auto_snapshot"
-                " WHERE session_id=?", (out["id"],)).fetchone()
-        except sqlite3.OperationalError:
-            _snap = None
-        if _snap:
-            try:
-                _vs = json.loads(_snap["verdicts"] or "{}")
-            except (ValueError, TypeError):
-                _vs = {}
-            out["prev_auto"] = {"pack_sha": _snap["pack_sha"],
-                                "verdicts": _vs,
-                                "auto_status": _snap["auto_status"],
-                                "created_at": _snap["created_at"],
-                                "is_auto": True}
-        else:
-            _sources = conn.execute(
-                "SELECT DISTINCT COALESCE(verdict_source,'agent') AS s FROM findings"
-                " WHERE session_id=?", (out["id"],)).fetchall()
-            _srcs = {r["s"] for r in _sources}
-            if _srcs == {"auto"}:
-                out["prev_auto"] = {"pack_sha": "", "verdicts": {},
-                                    "auto_status": out.get("status"),
-                                    "created_at": "", "is_auto": True}
         return out
-
-    def save_auto_snapshot(self, session_id: int, pack_sha: str,
-                           verdicts: dict | None, auto_status: str) -> None:
-        """C-2：记录 auto 旁路落终态时的「事实包指纹 + 逐条结论」。
-
-        `pack_sha` 传空（None / ''）表示「不知道该会话的包指纹」—— 旧版
-        （2026-12-26 C-2 之前、或 auto 旁路会话根本没封包）的旁路落终态**客观上
-        算不出**包指纹。空指纹与真实 sha256 永不相同，`_auto_merge_reject` 据此
-        走「旧版无指纹 → 保守左倾」分支（不许用判官封包打同一张脸）。注意不能把
-        「不知道」写成某个看起来像指纹的假值，否则该分支静默失效、合并铁律漏放。
-
-        包指纹 = 该会话 facts 的 [(id, expect_id, missing, observed, point, event_id)]
-        的 sha256（见 session.py `_facts_pack_sha`）。判官封包落终态前对照同一
-        用例上一次的这份快照：指纹相同且结论仍相同 → 拒（打回后原样再判）。
-        """
-        conn = self._conn()
-        conn.execute(
-            "INSERT INTO auto_snapshot (session_id, pack_sha, verdicts,"
-            " auto_status, created_at) VALUES (?,?,?,?,?)"
-            " ON CONFLICT(session_id) DO UPDATE SET pack_sha=excluded.pack_sha,"
-            " verdicts=excluded.verdicts, auto_status=excluded.auto_status,"
-            " created_at=excluded.created_at",
-            (session_id, pack_sha if pack_sha else "",
-             json.dumps(verdicts or {}, ensure_ascii=False),
-             auto_status or "", self._now()))
-        conn.commit()
-
-    def has_auto_snapshot(self, session_id: int) -> bool:
-        """该会话是否曾走过 auto 旁路（旧版本落终态时只改了 verdict_source=auto）。"""
-        conn = self._conn()
-        try:
-            r = conn.execute("SELECT 1 FROM auto_snapshot WHERE session_id=?",
-                             (session_id,)).fetchone()
-            if r:
-                return True
-        except sqlite3.OperationalError:
-            return False
-        rows = conn.execute(
-            "SELECT DISTINCT COALESCE(verdict_source,'agent') AS s FROM findings"
-            " WHERE session_id=?", (session_id,)).fetchall()
-        return {r["s"] for r in rows} == {"auto"}
 
     # ── 异常标注（2026-12-04 用户提案）──────────────────────────────
     def set_anomalies(self, session_id: int, items: list) -> None:
@@ -947,210 +823,6 @@ class SessionDB:
         except (ValueError, TypeError):
             return []
         return v if isinstance(v, list) else []
-
-    # ── 两段式：事实卡（facts）与阶段（stage）─────────────────────
-    # ★ 2026-12-25 用户提案「执行/判定两段式 + 事实卡落盘」：
-    #   执行段只落「事实卡」（观察点 / 实测原文 / 是否没验到 / 绑带证据的当帧事件），
-    #   不下结论；finish --status PASS 时封包进判定段，同一 Agent 第二阶段只读
-    #   事实包逐条判，再 finish --judge 落终态。
-    #   本层只做**结构性**校验（id 合法 / 事件有证据 / missing 标记），
-    #   不对 observed 文字做任何语义正则 —— 判定纪律归 SKILL。
-    def add_fact(self, session_id: int, expect_id: int, observed: str = "",
-                 point: str = "", missing: bool = False, note: str = "",
-                 event_id: int | None = None) -> int:
-        """落一条事实卡，返回 fact id。
-
-        校验（结构性，全部抛 ValueError，由 session.py 转成 ok:false + 非 0 退出）：
-          · 会话存在且未收尾；
-          · 不在判定段（stage='judge'）—— 那时事实包已封，只读；
-          · expect_id 是正整数；
-          · observed 或 missing=True 至少其一（missing 时 observed 可空/写原因）；
-          · event_id 必须是本会话**带证据**的事件（与 check 门禁同口径：
-            evidence 非空且文件在）；未给时取该会话最新带证据事件。
-        """
-        conn = self._conn()
-        if not isinstance(expect_id, int) or isinstance(expect_id, bool) or expect_id < 1:
-            raise ValueError(f"expect_id 必须是正整数，收到 {expect_id!r}")
-        if not missing and not (observed or "").strip():
-            raise ValueError("事实卡要 observed（实测原文）；真没验到就用 --missing 并写原因")
-        with conn:
-            row = conn.execute("SELECT status, stage FROM sessions WHERE id=?",
-                               (session_id,)).fetchone()
-            if not row or row["status"] not in INTERIM:
-                raise ValueError("Facts require an existing unfinished session")
-            if (row["stage"] or "execute") == "judge":
-                raise ValueError(
-                    "会话已在判定段（stage='judge'）：事实包已封、只读 —— "
-                    "写 facts 被拒；用 `facts --list` 读事实包，finish --judge 提交判定")
-            if event_id is None:
-                ev = conn.execute(
-                    "SELECT id FROM events WHERE session_id=? AND evidence IS NOT NULL"
-                    " AND evidence != '' ORDER BY seq DESC, id DESC LIMIT 1",
-                    (session_id,)).fetchone()
-                if not ev:
-                    raise ValueError(
-                        "本会话还没有任何带证据的事件（截图/视图树）—— "
-                        "先带证据 observe 或 act 一步再落事实卡")
-                event_id = ev["id"]
-            self._validate_evidence(conn, session_id, event_id)
-            cur = conn.execute(
-                "INSERT INTO facts (session_id, expect_id, point, observed, missing,"
-                " note, event_id, created_at) VALUES (?,?,?,?,?,?,?,?)",
-                (session_id, expect_id, point or "", observed or "",
-                 1 if missing else 0, note or "", event_id, self._now()))
-            return cur.lastrowid
-
-    def facts_of(self, session_id: int, expect_id: int | None = None) -> list:
-        """该会话已落的事实卡（按 id 升序）；expect_id 给了就只看那条预期。"""
-        conn = self._conn()
-        try:
-            if expect_id is None:
-                rows = conn.execute(
-                    "SELECT id, session_id, expect_id, point, observed, missing,"
-                    " note, event_id, created_at FROM facts WHERE session_id=?"
-                    " ORDER BY id", (session_id,)).fetchall()
-            else:
-                rows = conn.execute(
-                    "SELECT id, session_id, expect_id, point, observed, missing,"
-                    " note, event_id, created_at FROM facts WHERE session_id=?"
-                    " AND expect_id=? ORDER BY id", (session_id, expect_id)).fetchall()
-        except sqlite3.OperationalError:
-            # 老库没跑过迁移（只读副本/并发旧进程）：当作"没有事实卡"，不崩。
-            return []
-        out = []
-        for r in rows:
-            d = dict(r)
-            d["missing"] = 1 if d.get("missing") else 0
-            out.append(d)
-        return out
-
-    def enter_judge_stage(self, session_id: int) -> None:
-        """执行段 → 判定段：封事实包与切阶段是一次写入。只对 running 会话生效。"""
-        conn = self._conn()
-        with conn:
-            conn.execute(
-                "UPDATE sessions SET stage='judge', facts_sealed=1, facts_sealed_at=?"
-                " WHERE id=? AND status='running'", (self._now(), session_id))
-
-    def leave_judge_stage(self, session_id: int) -> None:
-        """判定段 → 执行段（--back）：解封与切阶段是一次写入。幂等。"""
-        conn = self._conn()
-        with conn:
-            conn.execute(
-                "UPDATE sessions SET stage='execute', facts_sealed=0,"
-                " facts_sealed_at=NULL WHERE id=?", (session_id,))
-
-    def coverage_of(self, session_id: int, items: list | None = None) -> dict:
-        """事实覆盖率（结构性，不看 observed 文字）。
-
-        items = checklist 的 ``[{id,label,text,status,...}]``；不传则拿该会话已落
-        facts 的 expect_id 当清单（纯库调用也能给个自洽答案）。
-
-        规则：清单为空 → ok=True（无需覆盖）；有清单 → 每个 expect_id 至少 1 条
-        事实卡，且**每条预期的最新一张卡 missing=0**，才 ok=True。
-        （2026-12-26 C-1：同一预期可以有多张卡（重新观察后补写）—— 判定看最新
-        那张；`missing_facts` 仍列**全部** missing 卡，保证缺口可见，旧卡不洗白。）
-        返回 {"must","covered","missing_items","missing_facts","ok"}，
-        另带 total/missing_count/labels/latest_missing/latest_ids（只增字段）。
-        """
-        facts = self.facts_of(session_id)
-        if items is None:
-            want = sorted({f["expect_id"] for f in facts})
-            labels = {i: str(i) for i in want}
-        else:
-            want = [it["id"] for it in items]
-            labels = {it["id"]: it.get("label", str(it["id"])) for it in items}
-        have_ids = {f["expect_id"] for f in facts}
-        missing_items = [i for i in want if i not in have_ids]
-        missing_facts = [f for f in facts if f.get("missing")]
-        # 每条预期的最新一张卡（facts 按 id 升序，后写的覆盖先写的）
-        latest: dict = {}
-        for f in facts:
-            latest[f["expect_id"]] = f
-        latest_missing = [f for eid, f in latest.items() if f.get("missing")]
-        covered = len(want) - len(missing_items)
-        ok = (not want) or (not missing_items and not latest_missing)
-        return {
-            "must": len(want),
-            "covered": covered,
-            "missing_items": missing_items,
-            "missing_facts": missing_facts,
-            "latest_missing": latest_missing,
-            "latest_ids": {int(k): v["id"] for k, v in latest.items()},
-            "ok": bool(ok),
-            "total": len(facts),
-            "missing_count": len(missing_facts),
-            "labels": labels,
-        }
-
-    def get_session_stage(self, session_id: int) -> str:
-        """读会话阶段；未知会话/老库/空值一律按 execute。"""
-        try:
-            r = self._conn().execute(
-                "SELECT stage FROM sessions WHERE id=?", (session_id,)).fetchone()
-        except sqlite3.OperationalError:
-            return "execute"
-        return ((r["stage"] if r else None) or "execute")
-
-    def _write_verdict(self, conn, session_id: int, *, finding_id: int | None,
-                       expect_id: int, status: str, expect: str, expect_label: str,
-                       actual: str, note: str) -> None:
-        """在调用方事务里按条 upsert 判官结论（`finish_session` 专用，不自行提交）。
-
-        有 `finding_id`（本轮该预期已有草稿）→ UPDATE 这一行；没有 → INSERT。
-        `expect` 为空时保留原文本。
-        """
-        if status not in STATUSES:
-            raise ValueError(f"Invalid finding status: {status}")
-        if not (actual or "").strip():
-            raise ValueError("Finding actual observation/reason is required")
-        if finding_id is not None:
-            cur = conn.execute(
-                "UPDATE findings SET status=?, actual=?, note=?,"
-                " expect_id=?, expect_label=CASE WHEN ?!='' THEN ? ELSE expect_label END,"
-                " expect=CASE WHEN ?!='' THEN ? ELSE expect END"
-                " WHERE id=? AND session_id=?",
-                (status, actual, note, int(expect_id),
-                 expect_label or "", expect_label or "", expect or "", expect or "",
-                 finding_id, session_id))
-            if cur.rowcount != 1:
-                raise ValueError("Finding %s not in session %s" % (finding_id, session_id))
-        else:
-            conn.execute(
-                "INSERT INTO findings (session_id, status, expect, expect_id,"
-                " expect_label, actual, note, created_at) VALUES (?,?,?,?,?,?,?,?)",
-                (session_id, status, expect or "", int(expect_id),
-                 expect_label or "", actual, note, self._now()))
-
-    def mark_findings_verdict_source(self, session_id: int, source: str) -> int:
-        """把该会话全部 finding 的 verdict_source 统一改写（判定段定案 → judge）。
-        返回改写行数。只在 finish --judge 落终态前调用。"""
-        conn = self._conn()
-        cur = conn.execute(
-            "UPDATE findings SET verdict_source=? WHERE session_id=?",
-            (source, session_id))
-        conn.commit()
-        return cur.rowcount
-
-    def mark_provisional_findings(self, session_id: int, source: str = "agent") -> int:
-        """执行段直接落终态（非 --judge）：草稿 provisional→agent，**不动**已是 judge/auto 的行。
-
-        ★ 评审 E2（2026-12-27，AC-07.2）：`check` 写的 finding 一律 `provisional`
-        （「草稿」），只有判官落终态时才统一改成 `judge`。原来执行段
-        `finish --status FAIL/BLOCKED` 直接落终态时没人动这一列 —— 结论已经定了、
-        会话已经收尾，findings 却永远挂着 `provisional` 章，`report`
-        的 `source_counts` 也就永远显示「草稿」，看不出这是一条落地结论。
-        改成：终态时把 **provisional** 摘掉换 `agent`（这一次是人/执行 Agent 定的案）。
-        用 `WHERE verdict_source='provisional'` 而不是全表改写：已经是 guess/auto
-        的采样不能被这条覆盖（那是另一次判定留下的审计痕迹）。
-        """
-        conn = self._conn()
-        cur = conn.execute(
-            "UPDATE findings SET verdict_source=? WHERE session_id=?"
-            " AND COALESCE(verdict_source,'')='provisional'",
-            (source, session_id))
-        conn.commit()
-        return cur.rowcount
 
     def tool_fail_counts(self, session_id: int) -> dict:
         """统计 kind='tool_fail' 事件：vision 归 llm_error（LLM 通道不可用），
@@ -1451,13 +1123,12 @@ class SessionDB:
             return []
 
     def set_session_status(self, session_id: int, status: str) -> bool:
-        """重开会话（现在只剩 running），一定回到执行段。结论态必须走 finish_session。"""
+        """中间态切换（现在只剩 running）。结论态必须走 finish_session。"""
         if status not in INTERIM:
             return False
         try:
-            self._conn().execute(
-                "UPDATE sessions SET status=?, stage='execute', facts_sealed=0,"
-                " facts_sealed_at=NULL WHERE id=?", (status, session_id))
+            self._conn().execute("UPDATE sessions SET status=? WHERE id=?",
+                                 (status, session_id))
             self._conn().commit()
             return True
         except sqlite3.Error:

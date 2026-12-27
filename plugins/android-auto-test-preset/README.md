@@ -21,7 +21,7 @@
 | 能力 | 有没有 | 用来干什么 |
 |---|---|---|
 | `subagent`（只能派 `android-executor`，`maxDepth: 1`） | ✅ | 派发，一条用例一个执行者 |
-| `bash` | ✅（可后台） | 只跑：`session.py doctor / devices / list / stats / reap --dry-run`、`case_queue.py`。**不 `start` / `finish`** |
+| `bash` | ✅（可后台） | 只跑：`session.py doctor / devices / list / stats / reap --dry-run`、`case_queue.py`、起 `webui.py`。**不 `start` / `finish`** |
 | 只读文件（read / glob / grep） | ✅ | 读用例 md、SKILL、看运行产物；`write` / `edit` 关闭 |
 | skill | ✅ | 先加载 `android-case-check` 再派发 |
 | `android_*` 工具 | **只有 `android_env`、`android_read_file`** | 工具检查、读用例原文。其余 9 个（act / observe / state / gesture / system / read / vision / layout_check / perm）**按名字关掉**（`android-tools` 的 `enabledTools`） |
@@ -85,13 +85,6 @@ python3.10+ plugins/android-auto-test-preset/tests/run_all.py
 
 默认读**仓库里的** `skills/`；想验已安装到 `~/.agents/skills/` 的那份，设环境变量
 `ANDROID_TEST_SKILLS_DIR`。
-
----
-
-## 两段式（执行 / 判定）
-
-执行段落事实卡、`finish --status PASS` 封包进判定段；判定段只读事实包，用 `finish --judge --verdicts '<逐条JSON>'`（或 `--verdict-file`）落终态。
-判定规则与逐条结论结构**只在工具现场生成的 prompt（`toolkit/tools/judge_prompt.py`）写一次**，SKILL 与 persona 只留流程指针。
 
 ---
 

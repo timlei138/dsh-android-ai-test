@@ -264,8 +264,6 @@ def main() -> None:
         except (ValueError, TypeError) as error:
             fail(str(error), rejected=True)
     guard_terminated(f"act {args.action}")   # 会话已因崩溃终止 → 拒绝执行
-    from guard import session_stage_guard
-    session_stage_guard(f"act {args.action}")   # 判定段只读不操作 → 写设备被拒
     via = getattr(args, "via", None)
     why = getattr(args, "why", None)
 

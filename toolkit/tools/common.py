@@ -2294,7 +2294,6 @@ def guard_terminated(tool: str) -> None:
         dbase = get_db()
         reason = dbase.get_termination(sid)
         status = _session_status(dbase, sid)
-        stage = _session_stage(dbase, sid)
     except (OSError, ValueError, sqlite3.Error, AttributeError) as error:
         # fail-closed：读不到会话状态 = 不知道它收尾没有，拒绝（清单 #25）
         fail(f"Cannot verify session guard: {error}", rejected=True)
@@ -2323,52 +2322,6 @@ def guard_terminated(tool: str) -> None:
                      f"先用 session.py resume --id {sid} --note \"<理由>\" 解封。"),
         })
         sys.exit(3)
-    # ★ 两段式（2026-12-25）：判定段**只读不操作**。这里挂的是统一的工具入口，
-    #   act / system / gesture / state / logcat / read 写设备全走这条；只读的
-    #   observe（以及 read --image 复核证据）走 session_stage_guard 的只读放行。
-    #   ★ 评审 E1（2026-12-27）：本函数是最先跑的入口，原来 `stage=="judge"`
-    #     不分只读一律 exit(3)，把后面 session_stage_guard(read_only=True) 的
-    #     只读放行变成了死代码（判定段 observe/read 全被拒）。放行集合只在
-    #     guard.judge_read_only 一处定义，这里**不另写白名单**。
-    if stage == "judge" and not guard.judge_read_only(tool):
-        emit(False, {
-            "stage": "judge",
-            "rejected": True,
-            "session_id": sid,
-            "error": f"会话 #{sid} 已在判定段，拒绝执行 {tool}",
-            "hint": _judge_stage_hint(sid),
-        })
-        sys.exit(3)
-
-
-def _judge_stage_hint(sid: int) -> str:
-    """判定段「只读不操作」的唯一提示文案（工具层拒绝共用这一处）。
-
-    流程/命令口径与 `judge_prompt.judge_stage_hint()` **同一套**（判定纪律只在
-    `judge_prompt._GUIDE` 写一次）：判定段唯一落终态 = `finish --judge
-    --verdicts '<逐条JSON>'`（或 `--verdict-file <路径>`）；回执行段唯一入口 =
-    `finish --back`。**没有**「自动封包 / 自动打回执行段」这回事（C-2 起
-    `finish --judge` 校验不过只拒收、判定段保持）。
-    """
-    from judge_prompt import judge_stage_hint
-    return ("执行段已结束、事实包已封存（会话 #%s）：判定段只读不操作 —— "
-            "不要再点屏、不要再跑用例。\n" % sid) + judge_stage_hint(sid)
-
-
-def _session_stage(dbase, sid: int) -> str:
-    """只取 stage 一列（理由同 `_session_status`：每次工具调用都走的热路径）。
-
-    老库没有 stage 列 → sqlite3.OperationalError 交给调用方 fail-closed；
-    值为空按 execute（与 db.get_session_stage 同口径）。
-    """
-    row = dbase._conn().execute(
-        "SELECT stage FROM sessions WHERE id=?", (sid,)).fetchone()
-    if row is None:
-        raise ValueError(f"Session {sid} does not exist")
-    try:
-        return (row["stage"] or "execute")
-    except (KeyError, IndexError):
-        return "execute"
 
 
 def _session_status(dbase, sid: int) -> str | None:

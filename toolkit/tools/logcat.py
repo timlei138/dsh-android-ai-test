@@ -362,8 +362,6 @@ def main() -> None:
     if args.cmd != "crash":
         from common import guard_terminated
         guard_terminated(f"logcat {args.cmd}")
-        from guard import session_stage_guard
-        session_stage_guard(f"logcat {args.cmd}", read_only=True)
     try:
         d = connect(args.serial)
     except Exception as e:  # noqa: BLE001
