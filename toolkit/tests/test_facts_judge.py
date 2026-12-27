@@ -1132,7 +1132,8 @@ def _():
         assert r.returncode == 3, (r.returncode, _out(r)[:300])
         p = _json(r)
         assert p.get("rejected") is True and p.get("stage") == "execute", p
-        assert "session.py finish --handle <N:owner_token> --status PASS" in json.dumps(p, ensure_ascii=False), _out(r)[:400]
+        assert "session.py finish --handle" in json.dumps(p, ensure_ascii=False) \
+            and "--status PASS" in json.dumps(p, ensure_ascii=False), _out(r)[:400]
         assert (fx.db.get_session(sid) or {}).get("status") == "running"
         assert fx.db.get_session_stage(sid) == "execute"
         # 执行段带 --judge --status PASS（未封包）→ 按普通执行段 finish 同样拒收，不封包、不落终态

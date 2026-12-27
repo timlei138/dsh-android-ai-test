@@ -9,6 +9,7 @@
 """
 import json
 import re
+import secrets
 import sys
 from pathlib import Path
 
@@ -212,6 +213,52 @@ def _():
             assert cmds, text[:300]
             missing = [c for c in cmds if "--handle" not in c]
             assert not missing, missing
+
+
+@case("判定段拒收文本不回显 owner_token（cli() 只回会话号）")
+def _():
+    with t._Fx() as fx:
+        sid = fx.session(t.TEXT)
+        tok = secrets.token_hex(8)
+        conn = fx.db._conn()
+        conn.execute("UPDATE sessions SET owner_token=? WHERE id=?", (tok, sid))
+        conn.commit()
+        h = f"{sid}:{tok}"
+        # 同进程直调：cli / judge_stage_hint 无论拿到整串、裸 sid、占位都只回会话号
+        jp = t.judge_prompt
+        for given in (h, str(sid), None, "<N:owner_token>"):
+            out = jp.cli("finish", given, "--back") + jp.judge_stage_hint(sid, handle=given)
+            assert tok not in out, out
+            if given in (h, str(sid)):
+                assert f"--handle {sid}" in out, out
+            else:
+                assert "--handle <N:owner_token>" in out, out
+        # 端到端：判定段用整串 handle 调用 facts 写入 → rc≠0，输出里不得出现 token
+        fids = {}
+        for eid in (1, 2):
+            fx.frame(sid, f"s{eid}")
+            r = t._cli(fx, sid, "facts", "--id", str(sid), "--expect-id", str(eid),
+                       "--observed", "seen", "--handle", h)
+            fids[eid] = t._json(r)["fact_id"]
+            r = t._cli(fx, sid, "check", "--id", str(sid), "--expect-id", str(eid),
+                       "--status", "PASS", "--actual", "seen", "--handle", h)
+            assert r.returncode == 0, t._out(r)[:300]
+        r = t._cli(fx, sid, "finish", "--id", str(sid), "--status", "PASS", "--handle", h)
+        assert t._json(r).get("stage") == "judge", t._out(r)[:300]
+        # 拒收的四类：facts 写 / 判定段不带 --judge 的 finish / 执行段直接 --judge 的组合错误
+        for argv in (("facts", "--id", str(sid), "--expect-id", "1", "--observed", "x"),
+                     ("finish", "--id", str(sid), "--status", "PASS"),
+                     ("finish", "--id", str(sid), "--judge", "--status", "PASS", "--summary", "x")):
+            r = t._cli(fx, sid, *argv, "--handle", h)
+            assert r.returncode != 0, t._out(r)[:300]
+            assert tok not in t._out(r), (argv, t._out(r)[:400])
+            assert "--handle <N:owner_token>" not in t._out(r), (argv, t._out(r)[:400])
+        # 真 token 仍能干活：合法逐条 JSON 判官 PASS 落终态
+        vp = fx.root / "v.json"
+        vp.write_text(_verdicts(fids), encoding="utf-8")
+        r = t._cli(fx, sid, "finish", "--id", str(sid), "--judge", "--verdict-file", str(vp),
+                   "--handle", h)
+        assert r.returncode == 0 and fx.db.get_session(sid)["status"] == "PASS", t._out(r)[:300]
 
 
 # ── 结构约束 ───────────────────────────────────────────────────

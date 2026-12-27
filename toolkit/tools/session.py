@@ -1448,7 +1448,11 @@ MAX_BACKS = 5
 
 def _close_without_verdict(db, sid: int, reason: str, *,
                            video_timeout: float = 15.0) -> dict:
-    """abandon / reap / start 自动回收的**唯一**收尾实现。
+    """abandon / reap / start 自动回收（含 start 发现僵尸会话的就地回收）的**唯一**收尾实现。
+
+    调用点共 4 处：finish 收尾前的 finalize（`_finalize_and_emit` 里）、
+    `session.py` 的 abandon、reap（批量回收）、`_reap_stale_at_start`（start 路上
+    就地回收）。不收判官结论；判官结论落终态只走 `db.finish_session(..., verdicts=)` 另一条。
 
     崩溃终止过的落 FAIL（finish_session 写死），其余落 ERROR。阶段复位、解封、
     草稿摘章由 finish_session 保证；这里只做结论落库 → 停录屏 → 解绑指针。

@@ -26,9 +26,28 @@ from pathlib import Path
 HANDLE_PLACEHOLDER = "<N:owner_token>"
 
 
+def handle_label(handle: str | None) -> str:
+    """把调用方送来的 handle **全文脱敏**成可回显的形状（只保留会话号）。
+
+    判定段的拒收文本会被原样打到 stdout，而 handle 形如 `N:owner_token`。
+    调用方本来就持有 token（否则过不了属主校验），但把库里的明文 token 回显
+    出去等于扩大了它可能被写进日志/回传的地方 —— 这里一律只回 `N`。
+    兼容三种输入：`N` / `N:token` / 旧式纯整数。
+    """
+    raw = str(handle if handle is not None else "").strip()
+    if not raw:
+        return HANDLE_PLACEHOLDER
+    sid_part = raw.split(":", 1)[0].strip()
+    return sid_part if sid_part.isdigit() else HANDLE_PLACEHOLDER
+
+
 def cli(sub: str, handle: str | None = None, rest: str = "") -> str:
-    """给执行者照抄的 session.py 命令 —— 所有提示里的命令都从这里出，保证带 --handle。"""
-    cmd = f"session.py {sub} --handle {handle or HANDLE_PLACEHOLDER}"
+    """给执行者照抄的 session.py 命令 —— 所有提示里的命令都从这里出，保证带 --handle。
+
+    handle 一律经 `handle_label()` 脱敏：提示里出现的是**会话号**（写成
+    `--handle N`），执行者照抄自己的整串 handle 即可，库里的 token 不回显。
+    """
+    cmd = f"session.py {sub} --handle {handle_label(handle)}"
     return f"{cmd} {rest}" if rest else cmd
 
 
@@ -211,7 +230,7 @@ def judge_stage_hint(sid: int, pack_path: str | None = None,
     where = pack_path or "finish 返回的 prompt"
     return (f"  该做的：读 {where}（或 `{cli('facts', handle, '--list')}`）逐条判定，然后\n"
             f"  {cli('finish', handle, '--judge --verdict-file <路径>')}"
-            "（逐条 JSON；也可 --verdicts）[--status PASS|FAIL|BLOCKED]。\n"
+            "（逐条 JSON；也可 --verdicts 内联，PowerShell 下优先 --verdict-file）[--status PASS|FAIL|BLOCKED]。\n"
             f"  确实要补事实卡再操作：`{cli('finish', handle, '--back')}` → 解封回执行段补卡，"
             f"再 `{cli('finish', handle, '--status PASS')}` 重新封包。")
 
