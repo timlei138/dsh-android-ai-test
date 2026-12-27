@@ -1,0 +1,97 @@
+
+===== 2026-12-26 23:35:57.736937 =====
+
+--- 步骤1 无清单 finish PASS
+rc=1
+key: {"ok": false, "status": null, "stage": "session", "sealed": null}
+json: {"ok": false, "error": "PASS requires all findings PASS (no FAIL, no BLOCKED)", "stage": "session", "rejected": true, "hint": "Correct the input or storage issue; rejected finish does not commit.", "call_id": "65cb5e35861e4e7b9d103e8cc5ab564b", "event_ids": [], "execution_state": "unknown"}
+
+===== 2026-12-26 23:46:37.489026 =====
+
+--- 步骤1a 无清单 ad-hoc finding
+rc=0
+key: {"ok": true, "finding_id": 74}
+json: {"ok": true, "finding_id": 74, "evidence_event_ids": [345], "expect_id": null, "expect_label": null, "call_id": "03e9f27bf9bb4267a366c20095a694ae", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤1 无清单 finish PASS
+rc=0
+key: {"ok": true, "status": "PASS", "stage": null, "sealed": null}
+json: {"ok": true, "session_id": 69, "status": "PASS", "crash_events": 0, "findings": {"PASS": 1}, "self_check": ["⚠️ 本轮 app_version 为空（start 读版本失败且 finish 补读也没成功）—— 翻转对比时版本变化无法判定，只会标「版本未知」", "ℹ️ 步骤未导出（export_steps 未返回原因）"], "reversal_from": null, "video_recording": {"stopped": false, "complete": false, "reason": "没有录屏记录"}, "hint": "无崩溃事件", "anomalies": [], "call_id": "38ca065f87f64211a0cd663b8f413f6e", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤2 执行段 finish FAIL
+rc=0
+key: {"ok": true, "status": "FAIL", "stage": null}
+json: {"ok": true, "session_id": 70, "status": "FAIL", "crash_events": 0, "findings": {"FAIL": 1, "PASS": 1}, "self_check": ["⚠️ 本轮 app_version 为空（start 读版本失败且 finish 补读也没成功）—— 翻转对比时版本变化无法判定，只会标「版本未知」", "ℹ️ 步骤未导出（export_steps 未返回原因）"], "reversal_from": null, "video_recording": {"stopped": false, "complete": false, "reason": "没有录屏记录"}, "hint": "无崩溃事件", "anomalies": [], "call_id": "160e2a7480bd44be976b53588e90789e", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤3a report（无 facts 行会话）
+rc=0
+key: {"ok": null, "session_id": null, "status": null}
+json: {"as_of": "2026-12-26T23:46:41", "db": "D:\\dsh\\tmp-via-store\\test.db", "session": {"session_id": 70, "title": "AC-07非判定FAIL", "status": "FAIL", "case": null, "device": "VIAFAKE", "started_at": "2026-12-26T23:46:40.324", "n": 2, "fail": 1, "blocked": 0, "pass": 1, "source_counts": {"provisional": 2}, "facts": [], "coverage": {"must": 2, "covered": 0, "missing_items": [1, 2], "missing_facts": [], "latest_missing": [], "latest_ids": {}, "ok": false, "total": 0, "missing_count": 0, "labels": {"1": "1", "2": "2"}}, "findings": [{"finding_id": 75, "expect_id": 1, "expect_label": "1", "expect": "预期1 页面显示「清除该课表信息」入口", "status": "FAIL", "actual": "页面上没有该入口", "note": "", "verdict_source": "provisional"}, {"finding_id": 76, "expect_id": 2, "expect_label": "2", "expect": "预期2 页面无「广告」弹窗", "status": "PASS", "actual": "没有广告弹窗", "note": "", "verdict_source": "provisional"}]}}
+
+--- 步骤3b list/stats
+rc=None
+json: {}
+
+--- 步骤3c 历史会话 report 抽查
+rc=None
+json: {}
+
+===== 2026-12-26 23:57:28.836088 =====
+
+--- 步骤1a 无清单 ad-hoc finding
+rc=0
+key: {"ok": true, "finding_id": 83}
+json: {"ok": true, "finding_id": 83, "evidence_event_ids": [375], "expect_id": null, "expect_label": null, "call_id": "01fcd0c1ac874725bb8bcf0127f6f425", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤1 无清单 finish PASS
+rc=0
+key: {"ok": true, "status": "PASS", "stage": null, "sealed": null}
+json: {"ok": true, "session_id": 75, "status": "PASS", "crash_events": 0, "findings": {"PASS": 1}, "self_check": ["⚠️ 本轮 app_version 为空（start 读版本失败且 finish 补读也没成功）—— 翻转对比时版本变化无法判定，只会标「版本未知」", "ℹ️ 步骤未导出（export_steps 未返回原因）"], "reversal_from": null, "video_recording": {"stopped": false, "complete": false, "reason": "没有录屏记录"}, "hint": "无崩溃事件", "anomalies": [], "call_id": "e41d7bc2f25a4616a5da81069e8cb671", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤2 执行段 finish FAIL
+rc=0
+key: {"ok": true, "status": "FAIL", "stage": null}
+json: {"ok": true, "session_id": 76, "status": "FAIL", "crash_events": 0, "findings": {"FAIL": 1, "PASS": 1}, "self_check": ["⚠️ 本轮 app_version 为空（start 读版本失败且 finish 补读也没成功）—— 翻转对比时版本变化无法判定，只会标「版本未知」", "ℹ️ 步骤未导出（export_steps 未返回原因）"], "reversal_from": null, "video_recording": {"stopped": false, "complete": false, "reason": "没有录屏记录"}, "hint": "无崩溃事件", "anomalies": [], "call_id": "c404ce60a2034967bea0b6793750ce94", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤3a report（无 facts 行会话）
+rc=0
+key: {"ok": null, "session_id": null, "status": null}
+json: {"as_of": "2026-12-26T23:57:33", "db": "D:\\dsh\\tmp-via-store\\test.db", "session": {"session_id": 76, "title": "AC-07非判定FAIL", "status": "FAIL", "case": null, "device": "VIAFAKE", "started_at": "2026-12-26T23:57:31.675", "n": 2, "fail": 1, "blocked": 0, "pass": 1, "source_counts": {"provisional": 2}, "facts": [], "coverage": {"must": 2, "covered": 0, "missing_items": [1, 2], "missing_facts": [], "latest_missing": [], "latest_ids": {}, "ok": false, "total": 0, "missing_count": 0, "labels": {"1": "1", "2": "2"}}, "findings": [{"finding_id": 84, "expect_id": 1, "expect_label": "1", "expect": "预期1 页面显示「清除该课表信息」入口", "status": "FAIL", "actual": "页面上没有该入口", "note": "", "verdict_source": "provisional"}, {"finding_id": 85, "expect_id": 2, "expect_label": "2", "expect": "预期2 页面无「广告」弹窗", "status": "PASS", "actual": "没有广告弹窗", "note": "", "verdict_source": "provisional"}]}}
+
+--- 步骤3b list/stats
+rc=None
+json: {}
+
+--- 步骤3c 历史会话 report 抽查
+rc=None
+json: {}
+
+===== 2026-12-27 00:43:30.498031 =====
+
+--- 步骤1a 无清单 ad-hoc finding
+rc=0
+key: {"ok": true, "finding_id": 90}
+json: {"ok": true, "finding_id": 90, "evidence_event_ids": [398], "expect_id": null, "expect_label": null, "call_id": "5521f29fa1ea46298896f0aee63f6e92", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤1 无清单 finish PASS
+rc=0
+key: {"ok": true, "status": "PASS", "stage": null, "sealed": null}
+json: {"ok": true, "session_id": 81, "status": "PASS", "crash_events": 0, "findings": {"PASS": 1}, "self_check": ["⚠️ 本轮 app_version 为空（start 读版本失败且 finish 补读也没成功）—— 翻转对比时版本变化无法判定，只会标「版本未知」", "ℹ️ 步骤未导出（export_steps 未返回原因）"], "reversal_from": null, "video_recording": {"stopped": false, "complete": false, "reason": "没有录屏记录"}, "hint": "无崩溃事件", "anomalies": [], "call_id": "0969a213cfa14433a4ca29a3c9b7c483", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤2 执行段 finish FAIL
+rc=0
+key: {"ok": true, "status": "FAIL", "stage": null}
+json: {"ok": true, "session_id": 82, "status": "FAIL", "crash_events": 0, "findings": {"FAIL": 1, "PASS": 1}, "self_check": ["⚠️ 本轮 app_version 为空（start 读版本失败且 finish 补读也没成功）—— 翻转对比时版本变化无法判定，只会标「版本未知」", "ℹ️ 步骤未导出（export_steps 未返回原因）"], "reversal_from": null, "video_recording": {"stopped": false, "complete": false, "reason": "没有录屏记录"}, "hint": "无崩溃事件", "anomalies": [], "call_id": "1b7a341c40fb46ec89fbaa318784d28f", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤3a report（无 facts 行会话）
+rc=0
+key: {"ok": null, "session_id": null, "status": null}
+json: {"as_of": "2026-12-27T00:43:35", "db": "D:\\dsh\\tmp-via-store\\test.db", "session": {"session_id": 82, "title": "AC-07非判定FAIL", "status": "FAIL", "case": null, "device": "VIAFAKE", "started_at": "2026-12-27T00:43:33.419", "n": 2, "fail": 1, "blocked": 0, "pass": 1, "source_counts": {"agent": 2}, "facts": [], "coverage": {"must": 2, "covered": 0, "missing_items": [1, 2], "missing_facts": [], "latest_missing": [], "latest_ids": {}, "ok": false, "total": 0, "missing_count": 0, "labels": {"1": "1", "2": "2"}}, "findings": [{"finding_id": 91, "expect_id": 1, "expect_label": "1", "expect": "预期1 页面显示「清除该课表信息」入口", "status": "FAIL", "actual": "页面上没有该入口", "note": "", "verdict_source": "agent"}, {"finding_id": 92, "expect_id": 2, "expect_label": "2", "expect": "预期2 页面无「广告」弹窗", "status": "PASS", "actual": "没有广告弹窗", "note": "", "verdict_source": "agent"}]}}
+
+--- 步骤3b list/stats
+rc=None
+json: {}
+
+--- 步骤3c 历史会话 report 抽查
+rc=None
+json: {}

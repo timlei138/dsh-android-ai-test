@@ -1,0 +1,56 @@
+AC-10 证据：A–E 分组 → commit 映射 + 文档一致性
+=================================================
+验收基线：f88960a（2026-12-27 00:30 复验轮），share_v2 工作树（Lead/Vector2 在途文档
+修复不纳入本证据；本映射读自 D:\dsh\tmp-via-ae2f2c = f88960a 干净 checkout）。
+
+一、分组 → commit 映射（git log --oneline 全序列）
+------------------------------------------------
+f88960a  E1 判定段放行只读(observe/read/vision); E2 非判定终态 findings provisional->agent
+         → C-6（M7 只读放行，选择「放行只读」路线）+ C-5（M2 verdict_source 统一，终态 provisional→agent）
+73cbb80  D1 判定段PASS补翻转标记; D2 终态清封包(DB facts_sealed=0); D3 删两个.bak; D4 console T3 mtime 去flaky
+         → C-4（H5 反转标注：_finish_judge 补 reversal_from）+ 终态复位清封包 + B-5 残留 .bak 清理
+ae2fd2c  docs(plan): C-1 补 OBS-01 定稿（coverage.ok/need_evidence 最新卡口径；历史 missing 只留审计）
+         → C-1 定稿文档（计划先行，随后 436b54a 落地）
+436b54a  fix(two-stage): OBS-01 coverage.ok统一最新卡口径; OBS-02补卡重封包单测; 删除已跟踪的preset .bak
+         → C-1（H2 missing 最新卡口径 + 封包预检）+ OBS-01/OBS-02
+1ffdea4  fix(two-stage): 判定口径收敛到唯一出处 + AC-06c 保守左倾定稿（Lead 裁决 P1/P2/P3）
+         → C-2（H3 提示统一：judge_prompt 唯一出处）+ D-1/D-2（文档统一去重）+ B 组口径收敛
+323ec1f  feat(two-stage): 事实卡/判定段按 2026-12-26 评审修复口径重写（B/C/D 组）+ 文档同步
+         → B-1（H1+M6+§3.2 判官逐条 JSON）B-2 B-3 B-4 B-5 B-6 + C-3 + D 组主体
+5b28099  fix(A-3): SKILL/executor 命令示例补 --handle <N:owner_token>（属主校验后写 sid 会被拒）
+         → A-1（SKILL/环境与工具/执行参考/cordis.patch.yml/judge_prompt 的 --handle 示例）
+e819f14  fix(A): 插件 target 空串不写死本机路径；run_all 补 test_token_hygiene
+         → A-2（preset 硬编码 target 清空）+ A-3（run_all 补 test_token_hygiene/test_auto_reap/test_click_methods）
+9c9b3cb  feat(tools): 合入 share 工具层改动（owner_token 属主句柄 / 指针自愈 / 队列核库 / 崩溃台账），适配两段式 facts
+         → 工具层底座（两段式适配 owner_token/自愈/核库；评审 A 类工具层项）
+d098858  feat(two-stage): 执行段事实卡 → 判定段只读定案（含证据、计划与验收文档）
+         → 两段式初版（T1–T8 + 实现计划/验收标准/评审三份文档本身）
+（d098858 之前的 b8736ff/ee5fc0a/d4f09c5/5d42df6 为 webui UI 收尾与文档删除，不属于本两段式批次）
+
+结论：A→e819f14+5b28099；B/C/D→323ec1f+1ffdea4+436b54a(+ae2fd2c 定稿文档)；C-4/H5→73cbb80；
+C-5/C-6→f88960a；E（测试回归）分布各 commit（test_facts_judge 27→29 用例随 B/E1、test_console 44/45 等）。
+
+二、文档一致性抽查（f88960a vs 三份权威文档）
+------------------------------------------------
+1. 「执行段/判定段」流程与命令口径：
+   SKILL.md、toolkit/docs/环境与工具.md、README、judge_prompt.py 四处对
+   「facts（执行段，可写）→ finish --judge 逐条 JSON（判定段，只读+写 finding）」的描述一致；
+   判定判据唯一出处 judge_prompt.py（C-2/D-1 落地，其余文档只留指针）——1ffdea4。
+2. coverage 最新卡口径：验收标准 AC-02.2、实现计划 C-1/OBS-01 定稿（ae2fd2c）、
+   db.coverage_of docstring（db.py:1025-1037「每条预期的最新一张卡」）、CLI finish need_evidence 输出
+   —— 四处一致（OBS-01 场景 O1–O6 实测证实，见 OBS-01/result.json）。
+3. 判定段只读白名单：guard.py JUDGE_READ_ONLY_TOOLS={observe,read,vision,logcat}（单一出处）
+   与 SKILL.md/环境与工具.md 描述一致；logcat 归只读（计划 C-6「observe/read/vision 放行」+
+   实现 logcat 只读读日志）—— E1。
+4. 遗留（不构成 AC-10 失败的口径矛盾，属 AC-08 文档遗留）：
+   A4/A6/A7/A18/A19/B1/B4/B5/B6/B7 共 10 项话术/文档不一致仍在（见 AC-08/checks.txt），
+   Vector2 修复中；修复 commit 出现后复跑 check_ac08.py 验证。
+
+三、实现计划 §4 交付物核对
+------------------------------------------------
+- toolkit/tools/*.py（session/db/common/guard/judge_prompt/queue/*）：已交付（d098858→f88960a 演进）。
+- toolkit/tests/test_facts_judge.py 29 用例：已交付（323ec1f→f88960a）。
+- 文档（实现计划/验收标准/评审）：已交付（d098858）+ 定稿/收敛（ae2fd2c/1ffdea4）。
+- console 插件回归：tests 45/45（AC-09/console-node-test.txt）。
+
+判定：映射齐全、主干文档一致；AC-08 的 10 项文档遗留与本节第二条并列跟踪。

@@ -1,0 +1,112 @@
+{
+ "start_ok": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "seal_ok": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "back_1_ok": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "re_seal_1_ok": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "back_2_ok": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "re_seal_2_ok": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "back_3_ok": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "re_seal_3_ok": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "back_4_ok": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "re_seal_4_ok": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "back_5_ok": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "re_seal_5_ok": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "back_n_seq": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "over_rc3": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "over_rejected": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "over_stage_judge": {
+  "expect": "judge",
+  "actual": "judge",
+  "ok": true
+ },
+ "over_sealed_kept": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "over_not_terminal": {
+  "expect": "running",
+  "actual": "running",
+  "ok": true
+ },
+ "over_db_stage": {
+  "expect": "judge",
+  "actual": "judge",
+  "ok": true
+ },
+ "over_db_sealed": {
+  "expect": 1,
+  "actual": 1,
+  "ok": true
+ },
+ "over_db_status": {
+  "expect": "running",
+  "actual": "running",
+  "ok": true
+ },
+ "close_ok": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ }
+}

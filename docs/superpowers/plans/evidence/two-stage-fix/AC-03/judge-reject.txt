@@ -1,0 +1,5 @@
+seal rc= 0
+rc= 3
+STDOUT: {"ok":false,"rejected":true,"session_id":23,"stage":"judge","sealed":true,"status":"running","error":"逐条判定校验不过，未落终态（判定段保持）：","need_evidence":[{"expect_id":1,"expect_label":"1","why":"PASS 必须引用本条的事实卡（facts:[fid]），且不能是 missing 卡"},{"expect_id":2,"expect_label":"2","why":"缺这条的结论（逐条 JSON 里没有该预期 id）"}],"coverage":{"ok":true,"must":2,"covered":2,"missing_items":[],"missing_fact_ids":[],"latest_ids":{"1":38,"2":39},"total":2,"missing_count":0,"missing_facts_total":0},"judge_pack_path":"D:\\dsh\\tmp-via-store\\run_history\\be9578d4-66a2-41da-9553-ca8fc01e9bcd\\judge_pack.json","next":"按 need_evidence 处理：① 缺口/要重测 → `session.py finish --back` 解封回执行段补卡后重新 `finish --status PASS` 封包；② 结论本身就有 → 补齐 `--verdicts` 再 `finish --judge` 提交。","call_id":"bd2f5f05940446e4845e7926ac7d8422","event_ids":[],"execution_state":"unknown"}
+
+STDERR: (empty)

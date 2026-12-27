@@ -1,0 +1,233 @@
+{
+ "start_ok": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "facts_two_cards": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "seal_rc0": {
+  "expect": 0,
+  "actual": 0,
+  "ok": true
+ },
+ "seal_stage_judge": {
+  "expect": "judge",
+  "actual": "judge",
+  "ok": true
+ },
+ "seal_sealed_true": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "seal_not_terminal": {
+  "expect": "running",
+  "actual": "running",
+  "ok": true
+ },
+ "seal_pack_on_disk": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "reject_rc7": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "reject_stage_keep7": {
+  "expect": "judge",
+  "actual": "judge",
+  "ok": true
+ },
+ "reject_not_terminal7": {
+  "expect": "running",
+  "actual": "running",
+  "ok": true
+ },
+ "reject_rc8": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "reject_stage_keep8": {
+  "expect": "judge",
+  "actual": "judge",
+  "ok": true
+ },
+ "reject_not_terminal8": {
+  "expect": "running",
+  "actual": "running",
+  "ok": true
+ },
+ "reject_rc9": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "reject_stage_keep9": {
+  "expect": "judge",
+  "actual": "judge",
+  "ok": true
+ },
+ "reject_not_terminal9": {
+  "expect": "running",
+  "actual": "running",
+  "ok": true
+ },
+ "reject_rc10": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "reject_stage_keep10": {
+  "expect": "judge",
+  "actual": "judge",
+  "ok": true
+ },
+ "reject_not_terminal10": {
+  "expect": "running",
+  "actual": "running",
+  "ok": true
+ },
+ "write_rejected_11": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "write_rejected_12": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "write_rejected_13": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "write_rejected_14": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "write_rejected_15": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "writes_keep_judge": {
+  "expect": "judge",
+  "actual": "judge",
+  "ok": true
+ },
+ "list_ok_judge": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "list_sealed_true": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "verdict_reject_17": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "verdict_reject_18": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "verdict_reject_19": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "verdict_reject_20": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "verdict_reject_21": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "verdict_reject_22": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "verdict_matrix_keeps_judge": {
+  "expect": [
+   "running",
+   "judge"
+  ],
+  "actual": [
+   "running",
+   "judge"
+  ],
+  "ok": true
+ },
+ "status_mismatch_rejected": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "bad_json_rejected": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "judge_land_rc0": {
+  "expect": 0,
+  "actual": 0,
+  "ok": true
+ },
+ "judge_land_status_pass": {
+  "expect": "PASS",
+  "actual": "PASS",
+  "ok": true
+ },
+ "judge_land_vs_judge": {
+  "expect": "judge",
+  "actual": "judge",
+  "ok": true
+ },
+ "judge_land_db_pass": {
+  "expect": "PASS",
+  "actual": "PASS",
+  "ok": true
+ },
+ "findings_judge_source": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "sealed_consistent_d2": {
+  "expect": false,
+  "actual": false,
+  "ok": true
+ },
+ "judge_land_resp_sealed_false": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "report_has_judge_count": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "report_rc0": {
+  "expect": 0,
+  "actual": 0,
+  "ok": true
+ }
+}

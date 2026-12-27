@@ -44,6 +44,7 @@ MODULES = [
     "test_device_guard.py",
     "test_export_steps.py",
     "test_facts_judge.py",
+    "test_stage_machine.py",
     "test_db_migration_idempotent.py",
     "test_fail_closed.py",
     "test_finish_gates.py",

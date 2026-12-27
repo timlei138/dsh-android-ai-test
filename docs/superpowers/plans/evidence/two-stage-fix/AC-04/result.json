@@ -1,0 +1,92 @@
+{
+ "r1_fail_lands": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "r1_verdict_source_judge": {
+  "expect": "judge",
+  "actual": "judge",
+  "ok": true
+ },
+ "r1_ack_override_anomaly": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "r1_ack_event_logged": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "r1_reversal_from_null_first_round": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "r2_pass_lands": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "r2_reversal_from_set(AC-04.2)": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "r2_reversal_note(AC-04.2)": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "r2_verdict_flip_anomaly": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "r2_real_crash_n(AC-04.1)": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "r2_crash_events_field": {
+  "expect": 1,
+  "actual": 1,
+  "ok": true
+ },
+ "r2_video_gate_ran": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "r2_steps_yaml_written(AC-04.1/04.3)": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "r2_steps_content": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "r2_steps_reversal_note_field": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "r2_steps_exported_path": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "r3_hint_present(AC-04.3)": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ },
+ "r3_hint_verdict_pass": {
+  "expect": true,
+  "actual": true,
+  "ok": true
+ }
+}

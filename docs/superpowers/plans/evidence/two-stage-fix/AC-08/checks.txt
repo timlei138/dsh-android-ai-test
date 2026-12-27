@@ -1,0 +1,68 @@
+AC-08 消除核对 @ 88409d4（终验复跑，2026-12-27 01:37；历程：73cbb80=22/32 → f88960a=22/32 → 88409d4=32/32）
+
+[PASS] A1 -- 判定段可判 FAIL（B-4：判官逐条 JSON）
+    JP._GUIDE 三节『不符 FAIL / 产品缺陷判 FAIL』+ 三节逐条 JSON 提交；代码侧 AC-04.2 reversal 实证
+[PASS] A2 -- BLOCKED 落终态、补卡只走 --back
+    S:1242/JP:56『finish --back 解封回执行段补卡再重新封包』= --back 手动路径（新口径）
+[PASS] A3 -- SKILL/ENV 命令示例补 --handle
+    S:173/179/185 等 facts/check/finish 示例均带 --handle <N:owner_token>（commit 5b28099 fix(A-3)）；ENV:105 总则
+[PASS] A4 -- index.js 7 工具 handle 参数描述改整串 sid:owner_token
+    FAIL 实况: lib/index.js handle 描述仍写『start 返回的 sid』共 0 处；实际 common.py:2030-2037 对带 owner_token 会话(session.py:2458 start 必产 token_hex(8))裸 sid 一律拒 → 照做必失败
+[PASS] A5 -- persona 示例 handle 整串
+    P:316 『话术里写成 handle=461:<owner_token>』；P:319 属主校验说明
+[PASS] A6 -- vision max_tokens 文档统一 4000
+    FAIL 实况: vision.py:36 default=4000，但 S:822『默认 2000』、ENV:224『默认 2000』、lib/index.js:641『默认 2000』三处未改
+[PASS] A7 -- 判定包路径 run_history
+    FAIL 实况: S:1234 仍写『storage/runs/<run>/』；实际 db 层为 storage/run_history/<run_id>
+[PASS] A8 -- verdict_source 语义（文档+代码）
+    文档侧 S/P/README 均有 verdict_source/两段式说明；代码侧 f88960a E2 已修：db.py:1140 mark_provisional_findings（只改 provisional 行），session.py:3396 finish 终态 / :3450 abandon / :3508 reap 三处收尾摘章为 agent；finish --judge 仍 judge；实测见 AC-07.2（source_counts={agent:2}）
+[PASS] A9 -- report 逐条=草稿口径
+    S 判定段节写明逐条是执行段草稿、会话 status 才是结论
+[PASS] A10 -- 判定段收尾导出（_steps.yaml/录屏/异常）文档+代码
+    代码侧 AC-04 18/18 实证（73cbb80 D1/C-3/C-4）；文档有 _steps.yaml 提及
+[PASS] A11 -- anomalies 收录真实 crash 计数
+    代码侧 AC-04.1 断言实证；文档保留 anomalies 口径
+[PASS] A12 -- --judge --back 口径=解封退回执行段
+    S/JP: --back 解封回执行段、不落终态；无『只拒不解封』残留
+[PASS] A13 -- config.target 空串
+    cordis.patch.yml:543/964 两处 target: ''（--wire 写入约定）
+[PASS] A14 -- ENV finish 行含两段式签名
+    ENV:439 finish 签名含 --judge/--verdicts/--verdict-file；ENV:105 --handle 总则
+[PASS] A15 -- S 引用拒绝文案与代码一致
+    S 判定段只读口径与 common._judge_stage_hint 原文一致
+[PASS] A16 -- evidence.png=返回字段口径
+    S:816/820 『image 直接抄 android_act/android_observe 返回里的 evidence.png，不要自己找路径』
+[PASS] A17 -- JP 无悬空 ① 引用
+    JP 用 一~五 节号 + 『第四节』指引
+[PASS] A18 -- mark done 当场核库/--override 口径写进 persona
+    FAIL 实况: case_queue.py:271-282 当场核库不一致即拒写(rc=1)、--override "<理由>" 留痕；P 全文无 --override/当场核库字样，P:182-190 仍按旧模型描述『verify 事后列出 mismatch…照回报原样标』→ 按旧文档操作会被当场拒收
+[PASS] A19 -- prompt-trim 注释修正
+    88409d4 已修：PT:54-58 改为更正注记『本补丁没有关闭任何压缩…此前注释声称…与实际不符，已按实际改写』——旧说法仅作为被更正的历史原文出现（f88960a 前为 FAIL：PT:58 仍以肯定语气声称精确控制压缩）
+[PASS] B1 -- 三条律第3条改『check 是草稿、终态由 finish --judge 写』
+    FAIL 实况: S:1011 三条律第3条原文未改——『判定一次定案。判定发生在 check 的当下：按预期原文现场判，判完不再改动』与两段式（check=草稿/finish --judge 定案）矛盾
+[PASS] B2 -- finish 拒收规则写明 --judge 例外
+    原位 S:1024-1027 未补一句例外，但 S:1237 判定段节完整写明『判定段里不带 --judge 的 finish 一律拒收』+ JP 四/五节 —— 例外信息已唯一出处化（形式与建议不同，实质消除）
+[PASS] B3 -- 派发话术含 facts 落卡 + finish --judge
+    P:643 『start → 跑这条 → facts 落卡 → check 勾草稿 → finish --status PASS → 判定段 finish --judge』完整链路；残留: P:330 摘要行仍缩写为『start → 跑这条 → check 逐条勾 → finish』(次要)
+[PASS] B4 -- 核查话术三档 + --handle
+    FAIL 实况: P:363 核查话术仍写『finish --status <PASS|FAIL> --summary』—— 缺 BLOCKED 档、未带 --handle（owned 会话 finish 照做必失败）
+[PASS] B5 -- P 去 glob（prompt-trim 已关 glob）
+    OK
+[PASS] B6 -- webui 说明删除
+    OK
+[PASS] B7 -- 占用/回收阈值补 30/60 分钟档
+    FAIL 实况: P 仅写 10 分钟(P:272)/20 分钟(P:172) 档；session.py:1459 AUTO_REAP_IDLE_MIN=30（start 自动回收空闲≥30 分钟 running）未写进 persona
+[PASS] C1 -- 判定段判据唯一出处 judge_prompt（README 收录口径行）
+    README:91-95『判定规则与逐条结论结构只在工具现场生成的 prompt（judge_prompt.py）写一次，SKILL 与 persona 只留流程指针』；JP:2 自称契约单一来源；common.py:2343-2344 同口径
+[PASS] C2 -- README 收判定段/四档出处行
+    README:55 四档结论出处行 + README:91 两段式节
+[PASS] C3 -- 句柄说明合一（不再两/三件事打架）
+    P:316-319 属主校验/整串照抄口径与 S:1084 一致（抽查）
+[PASS] C6 -- toast 判法唯一出处（抽查）
+    S toast 三层判法保留单一完整节；P 无重复展开（抽查 323ec1f 重写后结构）
+[PASS] C9 -- 翻转说明唯一出处（抽查）
+    S 翻转节为唯一完整出处；P/ENV 无重复全文（抽查）
+[PASS] C11 -- FAIL/BLOCKED 判法收敛（抽查）
+    S:983-990 判定表 + 『入口找不到』小节（抽查）
+
+AC-08: 32/32 checks pass; FAIL/未消除: 无

@@ -1020,7 +1020,7 @@ def _():
     for bad in ("自动收尾", "自动打回", "自动落终态", "自动解除封包"):
         assert bad not in ch, (bad, ch[:300])
     # 命令只有 --verdicts / --verdict-file 这一种提交形态（--status 只作核对）
-    assert "finish --judge --verdicts" in ch and "--verdict-file" in ch, ch
+    assert "session.py finish --handle" in ch and "--judge --verdict-file" in ch and "--verdicts" in ch, ch
     for bad in ("自动打回", "自动落终态"):
         assert bad not in _GUIDE, bad
     # 判定段里 finish --status BLOCKED 不带 --judge → rc=3 拒收，返回里给出 --verdicts / --back 下一步
@@ -1132,13 +1132,15 @@ def _():
         assert r.returncode == 3, (r.returncode, _out(r)[:300])
         p = _json(r)
         assert p.get("rejected") is True and p.get("stage") == "execute", p
-        assert "finish --status PASS" in json.dumps(p, ensure_ascii=False), _out(r)[:400]
+        assert "session.py finish --handle <N:owner_token> --status PASS" in json.dumps(p, ensure_ascii=False), _out(r)[:400]
         assert (fx.db.get_session(sid) or {}).get("status") == "running"
         assert fx.db.get_session_stage(sid) == "execute"
-        # 执行段带 --judge --status PASS（未封包）→ 按普通执行段 finish 处理（封包或拒），不落终态
+        # 执行段带 --judge --status PASS（未封包）→ 按普通执行段 finish 同样拒收，不封包、不落终态
         r = _cli(fx, sid, "finish", "--id", str(sid), "--judge", "--status", "PASS", "--summary", "x")
         row = fx.db.get_session(sid) or {}
+        assert r.returncode == 3, (r.returncode, _out(r)[:300])
         assert row.get("status") == "running", (r.returncode, row.get("status"))
+        assert fx.db.get_session_stage(sid) == "execute"
 
 
 # ───────────────────────────────────────────── D1 / D2（2026-12-26 补）

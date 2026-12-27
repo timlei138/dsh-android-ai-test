@@ -19,6 +19,18 @@
 from __future__ import annotations
 
 from datetime import datetime
+from pathlib import Path
+
+#: 调用方没带 handle 时（只读命令、设备工具拦截）的占位。不从库里回填真 token：
+#: token 只该出现在开会话的那个执行者手里（属主校验）。
+HANDLE_PLACEHOLDER = "<N:owner_token>"
+
+
+def cli(sub: str, handle: str | None = None, rest: str = "") -> str:
+    """给执行者照抄的 session.py 命令 —— 所有提示里的命令都从这里出，保证带 --handle。"""
+    cmd = f"session.py {sub} --handle {handle or HANDLE_PLACEHOLDER}"
+    return f"{cmd} {rest}" if rest else cmd
+
 
 #: 判定段引导正文。**只在这里写一次**。占位符用 str.format。
 _GUIDE = """\
@@ -44,7 +56,11 @@ _GUIDE = """\
     —— PASS/FAIL 必须引用**本条预期**的事实卡 id；missing 卡不能判 PASS；
     同一预期有多张卡时，**PASS 必须引用本条最新卡**（旧卡不能判 PASS）；
     FAIL/BLOCKED 必须写 why。
-  · 提交：`finish --judge --verdicts '<逐条JSON>'`（或 `--verdict-file <路径>`），
+  · 提交：先把 JSON 写进文件，再 `{cmd_judge_file}`。
+    PowerShell 里不要把 JSON 直接写在命令行上（内层双引号会被剥掉）：
+      @'
+      {{"<预期id>":{{"v":"PASS","facts":[<卡id>]}}}}
+      '@ | Set-Content -Encoding utf8 "{verdict_path}"
     `--status PASS|FAIL|BLOCKED` 可带上做核对（不带则按逐条结论机械派生）。
   · 工具按逐条结论**机械派生**会话结论（全 PASS→PASS；任一 FAIL→FAIL；
     有 BLOCKED→BLOCKED），`--status` 只做核对，与派生不一致会被拒收；
@@ -53,8 +69,8 @@ _GUIDE = """\
 四、校验不过（缺条 / PASS 引了 missing 卡或没引卡 / PASS 引的不是本条最新卡 /
 FAIL·BLOCKED 缺 why / 跨条引用）→ **rc=3 拒收、不落终态**，返回 need_evidence 逐条点名：
   · 结论本身要改 → 按 need_evidence 补齐 --verdicts 再交一次；
-  · 事实不够 / 要重测 → `finish --back` 回执行段（解封）补卡，再
-    `finish --status PASS` 重新封包、重新判（回退**只走 --back**，没有 reopen）。
+  · 事实不够 / 要重测 → `{cmd_back}` 回执行段（解封）补卡，再
+    `{cmd_seal}` 重新封包、重新判（回退**只走 --back**，没有 reopen）。
 
 五、判定段只读：facts 写入 / check / finding 会被拒；`facts --list`、`report`、
 observe/read/vision（只看不改）可以。
@@ -62,7 +78,7 @@ observe/read/vision（只看不改）可以。
 （rc=3、不落终态、判定段保持）；没有自动收尾的旁路 —— 落终态只能走上面第三条
 的 `finish --judge` 逐条 JSON。
 
-事实包同时落盘在 {pack_path}，可随时读；`session.py facts --list` 也能看卡。
+事实包同时落盘在 {pack_path}，可随时读；`{cmd_list}` 也能看卡。
 """
 
 
@@ -148,7 +164,7 @@ def _render_checklist(pack: dict) -> str:
     return "\n".join(lines) if lines else "  （本会话没有可判的预期清单）"
 
 
-def render_guide(pack: dict) -> str:
+def render_guide(pack: dict, handle: str | None = None) -> str:
     """把判定包渲成判定段引导文本（返回给 Agent 的 prompt）。"""
     cov = pack.get("coverage") or {}
     latest_missing = cov.get("latest_missing")
@@ -156,8 +172,15 @@ def render_guide(pack: dict) -> str:
         latest_missing = cov.get("missing_facts") or []
     # ok / 当前缺口 = 最新卡口径（OBS-01）；全量 missing 卡只作「历史留痕」计数。
     _hist = len(cov.get("missing_facts") or []) - len(latest_missing)
+    _pp = pack.get("pack_path")
+    _vp = str(Path(_pp).with_name("verdicts.json")) if _pp else "verdicts.json"
     return _GUIDE.format(
-        pack_path=pack.get("pack_path") or "（未能落盘）",
+        verdict_path=_vp,
+        cmd_judge_file=cli("finish", handle, f'--judge --verdict-file "{_vp}"'),
+        cmd_back=cli("finish", handle, "--back"),
+        cmd_seal=cli("finish", handle, "--status PASS"),
+        cmd_list=cli("facts", handle, "--list"),
+        pack_path=_pp or "（未能落盘）",
         fact_n=len(pack.get("facts") or []),
         checklist=_render_checklist(pack),
     ) + (
@@ -179,17 +202,18 @@ def verdicts_skeleton(pack: dict) -> dict:
             for it in (pack.get("items") or [])}
 
 
-def judge_stage_hint(sid: int, pack_path: str | None = None) -> str:
+def judge_stage_hint(sid: int, pack_path: str | None = None,
+                     handle: str | None = None) -> str:
     """判定段里被拒写操作时的统一提示（工具层 guard 与 session.py 共用）。
 
     只给流程/命令，不复述怎么判 —— 判定纪律只在 `_GUIDE` 写一次。
     """
     where = pack_path or "finish 返回的 prompt"
-    return (f"  该做的：读 {where}（或 `session.py facts --list`）逐条判定，然后\n"
-            "  session.py finish --judge --verdicts '<逐条JSON>'" 
-            "（或 --verdict-file <路径>）[--status PASS|FAIL|BLOCKED]。\n"
-            "  确实要补事实卡再操作：`session.py finish --back` → 解封回执行段补卡，"
-            "再 `finish --status PASS` 重新封包。")
+    return (f"  该做的：读 {where}（或 `{cli('facts', handle, '--list')}`）逐条判定，然后\n"
+            f"  {cli('finish', handle, '--judge --verdict-file <路径>')}"
+            "（逐条 JSON；也可 --verdicts）[--status PASS|FAIL|BLOCKED]。\n"
+            f"  确实要补事实卡再操作：`{cli('finish', handle, '--back')}` → 解封回执行段补卡，"
+            f"再 `{cli('finish', handle, '--status PASS')}` 重新封包。")
 
 
 def need_evidence(coverage: dict) -> list:

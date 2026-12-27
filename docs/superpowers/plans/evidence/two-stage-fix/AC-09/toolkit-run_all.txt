@@ -1,0 +1,796 @@
+======================================================================
+tools/common.py —— capture() 的 meta.json
+======================================================================
+  [PASS] ★ meta.json 里必须有 execution_state 字段（N-38 的原缺陷：0/6244）
+  [PASS] 三种状态原样落盘（不是一律写 unknown）
+  [PASS] ★ may_have_executed 要能区分出来（这是「可能做了也可能没做」的唯一痕迹）
+  [PASS] 未显式设置过 → unknown（默认值，不能凭空写 executed）
+  [PASS] 原有的 meta 字段没被挤掉（package/activity/rotation/size/ts/call_id/timing 都在）
+  [PASS] extra 参数仍能覆盖/追加字段（act / system 都靠它带 action）
+
+  6/6 通过
+======================================================================
+tools/common.py —— 用例「预期」切分
+======================================================================
+  [PASS] ★ 03：版本分支标记不能变成空壳预期（原来 id=1 是 '【16.0：'）
+  [PASS] ★ 03：正文里不能残留【16.x / 单个】标记
+  [PASS] ★ 03：`【16.1：1.日历CTA…` 要和它的 1. 分开（原来黏在 id=3 前面）
+  [PASS] 03：label 保留原文编号（两个 2. 都原样留着，id 才是位置序号）
+  [PASS] 版本标记剥离：各种写法都要认（全角/半角/独立】行）
+  [PASS] 没有版本标记的普通用例：切分结果不受影响
+  [PASS] 段头同行带第一条：预期结果 1. xxx
+  [PASS] 遇到「操作步骤」段头就停，不把后面步骤当预期
+  [PASS] 无「预期结果」段 → 空列表（调用方按「没有可对齐预期」处理）
+  [PASS] ★ 全量回归：64 条真实用例里不得再出现空壳预期（纯版本标记）
+
+  10/10 通过
+  [PASS] 夹具齐全（缺用例目录就没法判归并，直接失败而不是静默跳过）
+  [PASS] 原样写完整用例名 → 认领自己
+  [PASS] 标题里带完整用例名（前面另有描述） → 仍认领
+  [PASS] 片段集合相等 → 认领（顺序无关）
+  [PASS] 片段只是近似（多出无法对齐的描述词） → 退回原文键
+  [PASS] ★ 编号相同、模块不同 → 绝不互相认领（制造假警的来源）
+  [PASS] ★ 「重要日倒数」系列各编号必须各自独立
+  [PASS] 只有编号、模块看不出来 → 退回原文键（宁漏报不错并）
+  [PASS] 编号带模块但与文件名的模块不同 → 不认领别的用例
+  [PASS] 完全无关的标题 → 退回原文键，且不同标题不并
+  [PASS] 空标题不炸
+  [PASS] 稳定：同一输入调两次结果相同
+
+  12/12 通过
+PASS ★ 清单来自用例原文：条数与 case_expectations 一致（不新建表）
+PASS 清单初始状态全部「未勾」，finding_id 为空
+PASS 没有用例原文的会话 → 清单为空（不抛异常）
+PASS 勾过一条后，那条有 status/finding_id，其余仍待勾
+PASS ★ 没有任何事件 → 拒绝勾选，原因是「先 observe 或 act」
+PASS ★ 有事件但都没有证据 → 拒绝勾选，原因是「带证据的事件」
+PASS 有带证据的事件 → 放行，且返回的就是**最后那一条**
+PASS ★ 连着勾第二次（中间没有新事件）→ 拒绝，原因写明「不能连着打勾」
+PASS ★ check 事件不算「看/动」—— 打勾本身不会把门禁打开
+PASS ★ CR-F1：中间只插无证据事件 → 仍拒绝，不能复用第一次那张旧图
+PASS 中间补了一次 observe（有证据）→ 门禁重新放行，证据是新的那一帧
+PASS ★ 清单没勾完就判 PASS → finish 被拦（拦在 finish_session 之前）
+PASS 清单全部勾完 → 没有待勾项
+PASS ★ CLI：独立的 checklist 查看命令已移除（清单在 start 返回、进度在 check 返回）
+PASS ★ CLI：check 自动绑证据 + 连着勾被拒 + 重复勾被拒
+PASS ★ CLI：有清单时 finding --status PASS 被拒（堵住绕过门禁的后门）
+PASS ★ CLI：无清单的自由文本会话，finding --status PASS 仍可用（不误伤）
+PASS ★ CLI：start 返回的 expect_items 就是用例清单（执行时清单在手边，不用专门查）
+PASS ★ CLI：finish PASS 时，有 PASS 结论没对上清单 → 拒绝（最终兜底）
+
+✅ 全部通过（19 条）
+  [PASS] parse：空/None → 空条件（表示不校验）
+  [PASS] parse：单条件与多条件 AND
+  [PASS] parse：竖线 = 任一
+  [PASS] ★ CR-F2：逗号重复键必须报错，不能静默把 AND 放宽成 OR
+  [PASS] ★ CR-F3：单值里的 键= 是合法字面文本，不被跨键检测误报
+  [PASS] parse：未知键必须报错，不能静默丢弃
+  [PASS] parse：缺 = / 空值 / 空键 都要报错
+  [PASS] parse：报错文案要能直接照抄认错
+  [PASS] evaluate：没写检查点 → checked=False（不等于通过）
+  [PASS] evaluate：activity 按段落边界，EditTimetableActivity 不算命中 TimetableActivity
+  [PASS] evaluate：rid/text/desc 走 sig 集合，精确成员
+  [PASS] evaluate：竖线任一，命中一个就算过
+  [PASS] evaluate：AND 多条件，缺一个就不通过并列出 missed
+  [PASS] parse：竖线跨键混写必须报错，不能静默曲解成同一个键的候选值
+  [PASS] parse：跨键混写报错文案点明正确写法
+  [PASS] evaluate：activity 短类名命中漂移后的全名，写全名则不命中
+  [PASS] evaluate：activity 为空时任何 activity 条件都不命中
+
+  17/17 通过
+  ✅ act 抓到崩溃 → 必须落一条 kind='crash' 事件
+  ✅ observe 抓到崩溃 → 同样落一条 kind='crash' 事件
+  ✅ crash['new'] 为假 → 不落事件（同一崩溃不重复记）
+  ✅ crash 为 None → 不落事件、不抛异常
+  ✅ 一次崩溃（act 事件 + crash 事件同存）→ count_crash_events 必须是 1
+  ✅ 两次崩溃 → count_crash_events 必须是 2
+  ✅ 改版前老会话（只有 data_json、无 crash 事件）→ 兼容层仍数得到
+  ✅ 无崩溃会话 → 0
+  ✅ ★ 接线守卫：act.py 与 observe.py 都必须调用 common.log_crash_event
+  ✅ ★ 作用域守卫：log_crash_event 的参数在每条路径上都必须有值
+
+10/10 通过
+PASS  ★ system_server 崩溃：必须认成 system_server，不能被块尾别的 Process: 行带偏
+PASS  ★ system_server 崩溃的处置文案：不得出现「无关包」，且结论必须 FAIL
+PASS  被测包崩溃：仍要正确识别，且不受块尾无关 Process: 行影响
+PASS  被测包崩溃 → blocked=True（立即停）
+PASS  ANR 块：靠 'ANR in <pkg>' 认出被测包
+PASS  system_server 不属于被测包 → classify 归 other（但文案仍要求 FAIL）
+
+6/6 通过
+  PASS  verdict：无崩溃 / 非新崩溃 → blocked=False 空消息
+  PASS  ★ verdict：被测包崩溃 → stop + 文案要求 FAIL，不再指示 BLOCKED
+  PASS  verdict：关联包 ANR → stop + 文案含「关联包」与 FAIL
+  PASS  ★ verdict：其它进程崩溃 → 不打断、不改结论（12-04 口径），文案指路异常标注
+  PASS  db：terminated 会话 finish BLOCKED → 拒（must finish FAIL）
+  PASS  ★ db：terminated 会话 finish FAIL → 无 FAIL finding 也放行（工具裁决豁免）
+  PASS  db：非 terminated 会话 FAIL 无 FAIL finding → 仍拒（豁免只给崩溃终态）
+  PASS  db：count_crash_events 数带 crash_detected 的事件（target/other 都算）
+  PASS  ★ CLI：被测/关联包崩溃的会话 finish PASS → 硬拒，文案点名被测包
+  PASS  ★ CLI：其它进程崩溃 → PASS 放行，crash 进异常标注（12-04 口径核心）
+  PASS  CLI：scope 不明的崩溃事件 → 仍拦 PASS（宁可拦下给人看）
+  PASS  ★ CLI：崩溃终止的会话 finish FAIL → 放行，返回带 crash_events 与 FAIL hint
+  PASS  CLI：无关包崩溃（未终止）finish FAIL → 也放行（闸门只拦 PASS）
+  PASS  CLI：无崩溃会话 finish PASS → 不被崩溃闸门误伤（报的是 db 层其它错）
+  PASS  ★ 真实事件形状（info.crash.scope）：其它进程崩溃进 other、不拦 PASS
+  PASS  ★ 真实事件形状：被测包崩溃仍进 target_related、仍拦 PASS
+
+16/16 通过
+======================================================================
+tools/db.py —— list_events / efficiency_stats / list_runs
+======================================================================
+  [PASS] ★ list_events 带出 id / evidence / duration_ms（N-24：旧版这四列都没有）
+  [PASS] list_events 按 seq 升序，且 data_json 是原文（没被反序列化）
+  [PASS] list_events 不串会话；空会话返回 []
+  [PASS] ★ efficiency_stats 必须真数出 swipe（N-26：压缩风格 JSON 下旧版得 0）
+  [PASS] multi_stage_swipe / drag 也算滑动（不能只认 'swipe'）
+  [PASS] ★ cp_miss 按 checkpoint.ok is False 数（字符串匹配同样数不到）
+  [PASS] ratio = observe / act；没有 act 时是 None（不除零）
+  [PASS] 坏 data_json / 非 dict JSON 不让整轮统计炸掉
+  [PASS] ★ 同一 run 有 running → 整次运行显示 running（N-25：旧版会显示 FAIL/PASS）
+  [PASS] ★ 没有 running 时取最坏结论 ERROR > BLOCKED > FAIL > PASS（旧版会把 PASS 排前面）
+  [PASS] 只 PASS 才显示 PASS（不能把没跑完的当成功）
+  [PASS] ★ 标题里的逗号不能被截断（N-25：旧版 split(',')[0]）
+  [PASS] statuses 仍然给出全部结论（便于区分「真只跑了一条」与「多条同结论」）
+  [PASS] stale_run_id：run 目录不存在时为 True（旧 hex12 记录）
+  [PASS] run_id 为空的会话不进运行列表（不造出空 run）
+
+  15/15 通过
+act_no_session_rejected ok
+inherited_fd_cannot_reenter skipped (Windows: fd 不可继承)
+lock_contention ok
+lock_per_serial ok
+observe_no_session_rejected ok
+perm_grant_no_session_rejected ok
+perm_query_no_session_allowed ok
+session_required_negative ok
+session_required_positive ok
+9/9 passed
+======================================================================
+tools/session.py —— export_steps()
+======================================================================
+  [PASS] ★ source_run 必须是 run_id，不能是恒定的 'storage'（N-34 的原缺陷）
+  [PASS] source_run 与实际 run_id 一致（不能写死、也不能写别的会话的）
+  [PASS] run_id 为空 → source_run 写 unknown（不留空值，yaml 不能破）
+  [PASS] yaml 其它头部字段仍正确（case / verdict / step_count / start_from / steps）
+  [PASS] ★ N-06：解析不出用例 md → (None, 非空中文原因)，不能静默 None
+  [PASS] ★ N-06：没有可复用步骤 → (None, 原因写着「不是出错」)
+  [PASS] ★ N-06：会话没有包名 → (None, 原因点名「包名」)
+  [PASS] 不存在的会话号 → 退回「没有包名」原因，不抛
+  [PASS] ★ #1 FAIL/BLOCKED/ERROR 不写盘：已有文件字节不变，且返回原因
+  [PASS] ★ #1 FAIL 会话在没有旧文件时也不创建文件
+  [PASS] ★ #1 why 含 还原/取证/基线/造数/清理 的步骤不进文件；留下的是正式那次
+  [PASS] ★ #1 步数比旧的少且旧文件可信（PASS 且干净）→ 不覆盖，原因写明
+  [PASS] ★ #1 旧文件不可信（verdict≠PASS 或含还原步）→ 允许被更短的新结果覆盖，不锁死
+  [PASS] ★ #10 why 用 JSON 引号写、换行压成单行；含冒号/换行也不会把字段挂错
+
+  14/14 通过
+ok   AC-01 事实卡落盘：facts 写卡字段齐全（point/observed/missing/event_id）且 --list 只读可读回
+ok   AC-02 强制绑证据：无证据事件/不存在事件拒收；--missing 可省 observed；observed 必填
+ok   AC-03 封包：finish --status PASS 不落终态 → 进判定段 + judge_pack.json 落盘 + 引导
+ok   AC-04 判定段只读：facts 写入 / check 一律拒收；判定段里不带 --judge 的 finish 申报 PASS 一律拒收并保持判定段
+ok   AC-04b 判定段：申报 FAIL/BLOCKED 的不带 --judge finish 同样拒收（C-2 无自动收尾旁路）
+ok   AC-04c 判定段：finish --judge --back 解封回执行段（不落终态），带 --judge 也认
+ok   AC-04f 执行段裸 finish 缺 --status 被明确拒绝（非 argparse 误报，会话不受影响）
+ok   AC-05 判定收尾：finish --judge --status PASS 落终态，finding verdict_source→judge
+ok   AC-05b 判定收尾：--status 与逐条派生不符 / 缺条 / PASS 引 missing 卡 → 拒收不落终态；BLOCKED 带 why 落终态
+ok   AC-05c 判定收尾：判官 FAIL 直接落终态（verdict_source=judge），FAIL 需引本条卡+why
+ok   AC-06 回退：--back 有次数预算；上一轮 auto 旁路同包同结论 → 合并铁律拒判官再落
+ok   AC-06b 判定段 PASS 覆盖不全（缺卡/missing）→ 拒收不落终态；FAIL/BLOCKED 判官照常落终态
+ok   AC-06d missing 卡 → 补卡 → 重新封包成功（OBS-01：coverage.ok 与 db.coverage_of 同口径，历史 missing 只留 audit）
+ok   report 扩展：带 facts / coverage / note / verdict_source＋旧会话（无 facts）仍能 report
+ok   旧流程兼容：执行段 finish --status FAIL 不走判定段，status=FAIL，verdict_source=agent
+ok   facts-batch：一次落多条；任一不合法整批不写；判官段拒写
+ok   AC-06c 合并铁律：上一轮 auto 旁路（无包指纹）→ 本轮判官一律先被拒；--back 能回执行段补卡，但保守左倾下补卡改判仍不放行（Lead 裁决 P1：无快照的旧会话一律拒、保守左倾）
+ok   AC-05d 判官 PASS 必须引本条最新卡：最新卡 missing=1 时引旧卡(missing=0)判 PASS → 拒收并点名最新卡
+ok   AC-04d 判定段拒绝的提示文案与新口径一致：--verdicts / --back，不再有「自动收尾」「自动落终态」旧说法
+ok   AC-04g 拒绝文案收敛：common._judge_stage_hint 与 guard 抛出的判定段拒绝文案都来自 judge_prompt.judge_stage_hint（含 --verdicts / --back，不含 --summary 判定结论 与「自动回 execute」）
+ok   AC-05e FAIL/BLOCKED 允许引本条任意旧卡（只需属本条 + why），PASS 必须引最新卡
+ok   AC-04e 执行段直接 finish --judge（未封包）被拒：给出「先 finish --status PASS 封包」的下一步
+ok   D1/AC-04.2 判定段判 PASS 相对上次 FAIL/BLOCKED 必须留翻转标记：reversal_from / 【反转说明】 / DB 同落（版本未变/版本已变/版本未知 三档）
+ok   D1b 上一轮不是 FAIL/BLOCKED（首次 / 上次 PASS / 上次 ERROR）→ 判官 PASS 不误标反转；上一轮 BLOCKED + 草案 FAIL → 判官改判 PASS 留翻转
+ok   D1c 翻转上下文查库异常时判官 PASS 仍能落终态（终态路径不因查不到上次结论抛错）
+ok   D2/AC-01.6 终态清封包：判官落终态（PASS/FAIL/BLOCKED）后 DB facts_sealed=0、stage=execute，与响应 sealed=false、facts --list sealed=false 一致
+ok   D2b 跨会话不串：已终态会话解封不影响另一条判定段会话；--back 后再封包/再终态标志正确
+ok   E2/AC-07.2 非判定 finish 落终态：findings.verdict_source 从 provisional 统一改 agent；判定段判官落终态仍 judge；report source_counts 对得上
+{"ok":false,"stage":"judge","rejected":true,"session_id":1,"error":"会话 #1 已在判定段，拒绝执行 act tap","hint":"执行段已结束、事实包已封存（会话 #1）：判定段只读不操作 —— 不要再点屏、不要再跑用例。\n  该做的：读 finish 返回的 prompt（或 `session.py facts --list`）逐条判定，然后\n  session.py finish --judge --verdicts '<逐条JSON>'（或 --verdict-file <路径>）[--status PASS|FAIL|BLOCKED]。\n  确实要补事实卡再操作：`session.py finish --back` → 解封回执行段补卡，再 `finish --status PASS` 重新封包。","call_id":"ae7feae3079948c2ba843c81b25691e8","event_ids":[],"execution_state":"not_executed"}
+{"ok":false,"stage":"judge","rejected":true,"session_id":1,"error":"会话 #1 已在判定段，拒绝执行 system rotate","hint":"执行段已结束、事实包已封存（会话 #1）：判定段只读不操作 —— 不要再点屏、不要再跑用例。\n  该做的：读 finish 返回的 prompt（或 `session.py facts --list`）逐条判定，然后\n  session.py finish --judge --verdicts '<逐条JSON>'（或 --verdict-file <路径>）[--status PASS|FAIL|BLOCKED]。\n  确实要补事实卡再操作：`session.py finish --back` → 解封回执行段补卡，再 `finish --status PASS` 重新封包。","call_id":"ae7feae3079948c2ba843c81b25691e8","event_ids":[],"execution_state":"not_executed"}
+ok   E1 判定段只读放行：guard_terminated 不再拦 observe/read/vision（单一来源 guard.JUDGE_READ_ONLY_TOOLS）；act/gesture/system rotate/state start 仍 rc=3 拒收
+29/29 passed
+ok   MIG-01 旧 schema 库迁移跑两遍：首遍补齐两段式列/表 + backfill，二遍不抛且结果一致
+ok   MIG-02 backfill 只补 NULL：已有 stage=judge / verdict_source=judge 的行二次迁移不被改写
+ok   MIG-03 新库上重复迁移 = no-op：列/表/行三样不变且不抛
+ok   MIG-04 旧数据不回填 facts：迁移后 facts 表 0 行、旧会话状态不被改写
+4/4 passed
+--- test_guard_fails_closed
+  ok    读不到会话 status → 拒绝（不放行）
+  ok    拒绝原因点明无法校验
+--- test_expectations_strict
+  ok    宽容模式仍返回 []（兼容）
+  ok    strict 模式解析抛错 → ExpectationParseError
+  ok    strict 模式：没有预期段 → [] 不抛
+  ok    ExpectationParseError 是 ValueError（session 入口会当被拒输入报出）
+--- test_evidence_no_overwrite
+  ok    重名 → 换目录
+  ok    原证据字节不变
+  ok    第三次继续换名且互不相同
+  ok    名字带 _2 / _3 后缀
+  ok    不重名照旧用原名
+--- test_queue_atomic
+  ok    替换失败时抛出
+  ok    原队列文件完好（没被截断成半截）
+  ok    不留 tmp 文件
+  ok    正常写入生效
+  ok    正常写入后也不留 tmp
+--- test_read_file_root
+  ok    assets 内相对路径放行
+  ok    docs 内相对路径放行
+  ok    越界被拒：/etc/hosts
+  ok    越界被拒：../../../../etc/hosts
+  ok    越界被拒：assets/../../outside.txt
+  ok    越界被拒：C:\Users\leichao4\.ssh\id_rsa
+  ok    越界被拒：C:\Users\leichao4\AppData\Local\Temp\fail_closed_wpn6dat2\vision.json
+  ok    越界被拒：storage/vision.json
+  ok    越界被拒：../storage/vision.json
+  ok    越界被拒：.venv/pyvenv.cfg
+  ok    越界被拒：D:\dsh\tmp-via-ae2f2c\toolkit\.venv\pyvenv.cfg
+  ok    越界被拒：assets/../.venv/pyvenv.cfg
+  ok    越界被拒：assets/../storage/vision.json
+  ok    越界被拒：tools/common.py
+  ok    越界被拒：storage
+  ok    越界被拒：..
+============================================================
+✅ 全部通过
+crash_word_ack_reaches_db_layer ok
+crash_word_blocks_pass ok
+doctor_clean_and_running ok
+negation_not_flagged ok
+real_crash_phrasing_flagged ok
+start_force_removed ok
+valid_pass_clean_and_crashword ok
+7/7 passed
+
+== test_valid_handle ==
+  ok    有效句柄：两个 env 都写上
+
+== test_closed_handle_rejected ==
+  ok    已收尾句柄：退出码 2
+  ok    已收尾句柄：报 handle_rejected + 会话已结束
+  ok    已收尾句柄：拒绝时不改写既有 env
+
+== test_missing_and_bad_handle ==
+  ok    库里没有的编号被拒
+  ok    非数字句柄被拒（且不当成会话号）
+  ok    句柄写成 `#42` 也认（剥掉前缀）
+
+== test_recycled_run_dir_rejected ==
+  ok    运行目录被回收 → 拒绝而不是重建幽灵目录
+
+== test_parse_time_action ==
+  ok    父级 `--handle` 在 parse_args 里就地生效
+  ok    子命令位 `--handle` 也生效（SUPPRESS 那份）
+
+== test_record_dir_derived_from_session ==
+  ok    无 ANDROID_TEST_RECORD 时按会话号回库派生运行目录
+  ok    查不到的会话号 → None（不瞎猜目录）
+  ok    会话号解绑后 → None
+
+== test_tool_subprocess_refuses_dead_handle ==
+  ok    子进程 observe --handle <已收尾> 退出码 2
+  ok    子进程报的是句柄拒绝、不是 adb 报错
+  ok    被拒的调用一个证据目录都不落
+
+all passed
+emit_logs_tool_fail ok
+finish_aggregates_crash_llm_and_flip ok
+yaml_baseline_preferred ok
+yaml_pass_is_stale_when_db_newer_not_pass ok
+stats_layers ok
+
+✅ test_anomalies 全部通过（5）
+  ok    装出来的层有 webui 前端（index.html）
+  ok    装出来的层有 webui/app.js
+  ok    装出来的层有 docs/（SKILL 要求「碰到再读」）
+  ok    webui.py 本身也在
+  ok    不带 .venv / storage 历史
+  ok    装出来的层有测试控制台插件 host 入口（lib/index.mjs）
+  ok    装出来的层有测试控制台插件 client 入口（lib/client.js）
+  ok    装出来的层有测试控制台插件清单与 cordis 补丁
+  ok    装出来的层有测试控制台插件说明（README.md）
+  ok    装出来的层仍保留旧的 tools 插件与 preset
+  ok    测试控制台 cordis.patch.yml 有 target: 行且 name/id 正确
+  ok    TOOLKIT_SKIP 不再含 webui / docs
+  ok    TARGET_RE 命中空 target 行
+  ok    --wire 改写清单含测试控制台插件的 cordis.patch.yml
+  ok    --wire 改写清单仍含旧的 tools 插件与 preset
+  ok    --wire 文案已从 3 处改为 4 处（不再有「3 处 config.target/target」）
+  ok    测试临时目录被跳过（start_guard_/tmp*/fail_closed_ 等）
+============================================================
+✅ 全部通过
+  [PASS] 前置：夹具里的卡真的存在，无卡包真的没卡
+  [PASS] 无包名 → 键为空串，且不提示（start 时还不知道包名）
+  [PASS] 有专属卡 → 键是 card:<包名>；无专属卡 → 键统一是 system
+  [PASS] ★ 不同包算出不同键（N-05 的根：旧实现对第二个包直接返回 None）
+  [PASS] ★ 无专属卡的包共用一个键（否则每个陌生包都重发一遍 system 提示）
+  [PASS] 同一 activity 不影响键：弹窗/编辑页不重发索引（按 activity 拼键会撑爆 token）
+  [PASS] 未提示过 → 给出卡内容（package / sections / how_to_read 齐全）
+  [PASS] 已提示过该卡（键在 shown_keys 里）→ 返回 None
+  [PASS] ★ 提示过日历 ≠ 提示过设置：第二个包仍然要给（这就是修复后的行为）
+  [PASS] shown_keys=None（没传）→ 当作没提示过，照常给
+  [PASS] 无专属卡 → 给 system_card 提示（card=None），不是 None
+  [PASS] ★ 已提示过 system → 另一个陌生包不再重复（否则每换个陌生 App 都刷一遍）
+  [PASS] 提示过某张卡不影响 system 键，反之亦然
+  [PASS] 键是纯字符串、可直接排序落库（JSON 存 set 里的元素）
+
+  14/14 通过
+  [PASS] 新会话 → 键集合为空、旧标记为 False
+  [PASS] mark 一个键 → 读回来就一个；旧的 knowledge_shown 同时置 True
+  [PASS] ★ 累加：mark 三个不同键 → 都在（旧的布尔标记放不下这个信息）
+  [PASS] ★ 重复 mark 同一个键 → 幂等，不重复、不炸
+  [PASS] 空键 / 纯空白键 → 直接忽略（start 时包名为空就走到这里）
+  [PASS] 进程重开后仍在（是落盘字段，不是内存态）
+  [PASS] ★ 会话之间互不影响（一个会话提示过，不该让另一个会话静默）
+  [PASS] 不存在的会话号 → 返回空集合，不抛
+  [PASS] 列值是坏 JSON / 非数组 → 当作空集合，不抛
+  [PASS] 列值里混了非字符串 → 统一转成字符串（回读不炸）
+  [PASS] ★ 旧会话（只有 knowledge_shown=1，没有键列）也能正常读
+
+  11/11 通过
+  [PASS] parse：单段 move 正常解析
+  [PASS] parse：hold 不带 to
+  [PASS] ★ parse：hold 带 to 必须拒（会让人以为它移动了）
+  [PASS] ★ parse：move 缺 to 必须拒
+  [PASS] parse：未知 type 拒绝，报错点明是第几段（从 1 起算）
+  [PASS] ★ parse：未知字段拒绝（写错的键不能被静默忽略）
+  [PASS] parse：dur 必须是正整数（0 / 负数 / 浮点 / 字符串 / 缺省 / bool 全拒）
+  [PASS] parse：stages 必须是非空数组
+  [PASS] parse：stage 必须是对象
+  [PASS] ★ parse：坐标必须是字符串、非负、能被 parse_xy 解析
+  [PASS] ★ parse：按下前的参数错误一条都不用碰设备
+  [PASS] bounds：起点与所有 to 都在屏内 → 通过
+  [PASS] ★ bounds：边界值 —— 右下角 (w-1, h-1) 合法，w / h 本身非法
+  [PASS] bounds：报错要指明是起点还是第几段
+  [PASS] bounds：hold 不参与（它没有 to）
+  [PASS] run：按下 → 一路移动到目标 → 抬手，首尾坐标正确
+  [PASS] run：hold 只等待，不产生 move，位置保持
+  [PASS] run：多段连续，每段从上一段终点起算
+  [PASS] ★ run：中途 move 抛异常 → 仍然抬手（手指不能留在屏幕上）
+  [PASS] ★ run：异常照常外抛（不能为了抬手把根因吃掉）
+  [PASS] ★ run：原本一切正常、只有 up 失败 → 外抛（这是真故障）
+  [PASS] ★ run：down 就失败 → 仍尝试抬手（响应丢失时手指可能已按下，不抬手更危险）
+  [PASS] run：空 stages 也能安全按一下再抬手
+  [PASS] ★ CLI：坏参数 → rc=1 + rejected=true + 未执行（连设备之前就拒）
+
+  24/24 通过
+======================================================================
+tools/perm.py —— 权限名归一
+======================================================================
+  [PASS] 短名表：8 个短名全部映射到真实权限名
+  [PASS] ★ media_images 不能退化成 android.permission.media_images（N-32 的原缺陷）
+  [PASS] 短名大小写不敏感（Camera / CAMERA / camera 同一结果）
+  [PASS] ★ 未入表的短名 → 补前缀并大写（read_calendar → READ_CALENDAR）
+  [PASS] 已带前缀的整名 → 原样返回，不改后半段大小写
+  [PASS] 空串 / 纯空白 / None → 空串（由调用方判，不在这里抛）
+  [PASS] 兜底不会出现「无前缀」或「小写后半段」
+  [PASS] 幂等：已经归一过的值再归一不变
+  [PASS] ★ perm_tool._full_name 与 resolve_perm 同源（不能各写一套）
+  [PASS] perm_tool._split：逗号分隔 + 去空项 + 逐个归一
+  [PASS] state.py 用的也是同一份表（不是自己再抄一遍）
+
+  11/11 通过
+  ok    会话检查带 serial
+  ok    设备锁带 serial（和 act 的按设备锁是同一把）
+  ok    apply 用同一个 serial
+  ok    单设备自动解析后按设备加锁
+  ok    不再拿不带 serial 的旧全局锁
+  ok    多设备未指定 → 非零退出
+  ok    多设备未指定 → 输出明确原因
+  ok    多设备未指定 → 没有碰设备锁 / apply
+  ok    纯查询不过会话闸门也不加锁
+  ok    --help 里有 --handle
+============================================================
+✅ 全部通过
+PASS  dialog_key 用申请文案当身份键（同一权限两次弹框键相同）
+PASS  dialog_key 不同的申请文案得到不同键
+PASS  dialog_key 无文案时退回按钮集合，且不为空
+PASS  dialog_key 对 None 返回空串
+PASS  is_media_dialog：摄像头/照片/视频/图片 都算媒体类
+PASS  is_media_dialog：通知/日历/联系人/设备信息 不算媒体类
+PASS  is_media_dialog：拿不到文案一律 False（宁可不做两阶段）
+PASS  ★媒体类第一次（未声明意图）→ 自动点「拒绝」
+PASS  ★媒体类第二次（已拒过）→ 自动翻成「允许」
+PASS  ★非媒体类权限（通知）→ 直接点「允许」，绝不自动拒绝
+PASS  ★只有「拒绝并不再询问」时 → 不点、unmatched，且**不记**已拒绝
+PASS  ★显式声明 deny：第一次照点拒绝
+PASS  ★显式声明 deny 但已拒过 → 仍然翻成允许（先拒后允才能走完）
+PASS  显式声明 grant：媒体类第一次也直接允许
+PASS  ★多权限同框：拒绝一次后框内换下一个权限，继续按阶段推进
+PASS  框只出现一次时不会误判（第二轮没有框就结束）
+PASS  phases 记录点下去的动作与键
+PASS  phases 在翻成允许时记 grant
+PASS  画面里没有权限框时 detected=False 且不点任何东西
+
+✅ 全部通过（19 条）
+  [PASS] 夹具：被测应用的知识卡存在
+  [PASS] query 模式：每个 match 都带 body（技能卡承诺的字段名）
+  [PASS] section 单节：走 _flatten_card 后顶层有 content/found，且 cards 保留
+  [PASS] section 单节与多节（走真实 CLI）：顶层 schema 一致，rc 都是 0
+  [PASS] 无卡包时 CLI 用非 0 退出码（AI 才能察觉「这卡不存在」）
+  [PASS] 无参调用：toc 模式的标题能通过 found 拿到（顶层 toc 被拍平也不丢）
+  [PASS] 失败要能看出来：ok=false 的返回里带 error
+  [PASS] section 不存在时给 fuzzy 提示，不是静默空内容
+
+  8/8 通过
+test_build_next_mark (__main__.TestQueue.test_build_next_mark) ... ok
+test_devices_count (__main__.TestQueue.test_devices_count) ... ok
+test_mark_done_requires_real_session (__main__.TestQueue.test_mark_done_requires_real_session)
+真 PASS：done 行必须带真实会话号。mark 现场核库（A3，2026-12-24）： ... ok
+test_next_hint_says_end_turn_after_dispatch (__main__.TestQueue.test_next_hint_says_end_turn_after_dispatch)
+#38：hint 原来写「不要结束回合」，与 persona「派完必须结束回合」相反，模型会空转查询。 ... ok
+test_verify_default_unknown_status_mismatch (__main__.TestQueue.test_verify_default_unknown_status_mismatch)
+#39：mark done 不带结论（默认 UNKNOWN）与库里的 PASS 不一致 —— ... ok
+test_verify_device_mismatch (__main__.TestQueue.test_verify_device_mismatch)
+mark 当场核设备归属：≠ 直接拒绝；--override 留痕后 verify 仍报 ≠。 ... ok
+test_verify_no_status_column (__main__.TestQueue.test_verify_no_status_column)
+#39：库里没有 status 列 —— mark 跳过结论核对不崩（容错）， ... ok
+test_verify_status_match (__main__.TestQueue.test_verify_status_match)
+#39：队列结论与 sessions.status 一致 → 无 mismatch（大小写不敏感）。 ... ok
+test_verify_status_mismatch (__main__.TestQueue.test_verify_status_mismatch)
+#39：库里是 FAIL，队列却标 PASS —— mark 当场拒，override 后 verify 报。 ... ok
+test_write_is_atomic_no_tmp_left (__main__.TestQueue.test_write_is_atomic_no_tmp_left)
+#31：队列写盘走 tmp + replace，正常写完不留 .tmp。 ... ok
+
+----------------------------------------------------------------------
+Ran 10 tests in 12.034s
+
+OK
+PASS  ★ set_app_version / set_reversal_from 落库并能读回
+PASS  ★ previous_case_run 只找同用例最近一次有结论会话，带 findings
+PASS  previous_case_run 排除 running / diag / 自己；无历史返回 None
+PASS  ★ review BUG-3：title / case_id 为空的会话不参与匹配（空值兜底）
+PASS  ★ review BUG-3：matched_by 区分 case_id 匹配与 title 兜底
+PASS  ★ review BUG-6：BLOCKED→FAIL 不是翻转 —— check FAIL 不带【翻转自检】标记
+PASS  _reversal_context / _reversal_of：FAIL→PASS 认翻转，BLOCKED→PASS 也认，PASS→PASS 不认
+PASS  ★ CLI：上次 FAIL、本次 check PASS 没写 --reversal-why → 拒绝，列出上次现象
+PASS  ★ CLI：写了 --reversal-why → 放行，finding note 永久带【翻转自检】+ 返回 reversal
+PASS  BLOCKED→PASS 是软提醒：不写 --reversal-why 也放行，note 仍带标记
+PASS  无历史会话：check PASS 正常，不要求 --reversal-why（不误伤首次跑）
+PASS  ★ export_steps yaml 含 app_version / reversal_note / checks[]（库被清后的第二保险）
+PASS  ★ #6 FAIL → abandon(ERROR) → 再跑：基线仍是 FAIL，不被 ERROR 顶掉
+PASS  ★ #6 CLI：FAIL → abandon → PASS 不带 --reversal-why 仍被拒
+PASS  ★ #26 _reversal_context 查询抛错 → 返回带 error 的上下文（不是 None）
+PASS  ★ #26 finding 路径：无清单用例上次 FAIL、这次 finding PASS 无理由 → 拒绝；带理由放行并记标记
+PASS  #26 finding 路径：首次跑（无历史）PASS 不被误拦
+PASS  ★ P1 _reversal_context 透出 matched_by：case_id 匹配与 title 匹配
+PASS  ★ P2 findings-batch：上次 FAIL、这次 PASS、没给 why → 拒绝且不写入
+PASS  ★ P2 findings-batch：给了 --reversal-why → 放行并记翻转标记
+PASS  P2 findings-batch：有预期清单时含 PASS 被拒
+
+21/21 passed
+...
+----------------------------------------------------------------------
+Ran 3 tests in 0.026s
+
+OK
+  [PASS] 空 run_id → 无路径，且算 missing
+  [PASS] 合法 run_id → 拼到 storage/run_history 下
+  [PASS] uuid 形式合法
+  [PASS] ★ 路径穿越必须拒绝（拼路径的人不会自己判 ../）
+  [PASS] 超长 run_id 拒绝
+  [PASS] 不存在 → missing=True；建出来后 → missing=False（实时读盘，不缓存）
+  [PASS] 同名但它是文件，不是目录 → 仍算 missing
+
+  7/7 通过
+--- test_occupancy_lists_running
+  ok    running 会话进占用表
+  ok    零事件会话 idle 回退 started_at
+  ok    kind 默认 test
+  ok    started_at 截到秒
+  ok    finish 后占用消失
+--- test_occupancy_null_device_and_diag
+  ok    device=None 老会话也在表里
+  ok    diag 会话也占设备（kind 原样）
+--- test_bad_timestamp_no_crash
+  ok    时间串坏 → 行保留、idle=None、不崩
+--- test_start_blocks_offline_occupancy
+  ok    离线占用 → SystemExit 硬拦
+  ok    报错文案含「SN_GONE」
+  ok    报错文案含「已离线」
+  ok    报错文案含「reap」
+  ok    报错文案含「abandon」
+  ok    被拒 start 未建会话
+--- test_start_passes_when_occupant_online
+{"record_dir": "C:\\Users\\leichao4\\AppData\\Local\\Temp\\occ_test_hm5auufb\\rec_b"}
+{"sid": 2, "handle": "2:0ebb3a88b6844627", "owner_token": "0ebb3a88b6844627", "note": "每次设备调用带 handle=这个handle字段原样（sid:owner_token）；check/finish 的 --handle 同值；会话收尾后句柄即失效"}
+{"ok": true, "session_id": 2, "related": [], "cold_start": {"done": false, "reason": "设备未连接，未冷启动"}, "note": "后续 observe/act/read 自动记入本会话；设备未连接（连上后手动跑 logcat.py setup + logcat.py clear）；录屏未启动（设备未连接）", "env": {"platform": "win32", "shell": "powershell", "path_sep": "\\", "tmp_dir": "C:\\Users\\leichao4\\AppData\\Local\\Temp", "hint": "当前是 Windows（PowerShell）。`ls -la` / `head` / `&&` / `2>/dev/null` 会失败 —— 用 `dir` / `Get-Content -TotalCount` / `;` / `2>$null`。**但 `adb shell \"...\"` 里的内容仍是 Android 的 Linux，照常用 grep 等**。"}, "knowledge_hint": {"card": null, "system_card": {"path": "assets/knowledge/_system.md", "how_to_read": "android_read_file(card=\"_system\", query=\"<你的场景>\")  —— 每个 match 的 body 就是该节全文", "sections": ["权限弹窗", "输入法", "BACK 键", "桌面底部 Dock 区域", "预装应用、应用卸载", "Toast", "通知栏", "应用通知开关：两个层级", "弹窗还是整页：按视觉判，不看页面标识", "修改平板系统日期/时间", "修改平板系统日期/时间 > 设定当前的系统时间", "修改平板系统日期/时间 > 恢复到正确的系统时间", "时间/日期滚轮选择器操作规范"], "tip": "**跨 App 的系统行为都在这里**（权限弹窗 / 通知开关 / BACK 键 / 预装应用卸载 / Toast 抓取）。命中你的场景就去读对应节，别自己摸索 —— 系统界面的层级和文案所有 App 都一样。"}, "tip": "本包暂无专属知识卡。系统界面（权限弹窗/系统对话框/预装应用卸载恢复/通知开关）看 system_card"}}
+  ok    在线占用不拦第二台开工
+--- test_null_device_not_treated_as_offline
+  ok    device=None 不算离线占用
+============================================================
+✅ 全部通过
+  ok    两份指针文件并存
+  ok    current_session(serial) 各读各的
+  ok    不传 serial 且多份 → 抛错不猜
+  ok    无 per-device 指针 → 回退旧 current_session
+  ok    唯一一份 per-device 指针 → 不传 serial 能读到
+  ok    清 A 不影响 B
+  ok    clear expected 不匹配 → 不误清
+  ok    env 短路最优先（多份指针也照读 env）
+all passed
+  ok    list 默认 20 条（行为不变）
+  ok    list --limit 0 = 全部 30 条
+  ok    --status FAIL 在全量里筛：能看到 20 条窗口之外的那条
+  ok    --title-contains 在全量里筛
+  ok    P3 过滤结果 >20 条且没传 --limit：全部 30 条返回，不截断
+  ok    P3 --status PASS（25 条 >20）没传 --limit：全部返回
+  ok    P3 显式 --limit 5：过滤后按它截断
+  ok    stats 给出总体统计 + 截止时间 + 库路径
+  ok    stats --flaky 返回 flaky_expects
+  ok    stats --efficiency <sid> 返回开销
+============================================================
+✅ 全部通过
+--- test_recheck_after_lock
+  ok    锁之后重查：已有 running → 拒绝
+  ok    确实走过加锁
+  ok    只有一个 running 会话（B 没建成）
+--- test_no_lock_race_creates_session
+  ok    无冲突时 start 正常建会话
+--- test_null_device_legacy_does_not_block
+  ok    遗留 NULL 设备 running 不挡无设备 start
+  ok    遗留 NULL 设备 running 不挡指定设备 start
+--- test_real_conflicts_still_blocked
+  ok    同设备 running → 仍拒绝
+  ok    别的设备不受影响
+  ok    无设备且指针指向 running → 仍拒绝
+--- test_message_does_not_teach_executor
+  ok    同设备 running → 拒绝
+  ok    文案让执行者停下并报给主 Agent
+  ok    文案不再教执行者 reap/abandon/finish
+--- test_cold_start_reported
+  ok    start 返回带 cold_start
+  ok    没传 --package → cold_start.done=False 且原因点名 --package
+  ok    没传 --package → warnings 提示
+--- test_start_midway_failure_aborts_session
+  ok    中途异常原样抛出
+  ok    不留 running 会话
+  ok    会话被按 ERROR 作废并写明原因
+  ok    指针被摘掉
+--- test_finish_drops_pointer_before_later_steps
+  ok    前置：指针存在
+  ok    录屏收尾失败不挡收尾输出（finish 正常返回）
+  ok    结论已落库
+  ok    指针已摘（没有僵尸指针）
+--- test_finish_refuses_pass_when_checklist_unparsable
+  ok    清单解析失败 + 判 PASS → 拒绝（ExpectationParseError）
+  ok    被拒后会话仍是 running（没落 PASS）
+  ok    清单解析失败 + 判 BLOCKED → 允许收尾
+  ok    收尾输出提示没有做对账
+============================================================
+✅ 全部通过
+  ok    12 步全部给出（不再截断到 8）
+  ok    第 9 步（真正的用例步骤）可见
+  ok    每步带 why，含冒号也完整
+  ok    PASS 路线 trusted=True、无警告前缀
+  ok    FAIL 路线 trusted=False
+  ok    FAIL 路线 tip 明说不是 PASS、不要照着走
+  ok    旧格式（why 无引号）仍可读
+============================================================
+✅ 全部通过
+  ok    resume 不存在的号 → 非零退出
+  ok    报错说清「库里不存在」
+  ok    没有留下悬空指针文件
+  ok    真会话状态没被顺手改动
+  ok    resume 真实号仍然可用（没把功能一起关掉）
+  ok    resume 真实号会把指针指向它
+  ok    悬空指针下 check 非零退出
+  ok    报错点是「指针悬空」，不是那句误导话
+  ok    提示给了下一步（list / --id）
+  ok    悬空指针已被自愈抹掉
+  ok    drop_pointer_value 只抹值匹配的那一份
+  ok    值不同的那份指针没被碰
+  ok    活指针下 check 走到证据闸门（正路未被误伤）
+  ok    活指针下 check 不再提悬空
+  ok    --id 给了库里没有的号 → 非零退出并说清
+  ok    --id 给错号时不动指针文件
+  ok    垃圾指针不当成会话号
+  ok    垃圾指针下 check 报「没有进行中的会话」（不抛 traceback）
+  ok    clear_current(None) 能抹掉垃圾指针
+  ok    --handle 不再是 unrecognized 参数
+  ok    --handle 与实际会话不符 → 非零退出
+  ok    报错点明「句柄不符」
+  ok    不符时一个字都没写进会话
+  ok    --handle 对得上时不被误伤（照旧走到证据闸门）
+  ok    删之前指针指着它
+  ok    delete_session 删掉了行
+  ok    删完指针一起清空（不再留悬空号）
+  ok    删别的号不会误清当前指针
+  ok    指针指向已收尾会话 → check 非零退出
+  ok    报错说清「已经收尾」并带上状态
+  ok    已收尾的指针被自愈抹掉
+  ok    没把结论写进这条已收尾会话
+  ok    --id 显式点名时不走指针拒绝（只拒指针送来的号）
+  ok    两份指针各就其位
+  ok    按 serial 清会漏掉写在别处的指针（就是 17 号的来历）
+  ok    按值抹抹得掉带 serial 的那份
+  ok    也抹得掉机器级的那份
+FAILURES: 0
+PASS  ★ 真库 #1169 原文命中
+PASS  ★ 真库 #619 原文命中
+PASS  空 actual → 不命中
+PASS  只有否定、没有「操作后才出现」→ 不命中
+PASS  只有「点击后出现」、没有否定 → 不命中
+PASS  否定与出现说的不是同一样东西 → 不命中
+PASS  同一样东西但只出现一次 → 不命中（要求 >=2 次）
+PASS  正常「默认值 + 再操作」描述 → 不命中
+PASS  ★ FAIL/BLOCKED 状态不该被这个判据影响（调用方只在 PASS 时调）
+PASS  ★ add_finding：PASS + 时效矛盾 → note 自动带【时效待复核】
+PASS  ★ add_finding：正常 PASS 不带该标记
+PASS  ★ add_finding：FAIL 即使文本矛盾也不加该标记
+PASS  ★ add_finding：人写的 note 不被覆盖，只追加
+    (skip: 无真库)
+PASS  ★ 真库回归：全量 PASS 命中数必须很小（<=5），且两条已知样本都在
+
+14/14 通过
+  [PASS] kind：两个容器都没有 → None（没展开）
+  [PASS] kind：只有通知列表容器 → notifications
+  [PASS] kind：只有快捷设置容器 → quick_settings
+  [PASS] ★ kind：两个容器同时出现 → both（横屏分栏，不能靠猜优先级）
+  [PASS] kind：只认容器 id 片段，不认外观类似的其它串
+  [PASS] open：三个判据任一成立即展开
+  [PASS] open：都没命中 → False
+  [PASS] ★ applied：both 时两种展开动作都算生效（否则横屏必然假失败）
+  [PASS] applied：只要的那块在 → True
+  [PASS] applied：展开的是另一块 → False 且说明写的是「哪块」
+  [PASS] applied：opened=False → False（动作没生效）
+  [PASS] ★ applied：只有 NotificationShade 兜底命中时 → True 但说明写了「容器名不认识」
+  [PASS] applied：close_shade 逻辑与展开相反
+  [PASS] applied：拿不到设备状态时 wake/unlock/rotate 一律 None（不硬判）
+  [PASS] applied：未知动作 → None（兜底不硬判）
+  [PASS] applied：三态取值只能是 True / False / None，且 False 一定带说明或属正常否定
+      (跳过：本机没有这两份真实 dump)
+  [PASS] ★ 真实 dump 回归：横屏分栏那份必须判 both，通知栏那份必须判 notifications
+
+  17/17 通过
+  [PASS] 文案：中文、空白、多行、空字符串和 emoji 原样保留
+  [PASS] 过滤：空日志、历史 Toast、无关标签和无关消息返回 None
+  [PASS] 时间边界：排除开始前的日志，包含开始时刻
+  [PASS] 多条 Toast：按时间取最新，同时间戳取最后一条
+  [PASS] 换行：CRLF 日志保留多行文案
+  [PASS] 坏日志：截断或不支持的格式返回 None
+  [PASS] 坏日志：后续坏日志不覆盖已有有效 Toast
+  [PASS] 无关消息：服务启动日志不影响 Toast 解析
+  [PASS] 时间转换：小数不足三位补齐，超过三位截为毫秒
+  [PASS] 时间转换：空值、不支持的格式和精度被拒绝
+
+  10/10 通过
+  ok    start 返回 sid/handle/token
+  ok    handle 形如 sid:token
+  ok    session.py list 不含 token
+  ok    get_session 剥掉 owner_token
+  ok    get_session_row 保留 owner_token（校验用）
+  ok    sessions_of_run 剥掉 owner_token
+  ok    list_sessions 剥掉 owner_token
+  ok    裸 sid 写 check 被拒（属主校验在）
+  ok    错 token 写 check 被拒
+  ok    对 token 过属主闸（拦在「无事件」这道后续闸）
+  ok    facts 子命令接受整串 handle（不报 invalid int value）
+  ok    facts 错 token 被属主校验拒
+  ok    facts 只给裸 sid（无 token）被属主校验拒
+  ok    facts --list 带整串 handle 只读可读（不报属主/invalid int）
+  ok    设备调用侧对 token 放行
+{"ok": false, "handle_rejected": true, "error": "会话 #1 开了属主校验：句柄必须是它自己 start 返回的 `sid:owner_token`（token 只出现在开启这条会话那次 start 的输出里）。当前句柄的 token 不匹配 → 本次调用被拒，不碰设备、证据不落任何会话。你不是这条会话的执行者就别接管它 —— 停手把本条报错原样报回主 Agent；主 Agent 的清理路径是 reap / abandon", "hint": "先 `session.py start` 拿新会话，取输出里的 `handle` 字段（`sid:owner_token` 整串），之后每次设备调用都带 --handle <handle 原样>"}
+  ok    设备调用侧错 token 拒绝
+
+全部通过。
+ok   ★ 语义闸全部删除：函数与正则都不存在（判定归 AI + SKILL）
+ok   ★ check 不再做语义匹配：#43 式矛盾文本也能落库（纪律靠 SKILL，不靠正则）
+ok   ★ 否定式预期合法 PASS 不误拒（旧 _PASS_NEGW 漏词场景，现已无闸）
+ok   ★ 连着勾仍被拒：两次 check 之间没有新证据事件
+ok   ★ --actual 仍必填
+ok   ★ finish 派生闸照旧：有 FAIL finding 却申报 PASS → 拒收
+6/6 passed
+  ok    跨站 POST（Origin 是别的域）→ 403
+  ok    跨站 POST 没改到配置
+  ok    Sec-Fetch-Site=cross-site → 403
+  ok    跨站 DELETE → 403
+  ok    DNS rebinding（Host 是攻击者域名）GET → 403
+  ok    text/plain 请求体 → 415
+  ok    表单请求体 → 415
+  ok    同源 JSON POST → 200
+  ok    同源 POST 确实写入
+  ok    没有 Origin 的脚本请求（curl）→ 200
+  ok    Host=localhost → 200
+  ok    无请求体的同源 POST（vision/test）不要求 Content-Type
+  ok    IPv6 回环 Host 放行
+  ok    空 Host 拒绝
+  ok    Origin scheme 非 http(s)（file/null）拒绝
+============================================================
+✅ 全部通过
+======================================================================
+跑 41 个工具层单测
+======================================================================
+
+--- test_capture_meta.py
+
+--- test_case_expect_split.py
+
+--- test_case_key.py
+
+--- test_checklist.py
+
+--- test_checkpoint.py
+
+--- test_crash_ledger.py
+
+--- test_crash_parse.py
+
+--- test_crash_verdict.py
+
+--- test_db_rows.py
+
+--- test_device_guard.py
+
+--- test_export_steps.py
+
+--- test_facts_judge.py
+
+--- test_db_migration_idempotent.py
+
+--- test_fail_closed.py
+
+--- test_finish_gates.py
+
+--- test_handle.py
+
+--- test_anomalies.py
+
+--- test_install_layout.py
+
+--- test_knowledge_hint.py
+
+--- test_knowledge_keys_db.py
+
+--- test_multi_stage_swipe.py
+
+--- test_perm_resolve.py
+
+--- test_perm_tool_guard.py
+
+--- test_perm_two_phase.py
+
+--- test_read_file_shape.py
+
+--- test_queue.py
+
+--- test_reversal.py
+
+--- test_recording_issues.py
+
+--- test_run_dir.py
+
+--- test_running_occupancy.py
+
+--- test_serial_pointer.py
+
+--- test_session_stats_cli.py
+
+--- test_start_guards.py
+
+--- test_steps_hint.py
+
+--- test_pointer_dangling.py
+
+--- test_suspect_timeliness.py
+
+--- test_system_shade.py
+
+--- test_toast.py
+
+--- test_token_hygiene.py
+
+--- test_verdict_gates.py
+
+--- test_webui_guard.py
+
+======================================================================
+  ✅ 全部通过（41 个）

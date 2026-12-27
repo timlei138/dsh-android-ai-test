@@ -183,7 +183,7 @@ android_act(action="tap", x=<x>, y=<y>, via="rid=<目标 rid>", why="点保存")
 
 ```
 <py> <tools>/session.py finish --handle <N:owner_token> --status PASS --summary "<执行小结 + 设备当前状态>"    # 封包 → 返回 prompt → 进入判定段
-<py> <tools>/session.py finish --judge --verdicts '<逐条JSON>' --status PASS|FAIL|BLOCKED      # 判定段落终态（或 --verdict-file <路径>）
+<py> <tools>/session.py finish --handle <N:owner_token> --judge --verdict-file <路径> --status PASS|FAIL|BLOCKED   # 判定段落终态
 ```
 
 > `<toolkit>` = 工具层根目录（`<tools>` 的上一级）；主 Agent 话术里的 `<target>` 是同一个目录，只是写法不同。
@@ -956,7 +956,7 @@ android_system(action="rotate", to="landscape")   # 切横竖屏，返回切换�
 <py> <tools>/session.py check --handle <N:owner_token> --status FAIL --expect-id <N> --actual "无法验证：<卡在哪>；已尝试 2 次（<试过什么>）"
 
 # 无清单的自由文本会话才用 finding，要自带证据事件 id
-<py> <tools>/session.py finding --status FAIL --event-id <最后一次证据> --expect "<这条预期>" --actual "无法验证：<卡在哪>；已尝试 2 次（<试过什么>）"
+<py> <tools>/session.py finding --handle <N:owner_token> --status FAIL --event-id <最后一次证据> --expect "<这条预期>" --actual "无法验证：<卡在哪>；已尝试 2 次（<试过什么>）"
 ```
 
 **为什么记下来继续走而不是停下来等：**
@@ -1224,12 +1224,12 @@ token 只在 `start` 的 stdout 出现过一次，别的地方（`session.py lis
 | 段 | 你能做什么 | 结束方式 |
 |---|---|---|
 | 执行段（stage=execute） | 动设备、`facts` / `facts-batch` 落卡、`check` 勾草稿、`finding` | `finish --status PASS` → **封包进判定段**（PASS 不再直接落终态；覆盖有缺口会被拒收、留在执行段）；FAIL / BLOCKED 照旧直接落终态 |
-| 判定段（stage=judge） | **只读**：读 prompt / `judge_pack.json` / `facts --list`；`act` / `check` / `facts` / `finding` 写操作一律被拒 | `finish --judge --verdicts '<逐条JSON>' --status PASS\|FAIL\|BLOCKED`（或 `--verdict-file <路径>`）落终态 |
+| 判定段（stage=judge） | **只读**：读 prompt / `judge_pack.json` / `facts --list`；`act` / `check` / `facts` / `finding` 写操作一律被拒 | `finish --judge --verdict-file <路径> --status PASS\|FAIL\|BLOCKED`（JSON 先写进文件，写法见封包返回的 `prompt`）落终态 |
 
 ```
 执行段：start → 跑 → facts 落卡（一条预期一张）→ facts --list 看缺口 → 补齐 / check 勾草稿 → finish --status PASS
 判定段：finish --status PASS 的返回里 prompt 逐条列了预期 × 事实卡 × 证据路径
-       → 逐条判定 → finish --judge --verdicts '<逐条JSON>' --status PASS|FAIL|BLOCKED
+       → 逐条判定 → finish --judge --verdict-file <路径> --status PASS|FAIL|BLOCKED
 ```
 
 **判定段只按封好的事实包判，不再碰设备。** 怎么判（三类判据 / 逐条 JSON 结构 / 引用格式）
@@ -1262,7 +1262,7 @@ token 只在 `start` 的 stdout 出现过一次，别的地方（`session.py lis
 **写进 `--summary`，让主 Agent 报给用户。** 这是唯一出口。
 
 ```
-finish --status FAIL --summary "……
+finish --handle <N:owner_token> --status FAIL --summary "……
 另有一条与知识卡不符：卡里写「<引一句卡里的原文>」，
 实际<你看到的现象>。
 建议改成「<怎么改>」（可选）"
@@ -1298,8 +1298,8 @@ finish --status FAIL --summary "……
 
 ```powershell
 & "<py>" "<tools>\session.py" start --case <模块_编号> --package <包名> --device <serial>
-& "<py>" "<tools>\session.py" check --status PASS --expect-id 1 --actual "<这一帧看到什么>"
-& "<py>" "<tools>\session.py" finish --status PASS --summary "<结论 + 设备当前停留状态>"
+& "<py>" "<tools>\session.py" check --handle <N:owner_token> --status PASS --expect-id 1 --actual "<这一帧看到什么>"
+& "<py>" "<tools>\session.py" finish --handle <N:owner_token> --status PASS --summary "<结论 + 设备当前停留状态>"
 ```
 
 - **调 exe 必须带 `&`**，否则被当成字符串，报 `Unexpected token`。`<py>` / `<tools>` 仍取自 `android_env()`（Windows 上是 `...\.venv\Scripts\python.exe` 和 `...\tools`）

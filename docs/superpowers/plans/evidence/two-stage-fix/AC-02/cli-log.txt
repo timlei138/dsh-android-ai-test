@@ -1,0 +1,377 @@
+
+===== 2026-12-26 22:00:43.875661 =====
+
+--- 步骤1 facts 条1 正常卡
+rc=0
+key: {"ok": true, "coverage": {"ok": false, "must": 2, "covered": 1, "missing_items": [2], "missing_fact_ids": [], "latest_ids": {"1": 15}, "total": 1, "missing_count": 1, "missing_facts_total": 0}}
+json: {"ok": true, "session_id": 13, "fact_id": 15, "expect_id": 1, "point": "", "observed": "看到「清除该课表信息」入口", "missing": false, "event_id": 36, "latest_fact_id": 15, "superseded_fact_ids": [], "coverage": {"ok": false, "must": 2, "covered": 1, "missing_items": [2], "missing_fact_ids": [], "latest_ids": {"1": 15}, "total": 1, "missing_count": 1, "missing_facts_total": 0}, "blockers": ["预期2 没有事实卡"], "hint": "事实卡已落。逐条落完覆盖缺口时再 finish --status PASS 封包进入判定段", "call_id": "cee0772804ec45baa86adbd135eb4601", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤2 facts 条2 missing 卡
+rc=0
+key: {"ok": true, "coverage": {"ok": false, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [16], "latest_ids": {"1": 15, "2": 16}, "total": 2, "missing_count": 1, "missing_facts_total": 1}, "blockers": ["预期2 的卡#16 标了没验到（弹窗被系统拦截，没验到）"]}
+json: {"ok": true, "session_id": 13, "fact_id": 16, "expect_id": 2, "point": "", "observed": "", "missing": true, "event_id": 36, "latest_fact_id": 16, "superseded_fact_ids": [], "coverage": {"ok": false, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [16], "latest_ids": {"1": 15, "2": 16}, "total": 2, "missing_count": 1, "missing_facts_total": 1}, "blockers": ["预期2 的卡#16 标了没验到（弹窗被系统拦截，没验到）"], "hint": "事实卡已落。逐条落完覆盖缺口时再 finish --status PASS 封包进入判定段", "call_id": "1ac917aeac08481eb87202b68e904a10", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤3 覆盖不 ok 时 finish --status PASS → 应拒收
+rc=1
+key: {"ok": null, "error": null}
+json: {}
+
+===== 2026-12-26 22:02:46.139949 =====
+
+--- 步骤1 facts 条1 正常卡
+rc=0
+key: {"ok": true, "coverage": {"ok": false, "must": 2, "covered": 1, "missing_items": [2], "missing_fact_ids": [], "latest_ids": {"1": 17}, "total": 1, "missing_count": 1, "missing_facts_total": 0}}
+json: {"ok": true, "session_id": 14, "fact_id": 17, "expect_id": 1, "point": "", "observed": "看到「清除该课表信息」入口", "missing": false, "event_id": 37, "latest_fact_id": 17, "superseded_fact_ids": [], "coverage": {"ok": false, "must": 2, "covered": 1, "missing_items": [2], "missing_fact_ids": [], "latest_ids": {"1": 17}, "total": 1, "missing_count": 1, "missing_facts_total": 0}, "blockers": ["预期2 没有事实卡"], "hint": "事实卡已落。逐条落完覆盖缺口时再 finish --status PASS 封包进入判定段", "call_id": "a3b6f2e18ccc434fb5cc562a964e30c5", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤2 facts 条2 missing 卡
+rc=0
+key: {"ok": true, "coverage": {"ok": false, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [18], "latest_ids": {"1": 17, "2": 18}, "total": 2, "missing_count": 1, "missing_facts_total": 1}, "blockers": ["预期2 的卡#18 标了没验到（弹窗被系统拦截，没验到）"]}
+json: {"ok": true, "session_id": 14, "fact_id": 18, "expect_id": 2, "point": "", "observed": "", "missing": true, "event_id": 37, "latest_fact_id": 18, "superseded_fact_ids": [], "coverage": {"ok": false, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [18], "latest_ids": {"1": 17, "2": 18}, "total": 2, "missing_count": 1, "missing_facts_total": 1}, "blockers": ["预期2 的卡#18 标了没验到（弹窗被系统拦截，没验到）"], "hint": "事实卡已落。逐条落完覆盖缺口时再 finish --status PASS 封包进入判定段", "call_id": "ee3a984daffa4e50a7079edfcad7817a", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤3 覆盖不 ok 时 finish --status PASS → 应拒收
+rc=1
+key: {"ok": null, "error": null}
+json: {}
+
+--- 步骤5 facts 条2 补正常卡（覆盖做齐）
+rc=0
+key: {"ok": true, "coverage": {"ok": false, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [], "latest_ids": {"1": 17, "2": 19}, "total": 3, "missing_count": 1, "missing_facts_total": 1}}
+json: {"ok": true, "session_id": 14, "fact_id": 19, "expect_id": 2, "point": "", "observed": "页面无「广告」弹窗", "missing": false, "event_id": 38, "latest_fact_id": 19, "superseded_fact_ids": [18], "coverage": {"ok": false, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [], "latest_ids": {"1": 17, "2": 19}, "total": 3, "missing_count": 1, "missing_facts_total": 1}, "blockers": [], "hint": "事实卡已落、覆盖已齐：check 勾草稿 → finish --status PASS 封包", "call_id": "608b4318e6db4f3b8245d7f9b90435d2", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤6 check 条1
+rc=0
+key: {"ok": true}
+json: {"ok": true, "finding_id": 9, "expect_id": 1, "expect_label": "1", "status": "PASS", "evidence_event_id": 38, "evidence_seq": 2, "verdict_source": "provisional", "remaining": 1, "remaining_ids": [2], "hint": "还剩 1 条没勾：预期2 —— 一条一条来，每条都先看到新状态", "call_id": "02af2ccd895a49858268b2c6cb371027", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤7 check 条2
+rc=0
+key: {"ok": true}
+json: {"ok": true, "finding_id": 10, "expect_id": 2, "expect_label": "2", "status": "PASS", "evidence_event_id": 41, "evidence_seq": 5, "verdict_source": "provisional", "remaining": 0, "remaining_ids": [], "hint": "清单已全部勾完，可以 finish 了", "call_id": "d47c582b774a4a04acb75be452733c94", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤8 finish --status PASS → 封包进判定段
+rc=0
+key: {"ok": true, "stage": "judge", "sealed": true}
+json: {"ok": true, "session_id": 14, "stage": "judge", "status": "running", "sealed": true, "judge_pack_path": "D:\\dsh\\tmp-via-store\\run_history\\5549d41a-9425-4efd-94ed-3a0dc8115096\\judge_pack.json", "pack_path": "D:\\dsh\\tmp-via-store\\run_history\\5549d41a-9425-4efd-94ed-3a0dc8115096\\judge_pack.json", "guide_version": null, "coverage": {"ok": false, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [], "latest_ids": {"1": 17, "2": 19}, "total": 3, "missing_count": 1, "missing_facts_total": 1}, "facts": [{"id": 17, "session_id": 14, "expect_id": 1, "point": "", "observed": "看到「清除该课表信息」入口", "missing": 0, "note": "", "event_id": 37, "created_at": "2026-12-26T22:02:48.145"}, {"id": 18, "session_id": 14, "expect_id": 2, "point": "", "observed": "", "missing": 1, "note": "弹窗被系统拦截，没验到", "event_id": 37, "created_at": "2026-12-26T22:02:48.574"}, {"id": 19, "session_id": 14, "expect_id": 2, "point": "", "observed": "页面无「广告」弹窗", "missing": 0, "note": "", "event_id": 38, "created_at": "2026-12-26T22:02:49.378"}], "items": [{"id": 1, "label": "1", "text": "页面显示「清除该课表信息」入口", "draft": "PASS", "latest_fact_id": 17, "facts": [{"fid": 17, "id": 17, "point": "", "observed": "看到「清除该课表信息」入口", "missing": 0, "ev": "", "evidence": "D:\\dsh\\tmp-via-store\\evidence\\14\\f1\\shot.png", "latest": true}]}, {"id": 2, "label": "2", "text": "页面无「广告」弹窗", "draft": "PASS", "latest_fact_id": 19, "facts": [{"fid": 18, "id": 18, "point": "", "observed": "", "missing": 1, "ev": "", "evidence": "D:\\dsh\\tmp-via-store\\evidence\\14\\f1\\shot.png", "latest": false}, {"fid": 19, "id": 19, "point
+
+--- 步骤9 finish --back 解封回执行段
+rc=0
+key: {"ok": true, "stage": "execute", "sealed": false}
+json: {"ok": true, "session_id": 14, "stage": "execute", "sealed": false, "status": "running", "hint": "已解封回执行段：补 facts 卡 / 重测后用 finish --status PASS 重新封包，或直接判 BLOCKED/FAIL。", "call_id": "c92b333c37234e9d9205f255645dff5c", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤10 条2 落 missing 更正卡
+rc=0
+key: {"ok": true, "coverage": {"ok": false, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [20], "latest_ids": {"1": 17, "2": 20}, "total": 4, "missing_count": 2, "missing_facts_total": 2}}
+json: {"ok": true, "session_id": 14, "fact_id": 20, "expect_id": 2, "point": "", "observed": "", "missing": true, "event_id": 45, "latest_fact_id": 20, "superseded_fact_ids": [18, 19], "coverage": {"ok": false, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [20], "latest_ids": {"1": 17, "2": 20}, "total": 4, "missing_count": 2, "missing_facts_total": 2}, "blockers": ["预期2 的卡#20 标了没验到（更正：那条弹窗结论其实没验证到）"], "hint": "事实卡已落。逐条落完覆盖缺口时再 finish --status PASS 封包进入判定段", "call_id": "680d6209133144028130cef5c547c71e", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤11 最新卡 missing → finish PASS 拒收
+rc=3
+key: {"ok": false, "error": "覆盖有缺口，不能封包判 PASS（未进判定段）：预期2 的卡#20 标了没验到（更正：那条弹窗结论其实没验证到）"}
+json: {"ok": false, "rejected": true, "session_id": 14, "stage": "execute", "sealed": false, "status": "running", "error": "覆盖有缺口，不能封包判 PASS（未进判定段）：预期2 的卡#20 标了没验到（更正：那条弹窗结论其实没验证到）", "need_evidence": [{"expect_id": 2, "expect_label": "2", "fact_id": 18, "why": "missing: 弹窗被系统拦截，没验到"}, {"expect_id": 2, "expect_label": "2", "fact_id": 20, "why": "missing: 更正：那条弹窗结论其实没验证到"}], "coverage": {"ok": false, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [20], "latest_ids": {"1": 17, "2": 20}, "total": 4, "missing_count": 2, "missing_facts_total": 2}, "hint": "按 need_evidence 补事实卡 / 重测后再 finish --status PASS；真验不了就 `session.py facts --id <sid> --expect-id <id> --missing --observed 缺什么` 后 `session.py finish --status BLOCKED --summary 哪几条没验到` 直接收尾（不用进判定段）。", "call_id": "a3766963d3e9464daa4b316c49962fe9", "event_ids": [], "execution_state": "unknown"}
+
+--- 步骤12 条2 补 missing=0 复验卡
+rc=0
+key: {"ok": true, "coverage": {"ok": false, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [], "latest_ids": {"1": 17, "2": 21}, "total": 5, "missing_count": 2, "missing_facts_total": 2}}
+json: {"ok": true, "session_id": 14, "fact_id": 21, "expect_id": 2, "point": "", "observed": "复验完成：全程无「广告」弹窗（录屏可查）", "missing": false, "event_id": 47, "latest_fact_id": 21, "superseded_fact_ids": [18, 19, 20], "coverage": {"ok": false, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [], "latest_ids": {"1": 17, "2": 21}, "total": 5, "missing_count": 2, "missing_facts_total": 2}, "blockers": [], "hint": "事实卡已落、覆盖已齐：check 勾草稿 → finish --status PASS 封包", "call_id": "8ccd7adde93447dbbd8c8001725c0dfe", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤13 补齐后重新封包
+rc=0
+key: {"ok": true, "stage": "judge", "sealed": true}
+json: {"ok": true, "session_id": 14, "stage": "judge", "status": "running", "sealed": true, "judge_pack_path": "D:\\dsh\\tmp-via-store\\run_history\\5549d41a-9425-4efd-94ed-3a0dc8115096\\judge_pack.json", "pack_path": "D:\\dsh\\tmp-via-store\\run_history\\5549d41a-9425-4efd-94ed-3a0dc8115096\\judge_pack.json", "guide_version": null, "coverage": {"ok": false, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [], "latest_ids": {"1": 17, "2": 21}, "total": 5, "missing_count": 2, "missing_facts_total": 2}, "facts": [{"id": 17, "session_id": 14, "expect_id": 1, "point": "", "observed": "看到「清除该课表信息」入口", "missing": 0, "note": "", "event_id": 37, "created_at": "2026-12-26T22:02:48.145"}, {"id": 18, "session_id": 14, "expect_id": 2, "point": "", "observed": "", "missing": 1, "note": "弹窗被系统拦截，没验到", "event_id": 37, "created_at": "2026-12-26T22:02:48.574"}, {"id": 19, "session_id": 14, "expect_id": 2, "point": "", "observed": "页面无「广告」弹窗", "missing": 0, "note": "", "event_id": 38, "created_at": "2026-12-26T22:02:49.378"}, {"id": 20, "session_id": 14, "expect_id": 2, "point": "", "observed": "", "missing": 1, "note": "更正：那条弹窗结论其实没验证到", "event_id": 45, "created_at": "2026-12-26T22:02:51.408"}, {"id": 21, "session_id": 14, "expect_id": 2, "point": "", "observed": "复验完成：全程无「广告」弹窗（录屏可查）", "missing": 0, "note": "", "event_id": 47, "created_at": "2026-12-26T22:02:52.306"}], "items": [{"id": 1, "label": "1", "text": "页面显示「清除该课表信息」入口", "draft": "PASS", "latest_fact_id": 17, "facts": [{"fid": 17, "id": 17, "point": "", "observed": "看到「清除该课表信息」入口", "missing": 0, "ev": "", "evidence": "D:
+
+--- 步骤4 facts 条2 missing 卡（B2）
+rc=0
+key: {"ok": true, "coverage": {"ok": false, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [23], "latest_ids": {"1": 22, "2": 23}, "total": 2, "missing_count": 1, "missing_facts_total": 1}}
+json: {"ok": true, "session_id": 15, "fact_id": 23, "expect_id": 2, "point": "", "observed": "", "missing": true, "event_id": 51, "latest_fact_id": 23, "superseded_fact_ids": [], "coverage": {"ok": false, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [23], "latest_ids": {"1": 22, "2": 23}, "total": 2, "missing_count": 1, "missing_facts_total": 1}, "blockers": ["预期2 的卡#23 标了没验到（没验到）"], "hint": "事实卡已落。逐条落完覆盖缺口时再 finish --status PASS 封包进入判定段", "call_id": "93f8291f3bca41d4a72d46476eec19bc", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤5 旧流程 finish BLOCKED（兼容路径）
+rc=0
+key: {"ok": true, "status": "BLOCKED"}
+json: {"ok": true, "session_id": 15, "status": "BLOCKED", "crash_events": 0, "findings": {}, "self_check": ["⚠️ 本轮 app_version 为空（start 读版本失败且 finish 补读也没成功）—— 翻转对比时版本变化无法判定，只会标「版本未知」", "ℹ️ 步骤未导出（export_steps 未返回原因）"], "reversal_from": null, "video_recording": {"stopped": false, "complete": false, "reason": "没有录屏记录"}, "hint": "无崩溃事件", "anomalies": [], "call_id": "f0fa376418c945d8ad44081016f73a8f", "event_ids": [], "execution_state": "executed"}
+
+===== 2026-12-26 23:22:48.989678 =====
+
+--- 步骤1 facts 条1 正常卡
+rc=0
+key: {"ok": true, "coverage": {"ok": false, "must": 2, "covered": 1, "missing_items": [2], "missing_fact_ids": [], "latest_ids": {"1": 66}, "total": 1, "missing_count": 0, "missing_facts_total": 0}}
+json: {"ok": true, "session_id": 40, "fact_id": 66, "expect_id": 1, "point": "", "observed": "看到「清除该课表信息」入口", "missing": false, "event_id": 194, "latest_fact_id": 66, "superseded_fact_ids": [], "coverage": {"ok": false, "must": 2, "covered": 1, "missing_items": [2], "missing_fact_ids": [], "latest_ids": {"1": 66}, "total": 1, "missing_count": 0, "missing_facts_total": 0}, "blockers": ["预期2 没有事实卡"], "hint": "事实卡已落。逐条落完覆盖缺口时再 finish --status PASS 封包进入判定段", "call_id": "4410aca1756e4e8aa40089f943bd9ec3", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤2 facts 条2 missing 卡
+rc=0
+key: {"ok": true, "coverage": {"ok": false, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [67], "latest_ids": {"1": 66, "2": 67}, "total": 2, "missing_count": 1, "missing_facts_total": 1}, "blockers": ["预期2 的卡#67 标了没验到（弹窗被系统拦截，没验到）"]}
+json: {"ok": true, "session_id": 40, "fact_id": 67, "expect_id": 2, "point": "", "observed": "", "missing": true, "event_id": 194, "latest_fact_id": 67, "superseded_fact_ids": [], "coverage": {"ok": false, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [67], "latest_ids": {"1": 66, "2": 67}, "total": 2, "missing_count": 1, "missing_facts_total": 1}, "blockers": ["预期2 的卡#67 标了没验到（弹窗被系统拦截，没验到）"], "hint": "事实卡已落。逐条落完覆盖缺口时再 finish --status PASS 封包进入判定段", "call_id": "3d557d0b2c4a408daf3f52b0eea9beb7", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤3 覆盖不 ok 时 finish --status PASS → 应拒收
+rc=1
+key: {"ok": null, "error": null}
+json: {}
+
+--- 步骤5 facts 条2 补正常卡（覆盖做齐）
+rc=0
+key: {"ok": true, "coverage": {"ok": true, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [], "latest_ids": {"1": 66, "2": 68}, "total": 3, "missing_count": 0, "missing_facts_total": 1}}
+json: {"ok": true, "session_id": 40, "fact_id": 68, "expect_id": 2, "point": "", "observed": "页面无「广告」弹窗", "missing": false, "event_id": 195, "latest_fact_id": 68, "superseded_fact_ids": [67], "coverage": {"ok": true, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [], "latest_ids": {"1": 66, "2": 68}, "total": 3, "missing_count": 0, "missing_facts_total": 1}, "blockers": [], "hint": "事实卡已落、覆盖已齐：check 勾草稿 → finish --status PASS 封包", "call_id": "fa52ed03f0dd40deb2cd1cd8f04b3602", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤6 check 条1
+rc=0
+key: {"ok": true}
+json: {"ok": true, "finding_id": 43, "expect_id": 1, "expect_label": "1", "status": "PASS", "evidence_event_id": 195, "evidence_seq": 2, "verdict_source": "provisional", "remaining": 1, "remaining_ids": [2], "hint": "还剩 1 条没勾：预期2 —— 一条一条来，每条都先看到新状态", "call_id": "4b9fdf8fecd5418fa6c1947da7054902", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤7 check 条2
+rc=0
+key: {"ok": true}
+json: {"ok": true, "finding_id": 44, "expect_id": 2, "expect_label": "2", "status": "PASS", "evidence_event_id": 198, "evidence_seq": 5, "verdict_source": "provisional", "remaining": 0, "remaining_ids": [], "hint": "清单已全部勾完，可以 finish 了", "call_id": "6478c1f43dea4886b2c8fb83d57f0321", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤8 finish --status PASS → 封包进判定段
+rc=0
+key: {"ok": true, "stage": "judge", "sealed": true}
+json: {"ok": true, "session_id": 40, "stage": "judge", "status": "running", "sealed": true, "judge_pack_path": "D:\\dsh\\tmp-via-store\\run_history\\5d8473fa-66b2-4567-864c-5ca7adc51e8a\\judge_pack.json", "pack_path": "D:\\dsh\\tmp-via-store\\run_history\\5d8473fa-66b2-4567-864c-5ca7adc51e8a\\judge_pack.json", "guide_version": null, "coverage": {"ok": true, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [], "latest_ids": {"1": 66, "2": 68}, "total": 3, "missing_count": 0, "missing_facts_total": 1}, "facts": [{"id": 66, "session_id": 40, "expect_id": 1, "point": "", "observed": "看到「清除该课表信息」入口", "missing": 0, "note": "", "event_id": 194, "created_at": "2026-12-26T23:22:50.896"}, {"id": 67, "session_id": 40, "expect_id": 2, "point": "", "observed": "", "missing": 1, "note": "弹窗被系统拦截，没验到", "event_id": 194, "created_at": "2026-12-26T23:22:51.474"}, {"id": 68, "session_id": 40, "expect_id": 2, "point": "", "observed": "页面无「广告」弹窗", "missing": 0, "note": "", "event_id": 195, "created_at": "2026-12-26T23:22:52.497"}], "items": [{"id": 1, "label": "1", "text": "页面显示「清除该课表信息」入口", "draft": "PASS", "latest_fact_id": 66, "facts": [{"fid": 66, "id": 66, "point": "", "observed": "看到「清除该课表信息」入口", "missing": 0, "ev": "", "evidence": "D:\\dsh\\tmp-via-store\\evidence\\40\\f1\\shot.png", "latest": true}]}, {"id": 2, "label": "2", "text": "页面无「广告」弹窗", "draft": "PASS", "latest_fact_id": 68, "facts": [{"fid": 67, "id": 67, "point": "", "observed": "", "missing": 1, "ev": "", "evidence": "D:\\dsh\\tmp-via-store\\evidence\\40\\f1\\shot.png", "latest": false}, {"fid": 68, "id": 68, "poi
+
+--- 步骤9 finish --back 解封回执行段
+rc=0
+key: {"ok": true, "stage": "execute", "sealed": false}
+json: {"ok": true, "session_id": 40, "stage": "execute", "sealed": false, "status": "running", "hint": "已解封回执行段：补 facts 卡 / 重测后用 finish --status PASS 重新封包，或直接判 BLOCKED/FAIL。", "call_id": "a00bada9ea1540c6bbc4ea5a65ad9332", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤10 条2 落 missing 更正卡
+rc=0
+key: {"ok": true, "coverage": {"ok": false, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [69], "latest_ids": {"1": 66, "2": 69}, "total": 4, "missing_count": 1, "missing_facts_total": 2}}
+json: {"ok": true, "session_id": 40, "fact_id": 69, "expect_id": 2, "point": "", "observed": "", "missing": true, "event_id": 202, "latest_fact_id": 69, "superseded_fact_ids": [67, 68], "coverage": {"ok": false, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [69], "latest_ids": {"1": 66, "2": 69}, "total": 4, "missing_count": 1, "missing_facts_total": 2}, "blockers": ["预期2 的卡#69 标了没验到（更正：那条弹窗结论其实没验证到）"], "hint": "事实卡已落。逐条落完覆盖缺口时再 finish --status PASS 封包进入判定段", "call_id": "5dcd9854baac4b89b4ae9cda3e2461d1", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤11 最新卡 missing → finish PASS 拒收
+rc=3
+key: {"ok": false, "error": "覆盖有缺口，不能封包判 PASS（未进判定段）：预期2 的卡#69 标了没验到（更正：那条弹窗结论其实没验证到）"}
+json: {"ok": false, "rejected": true, "session_id": 40, "stage": "execute", "sealed": false, "status": "running", "error": "覆盖有缺口，不能封包判 PASS（未进判定段）：预期2 的卡#69 标了没验到（更正：那条弹窗结论其实没验证到）", "need_evidence": [{"expect_id": 2, "expect_label": "2", "fact_id": 69, "why": "missing: 更正：那条弹窗结论其实没验证到"}], "coverage": {"ok": false, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [69], "latest_ids": {"1": 66, "2": 69}, "total": 4, "missing_count": 1, "missing_facts_total": 2}, "hint": "按 need_evidence 补事实卡 / 重测后再 finish --status PASS；真验不了就 `session.py facts --id <sid> --expect-id <id> --missing --observed 缺什么` 后 `session.py finish --status BLOCKED --summary 哪几条没验到` 直接收尾（不用进判定段）。", "call_id": "8d465f09c9054fddbaa7b9e81ecbfca5", "event_ids": [], "execution_state": "unknown"}
+
+--- 步骤12 条2 补 missing=0 复验卡
+rc=0
+key: {"ok": true, "coverage": {"ok": true, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [], "latest_ids": {"1": 66, "2": 70}, "total": 5, "missing_count": 0, "missing_facts_total": 2}}
+json: {"ok": true, "session_id": 40, "fact_id": 70, "expect_id": 2, "point": "", "observed": "复验完成：全程无「广告」弹窗（录屏可查）", "missing": false, "event_id": 204, "latest_fact_id": 70, "superseded_fact_ids": [67, 68, 69], "coverage": {"ok": true, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [], "latest_ids": {"1": 66, "2": 70}, "total": 5, "missing_count": 0, "missing_facts_total": 2}, "blockers": [], "hint": "事实卡已落、覆盖已齐：check 勾草稿 → finish --status PASS 封包", "call_id": "50050848a87a44c19b4a39836e58af50", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤13 补齐后重新封包
+rc=0
+key: {"ok": true, "stage": "judge", "sealed": true}
+json: {"ok": true, "session_id": 40, "stage": "judge", "status": "running", "sealed": true, "judge_pack_path": "D:\\dsh\\tmp-via-store\\run_history\\5d8473fa-66b2-4567-864c-5ca7adc51e8a\\judge_pack.json", "pack_path": "D:\\dsh\\tmp-via-store\\run_history\\5d8473fa-66b2-4567-864c-5ca7adc51e8a\\judge_pack.json", "guide_version": null, "coverage": {"ok": true, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [], "latest_ids": {"1": 66, "2": 70}, "total": 5, "missing_count": 0, "missing_facts_total": 2}, "facts": [{"id": 66, "session_id": 40, "expect_id": 1, "point": "", "observed": "看到「清除该课表信息」入口", "missing": 0, "note": "", "event_id": 194, "created_at": "2026-12-26T23:22:50.896"}, {"id": 67, "session_id": 40, "expect_id": 2, "point": "", "observed": "", "missing": 1, "note": "弹窗被系统拦截，没验到", "event_id": 194, "created_at": "2026-12-26T23:22:51.474"}, {"id": 68, "session_id": 40, "expect_id": 2, "point": "", "observed": "页面无「广告」弹窗", "missing": 0, "note": "", "event_id": 195, "created_at": "2026-12-26T23:22:52.497"}, {"id": 69, "session_id": 40, "expect_id": 2, "point": "", "observed": "", "missing": 1, "note": "更正：那条弹窗结论其实没验证到", "event_id": 202, "created_at": "2026-12-26T23:22:54.872"}, {"id": 70, "session_id": 40, "expect_id": 2, "point": "", "observed": "复验完成：全程无「广告」弹窗（录屏可查）", "missing": 0, "note": "", "event_id": 204, "created_at": "2026-12-26T23:22:55.874"}], "items": [{"id": 1, "label": "1", "text": "页面显示「清除该课表信息」入口", "draft": "PASS", "latest_fact_id": 66, "facts": [{"fid": 66, "id": 66, "point": "", "observed": "看到「清除该课表信息」入口", "missing": 0, "ev": "", "evidence":
+
+--- 步骤4 facts 条2 missing 卡（B2）
+rc=0
+key: {"ok": true, "coverage": {"ok": false, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [72], "latest_ids": {"1": 71, "2": 72}, "total": 2, "missing_count": 1, "missing_facts_total": 1}}
+json: {"ok": true, "session_id": 41, "fact_id": 72, "expect_id": 2, "point": "", "observed": "", "missing": true, "event_id": 208, "latest_fact_id": 72, "superseded_fact_ids": [], "coverage": {"ok": false, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [72], "latest_ids": {"1": 71, "2": 72}, "total": 2, "missing_count": 1, "missing_facts_total": 1}, "blockers": ["预期2 的卡#72 标了没验到（没验到）"], "hint": "事实卡已落。逐条落完覆盖缺口时再 finish --status PASS 封包进入判定段", "call_id": "dcfcbf54c8bf4ce3afc4bc270f220b94", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤5 旧流程 finish BLOCKED（兼容路径）
+rc=0
+key: {"ok": true, "status": "BLOCKED"}
+json: {"ok": true, "session_id": 41, "status": "BLOCKED", "crash_events": 0, "findings": {}, "self_check": ["⚠️ 本轮 app_version 为空（start 读版本失败且 finish 补读也没成功）—— 翻转对比时版本变化无法判定，只会标「版本未知」", "ℹ️ 步骤未导出（export_steps 未返回原因）"], "reversal_from": null, "video_recording": {"stopped": false, "complete": false, "reason": "没有录屏记录"}, "hint": "无崩溃事件", "anomalies": [], "call_id": "28ef3186f629464dbda6691d43b7baa5", "event_ids": [], "execution_state": "executed"}
+
+===== 2026-12-26 23:27:56.300591 =====
+
+--- 步骤1 facts 条1 正常卡
+rc=0
+key: {"ok": true, "coverage": {"ok": false, "must": 2, "covered": 1, "missing_items": [2], "missing_fact_ids": [], "latest_ids": {"1": 83}, "total": 1, "missing_count": 0, "missing_facts_total": 0}}
+json: {"ok": true, "session_id": 48, "fact_id": 83, "expect_id": 1, "point": "", "observed": "看到「清除该课表信息」入口", "missing": false, "event_id": 252, "latest_fact_id": 83, "superseded_fact_ids": [], "coverage": {"ok": false, "must": 2, "covered": 1, "missing_items": [2], "missing_fact_ids": [], "latest_ids": {"1": 83}, "total": 1, "missing_count": 0, "missing_facts_total": 0}, "blockers": ["预期2 没有事实卡"], "hint": "事实卡已落。逐条落完覆盖缺口时再 finish --status PASS 封包进入判定段", "call_id": "76bccdf945b247eb941aa735e70882e3", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤2 facts 条2 missing 卡
+rc=0
+key: {"ok": true, "coverage": {"ok": false, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [84], "latest_ids": {"1": 83, "2": 84}, "total": 2, "missing_count": 1, "missing_facts_total": 1}, "blockers": ["预期2 的卡#84 标了没验到（弹窗被系统拦截，没验到）"]}
+json: {"ok": true, "session_id": 48, "fact_id": 84, "expect_id": 2, "point": "", "observed": "", "missing": true, "event_id": 252, "latest_fact_id": 84, "superseded_fact_ids": [], "coverage": {"ok": false, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [84], "latest_ids": {"1": 83, "2": 84}, "total": 2, "missing_count": 1, "missing_facts_total": 1}, "blockers": ["预期2 的卡#84 标了没验到（弹窗被系统拦截，没验到）"], "hint": "事实卡已落。逐条落完覆盖缺口时再 finish --status PASS 封包进入判定段", "call_id": "feb9c46551f34784ba258a59f55ec59f", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤3 覆盖不 ok 时 finish --status PASS → 应拒收
+rc=3
+key: {"ok": false, "error": "覆盖有缺口，不能封包判 PASS（未进判定段）：预期2 的卡#84 标了没验到（弹窗被系统拦截，没验到）"}
+json: {"ok": false, "rejected": true, "session_id": 48, "stage": "execute", "sealed": false, "status": "running", "error": "覆盖有缺口，不能封包判 PASS（未进判定段）：预期2 的卡#84 标了没验到（弹窗被系统拦截，没验到）", "need_evidence": [{"expect_id": 2, "expect_label": "2", "fact_id": 84, "why": "missing: 弹窗被系统拦截，没验到"}], "coverage": {"ok": false, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [84], "latest_ids": {"1": 83, "2": 84}, "total": 2, "missing_count": 1, "missing_facts_total": 1}, "hint": "按 need_evidence 补事实卡 / 重测后再 finish --status PASS；真验不了就 `session.py facts --id <sid> --expect-id <id> --missing --observed 缺什么` 后 `session.py finish --status BLOCKED --summary 哪几条没验到` 直接收尾（不用进判定段）。", "call_id": "a4fa7f53b52b4b0b991597d8e4e24993", "event_ids": [], "execution_state": "unknown"}
+
+--- 步骤5 facts 条2 补正常卡（覆盖做齐）
+rc=0
+key: {"ok": true, "coverage": {"ok": true, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [], "latest_ids": {"1": 83, "2": 85}, "total": 3, "missing_count": 0, "missing_facts_total": 1}}
+json: {"ok": true, "session_id": 48, "fact_id": 85, "expect_id": 2, "point": "", "observed": "页面无「广告」弹窗", "missing": false, "event_id": 257, "latest_fact_id": 85, "superseded_fact_ids": [84], "coverage": {"ok": true, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [], "latest_ids": {"1": 83, "2": 85}, "total": 3, "missing_count": 0, "missing_facts_total": 1}, "blockers": [], "hint": "事实卡已落、覆盖已齐：check 勾草稿 → finish --status PASS 封包", "call_id": "082f5dbcca0b421fb6dec02eac5c2740", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤6 check 条1
+rc=1
+key: {"ok": null}
+json: {}
+
+--- 步骤7 check 条2
+rc=1
+key: {"ok": null}
+json: {}
+
+--- 步骤8 finish --status PASS → 封包进判定段
+rc=0
+key: {"ok": true, "stage": "judge", "sealed": true}
+json: {"ok": true, "session_id": 48, "stage": "judge", "status": "running", "sealed": true, "judge_pack_path": "D:\\dsh\\tmp-via-store\\run_history\\80897a95-c082-4caa-abfd-0f1e69025e6c\\judge_pack.json", "pack_path": "D:\\dsh\\tmp-via-store\\run_history\\80897a95-c082-4caa-abfd-0f1e69025e6c\\judge_pack.json", "guide_version": null, "coverage": {"ok": true, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [], "latest_ids": {"1": 83, "2": 85}, "total": 3, "missing_count": 0, "missing_facts_total": 1}, "facts": [{"id": 83, "session_id": 48, "expect_id": 1, "point": "", "observed": "看到「清除该课表信息」入口", "missing": 0, "note": "", "event_id": 252, "created_at": "2026-12-26T23:27:57.901"}, {"id": 84, "session_id": 48, "expect_id": 2, "point": "", "observed": "", "missing": 1, "note": "弹窗被系统拦截，没验到", "event_id": 252, "created_at": "2026-12-26T23:27:58.293"}, {"id": 85, "session_id": 48, "expect_id": 2, "point": "", "observed": "页面无「广告」弹窗", "missing": 0, "note": "", "event_id": 257, "created_at": "2026-12-26T23:27:59.903"}], "items": [{"id": 1, "label": "1", "text": "页面显示「清除该课表信息」入口", "draft": "PASS", "latest_fact_id": 83, "facts": [{"fid": 83, "id": 83, "point": "", "observed": "看到「清除该课表信息」入口", "missing": 0, "ev": "", "evidence": "D:\\dsh\\tmp-via-store\\evidence\\48\\f1\\shot.png", "latest": true}]}, {"id": 2, "label": "2", "text": "页面无「广告」弹窗", "draft": "PASS", "latest_fact_id": 85, "facts": [{"fid": 84, "id": 84, "point": "", "observed": "", "missing": 1, "ev": "", "evidence": "D:\\dsh\\tmp-via-store\\evidence\\48\\f1\\shot.png", "latest": false}, {"fid": 85, "id": 85, "poi
+
+--- 步骤9 finish --back 解封回执行段
+rc=0
+key: {"ok": true, "stage": "execute", "sealed": false}
+json: {"ok": true, "session_id": 48, "stage": "execute", "sealed": false, "status": "running", "hint": "已解封回执行段：补 facts 卡 / 重测后用 finish --status PASS 重新封包，或直接判 BLOCKED/FAIL。", "call_id": "f84844ec308142a4a6f95f01798d3eb4", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤10 条2 落 missing 更正卡
+rc=0
+key: {"ok": true, "coverage": {"ok": false, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [86], "latest_ids": {"1": 83, "2": 86}, "total": 4, "missing_count": 1, "missing_facts_total": 2}}
+json: {"ok": true, "session_id": 48, "fact_id": 86, "expect_id": 2, "point": "", "observed": "", "missing": true, "event_id": 262, "latest_fact_id": 86, "superseded_fact_ids": [84, 85], "coverage": {"ok": false, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [86], "latest_ids": {"1": 83, "2": 86}, "total": 4, "missing_count": 1, "missing_facts_total": 2}, "blockers": ["预期2 的卡#86 标了没验到（更正：那条弹窗结论其实没验证到）"], "hint": "事实卡已落。逐条落完覆盖缺口时再 finish --status PASS 封包进入判定段", "call_id": "6980f0df76da4800b72282038d01ef1d", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤11 最新卡 missing → finish PASS 拒收
+rc=3
+key: {"ok": false, "error": "覆盖有缺口，不能封包判 PASS（未进判定段）：预期2 的卡#86 标了没验到（更正：那条弹窗结论其实没验证到）"}
+json: {"ok": false, "rejected": true, "session_id": 48, "stage": "execute", "sealed": false, "status": "running", "error": "覆盖有缺口，不能封包判 PASS（未进判定段）：预期2 的卡#86 标了没验到（更正：那条弹窗结论其实没验证到）", "need_evidence": [{"expect_id": 2, "expect_label": "2", "fact_id": 86, "why": "missing: 更正：那条弹窗结论其实没验证到"}], "coverage": {"ok": false, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [86], "latest_ids": {"1": 83, "2": 86}, "total": 4, "missing_count": 1, "missing_facts_total": 2}, "hint": "按 need_evidence 补事实卡 / 重测后再 finish --status PASS；真验不了就 `session.py facts --id <sid> --expect-id <id> --missing --observed 缺什么` 后 `session.py finish --status BLOCKED --summary 哪几条没验到` 直接收尾（不用进判定段）。", "call_id": "ca11cba41cb847a49d5bd94d494ea233", "event_ids": [], "execution_state": "unknown"}
+
+--- 步骤12 条2 补 missing=0 复验卡
+rc=0
+key: {"ok": true, "coverage": {"ok": true, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [], "latest_ids": {"1": 83, "2": 87}, "total": 5, "missing_count": 0, "missing_facts_total": 2}}
+json: {"ok": true, "session_id": 48, "fact_id": 87, "expect_id": 2, "point": "", "observed": "复验完成：全程无「广告」弹窗（录屏可查）", "missing": false, "event_id": 264, "latest_fact_id": 87, "superseded_fact_ids": [84, 85, 86], "coverage": {"ok": true, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [], "latest_ids": {"1": 83, "2": 87}, "total": 5, "missing_count": 0, "missing_facts_total": 2}, "blockers": [], "hint": "事实卡已落、覆盖已齐：check 勾草稿 → finish --status PASS 封包", "call_id": "1c89942e223c47f99ad951de151f85c5", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤13 补齐后重新封包
+rc=0
+key: {"ok": true, "stage": "judge", "sealed": true}
+json: {"ok": true, "session_id": 48, "stage": "judge", "status": "running", "sealed": true, "judge_pack_path": "D:\\dsh\\tmp-via-store\\run_history\\80897a95-c082-4caa-abfd-0f1e69025e6c\\judge_pack.json", "pack_path": "D:\\dsh\\tmp-via-store\\run_history\\80897a95-c082-4caa-abfd-0f1e69025e6c\\judge_pack.json", "guide_version": null, "coverage": {"ok": true, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [], "latest_ids": {"1": 83, "2": 87}, "total": 5, "missing_count": 0, "missing_facts_total": 2}, "facts": [{"id": 83, "session_id": 48, "expect_id": 1, "point": "", "observed": "看到「清除该课表信息」入口", "missing": 0, "note": "", "event_id": 252, "created_at": "2026-12-26T23:27:57.901"}, {"id": 84, "session_id": 48, "expect_id": 2, "point": "", "observed": "", "missing": 1, "note": "弹窗被系统拦截，没验到", "event_id": 252, "created_at": "2026-12-26T23:27:58.293"}, {"id": 85, "session_id": 48, "expect_id": 2, "point": "", "observed": "页面无「广告」弹窗", "missing": 0, "note": "", "event_id": 257, "created_at": "2026-12-26T23:27:59.903"}, {"id": 86, "session_id": 48, "expect_id": 2, "point": "", "observed": "", "missing": 1, "note": "更正：那条弹窗结论其实没验证到", "event_id": 262, "created_at": "2026-12-26T23:28:01.967"}, {"id": 87, "session_id": 48, "expect_id": 2, "point": "", "observed": "复验完成：全程无「广告」弹窗（录屏可查）", "missing": 0, "note": "", "event_id": 264, "created_at": "2026-12-26T23:28:02.808"}], "items": [{"id": 1, "label": "1", "text": "页面显示「清除该课表信息」入口", "draft": "PASS", "latest_fact_id": 83, "facts": [{"fid": 83, "id": 83, "point": "", "observed": "看到「清除该课表信息」入口", "missing": 0, "ev": "", "evidence":
+
+--- 步骤4 facts 条2 missing 卡（B2）
+rc=0
+key: {"ok": true, "coverage": {"ok": false, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [89], "latest_ids": {"1": 88, "2": 89}, "total": 2, "missing_count": 1, "missing_facts_total": 1}}
+json: {"ok": true, "session_id": 49, "fact_id": 89, "expect_id": 2, "point": "", "observed": "", "missing": true, "event_id": 268, "latest_fact_id": 89, "superseded_fact_ids": [], "coverage": {"ok": false, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [89], "latest_ids": {"1": 88, "2": 89}, "total": 2, "missing_count": 1, "missing_facts_total": 1}, "blockers": ["预期2 的卡#89 标了没验到（没验到）"], "hint": "事实卡已落。逐条落完覆盖缺口时再 finish --status PASS 封包进入判定段", "call_id": "ce4bc6e09d7b47f5b567e12d3ffa845a", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤5 旧流程 finish BLOCKED（兼容路径）
+rc=0
+key: {"ok": true, "status": "BLOCKED"}
+json: {"ok": true, "session_id": 49, "status": "BLOCKED", "crash_events": 0, "findings": {}, "self_check": ["⚠️ 本轮 app_version 为空（start 读版本失败且 finish 补读也没成功）—— 翻转对比时版本变化无法判定，只会标「版本未知」", "ℹ️ 步骤未导出（export_steps 未返回原因）"], "reversal_from": null, "video_recording": {"stopped": false, "complete": false, "reason": "没有录屏记录"}, "hint": "无崩溃事件", "anomalies": [], "call_id": "9a928053c55543dc933dd9819c6a812c", "event_ids": [], "execution_state": "executed"}
+
+===== 2026-12-27 00:57:40.477649 =====
+
+--- 步骤1 facts 条1 正常卡
+rc=0
+key: {"ok": true, "coverage": {"ok": false, "must": 2, "covered": 1, "missing_items": [2], "missing_fact_ids": [], "latest_ids": {"1": 133}, "total": 1, "missing_count": 0, "missing_facts_total": 0}}
+json: {"ok": true, "session_id": 88, "fact_id": 133, "expect_id": 1, "point": "", "observed": "看到「清除该课表信息」入口", "missing": false, "event_id": 437, "latest_fact_id": 133, "superseded_fact_ids": [], "coverage": {"ok": false, "must": 2, "covered": 1, "missing_items": [2], "missing_fact_ids": [], "latest_ids": {"1": 133}, "total": 1, "missing_count": 0, "missing_facts_total": 0}, "blockers": ["预期2 没有事实卡"], "hint": "事实卡已落。逐条落完覆盖缺口时再 finish --status PASS 封包进入判定段", "call_id": "cbdec331673941c4a1288555673cd9c1", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤2 facts 条2 missing 卡
+rc=0
+key: {"ok": true, "coverage": {"ok": false, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [134], "latest_ids": {"1": 133, "2": 134}, "total": 2, "missing_count": 1, "missing_facts_total": 1}, "blockers": ["预期2 的卡#134 标了没验到（弹窗被系统拦截，没验到）"]}
+json: {"ok": true, "session_id": 88, "fact_id": 134, "expect_id": 2, "point": "", "observed": "", "missing": true, "event_id": 437, "latest_fact_id": 134, "superseded_fact_ids": [], "coverage": {"ok": false, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [134], "latest_ids": {"1": 133, "2": 134}, "total": 2, "missing_count": 1, "missing_facts_total": 1}, "blockers": ["预期2 的卡#134 标了没验到（弹窗被系统拦截，没验到）"], "hint": "事实卡已落。逐条落完覆盖缺口时再 finish --status PASS 封包进入判定段", "call_id": "f308f6fb1e824a239f2eaf2f49015ef8", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤3 覆盖不 ok 时 finish --status PASS → 应拒收
+rc=3
+key: {"ok": false, "error": "覆盖有缺口，不能封包判 PASS（未进判定段）：预期2 的卡#134 标了没验到（弹窗被系统拦截，没验到）"}
+json: {"ok": false, "rejected": true, "session_id": 88, "stage": "execute", "sealed": false, "status": "running", "error": "覆盖有缺口，不能封包判 PASS（未进判定段）：预期2 的卡#134 标了没验到（弹窗被系统拦截，没验到）", "need_evidence": [{"expect_id": 2, "expect_label": "2", "fact_id": 134, "why": "missing: 弹窗被系统拦截，没验到"}], "coverage": {"ok": false, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [134], "latest_ids": {"1": 133, "2": 134}, "total": 2, "missing_count": 1, "missing_facts_total": 1}, "hint": "按 need_evidence 补事实卡 / 重测后再 finish --status PASS；真验不了就 `session.py facts --id <sid> --expect-id <id> --missing --observed 缺什么` 后 `session.py finish --status BLOCKED --summary 哪几条没验到` 直接收尾（不用进判定段）。", "call_id": "a8ff6993977f485b89e92a51450d270c", "event_ids": [], "execution_state": "unknown"}
+
+--- 步骤5 facts 条2 补正常卡（覆盖做齐）
+rc=0
+key: {"ok": true, "coverage": {"ok": true, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [], "latest_ids": {"1": 133, "2": 135}, "total": 3, "missing_count": 0, "missing_facts_total": 1}}
+json: {"ok": true, "session_id": 88, "fact_id": 135, "expect_id": 2, "point": "", "observed": "页面无「广告」弹窗", "missing": false, "event_id": 442, "latest_fact_id": 135, "superseded_fact_ids": [134], "coverage": {"ok": true, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [], "latest_ids": {"1": 133, "2": 135}, "total": 3, "missing_count": 0, "missing_facts_total": 1}, "blockers": [], "hint": "事实卡已落、覆盖已齐：check 勾草稿 → finish --status PASS 封包", "call_id": "9d9b5e90ac444c759fda06ce17b95059", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤6 check 条1
+rc=1
+key: {"ok": null}
+json: {}
+
+--- 步骤7 check 条2
+rc=1
+key: {"ok": null}
+json: {}
+
+--- 步骤8 finish --status PASS → 封包进判定段
+rc=0
+key: {"ok": true, "stage": "judge", "sealed": true}
+json: {"ok": true, "session_id": 88, "stage": "judge", "status": "running", "sealed": true, "judge_pack_path": "D:\\dsh\\tmp-via-store\\run_history\\800c2c96-f4aa-4e3e-b831-0ac6ee138a67\\judge_pack.json", "pack_path": "D:\\dsh\\tmp-via-store\\run_history\\800c2c96-f4aa-4e3e-b831-0ac6ee138a67\\judge_pack.json", "guide_version": null, "coverage": {"ok": true, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [], "latest_ids": {"1": 133, "2": 135}, "total": 3, "missing_count": 0, "missing_facts_total": 1}, "facts": [{"id": 133, "session_id": 88, "expect_id": 1, "point": "", "observed": "看到「清除该课表信息」入口", "missing": 0, "note": "", "event_id": 437, "created_at": "2026-12-27T00:57:42.022"}, {"id": 134, "session_id": 88, "expect_id": 2, "point": "", "observed": "", "missing": 1, "note": "弹窗被系统拦截，没验到", "event_id": 437, "created_at": "2026-12-27T00:57:42.403"}, {"id": 135, "session_id": 88, "expect_id": 2, "point": "", "observed": "页面无「广告」弹窗", "missing": 0, "note": "", "event_id": 442, "created_at": "2026-12-27T00:57:43.961"}], "items": [{"id": 1, "label": "1", "text": "页面显示「清除该课表信息」入口", "draft": "PASS", "latest_fact_id": 133, "facts": [{"fid": 133, "id": 133, "point": "", "observed": "看到「清除该课表信息」入口", "missing": 0, "ev": "", "evidence": "D:\\dsh\\tmp-via-store\\evidence\\88\\f1\\shot.png", "latest": true}]}, {"id": 2, "label": "2", "text": "页面无「广告」弹窗", "draft": "PASS", "latest_fact_id": 135, "facts": [{"fid": 134, "id": 134, "point": "", "observed": "", "missing": 1, "ev": "", "evidence": "D:\\dsh\\tmp-via-store\\evidence\\88\\f1\\shot.png", "latest": false}, {"fid": 135, "i
+
+--- 步骤9 finish --back 解封回执行段
+rc=0
+key: {"ok": true, "stage": "execute", "sealed": false}
+json: {"ok": true, "session_id": 88, "stage": "execute", "sealed": false, "status": "running", "hint": "已解封回执行段：补 facts 卡 / 重测后用 finish --status PASS 重新封包，或直接判 BLOCKED/FAIL。", "call_id": "0ec13aa08a534e848d4327857345e1af", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤10 条2 落 missing 更正卡
+rc=0
+key: {"ok": true, "coverage": {"ok": false, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [136], "latest_ids": {"1": 133, "2": 136}, "total": 4, "missing_count": 1, "missing_facts_total": 2}}
+json: {"ok": true, "session_id": 88, "fact_id": 136, "expect_id": 2, "point": "", "observed": "", "missing": true, "event_id": 447, "latest_fact_id": 136, "superseded_fact_ids": [134, 135], "coverage": {"ok": false, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [136], "latest_ids": {"1": 133, "2": 136}, "total": 4, "missing_count": 1, "missing_facts_total": 2}, "blockers": ["预期2 的卡#136 标了没验到（更正：那条弹窗结论其实没验证到）"], "hint": "事实卡已落。逐条落完覆盖缺口时再 finish --status PASS 封包进入判定段", "call_id": "68d93d5c1d634f3484cd4fdf6c004c71", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤11 最新卡 missing → finish PASS 拒收
+rc=3
+key: {"ok": false, "error": "覆盖有缺口，不能封包判 PASS（未进判定段）：预期2 的卡#136 标了没验到（更正：那条弹窗结论其实没验证到）"}
+json: {"ok": false, "rejected": true, "session_id": 88, "stage": "execute", "sealed": false, "status": "running", "error": "覆盖有缺口，不能封包判 PASS（未进判定段）：预期2 的卡#136 标了没验到（更正：那条弹窗结论其实没验证到）", "need_evidence": [{"expect_id": 2, "expect_label": "2", "fact_id": 136, "why": "missing: 更正：那条弹窗结论其实没验证到"}], "coverage": {"ok": false, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [136], "latest_ids": {"1": 133, "2": 136}, "total": 4, "missing_count": 1, "missing_facts_total": 2}, "hint": "按 need_evidence 补事实卡 / 重测后再 finish --status PASS；真验不了就 `session.py facts --id <sid> --expect-id <id> --missing --observed 缺什么` 后 `session.py finish --status BLOCKED --summary 哪几条没验到` 直接收尾（不用进判定段）。", "call_id": "083865691984443f9a5f8123140beef1", "event_ids": [], "execution_state": "unknown"}
+
+--- 步骤12 条2 补 missing=0 复验卡
+rc=0
+key: {"ok": true, "coverage": {"ok": true, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [], "latest_ids": {"1": 133, "2": 137}, "total": 5, "missing_count": 0, "missing_facts_total": 2}}
+json: {"ok": true, "session_id": 88, "fact_id": 137, "expect_id": 2, "point": "", "observed": "复验完成：全程无「广告」弹窗（录屏可查）", "missing": false, "event_id": 449, "latest_fact_id": 137, "superseded_fact_ids": [134, 135, 136], "coverage": {"ok": true, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [], "latest_ids": {"1": 133, "2": 137}, "total": 5, "missing_count": 0, "missing_facts_total": 2}, "blockers": [], "hint": "事实卡已落、覆盖已齐：check 勾草稿 → finish --status PASS 封包", "call_id": "cff36264583f4b8c9b822674d48663fb", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤13 补齐后重新封包
+rc=0
+key: {"ok": true, "stage": "judge", "sealed": true}
+json: {"ok": true, "session_id": 88, "stage": "judge", "status": "running", "sealed": true, "judge_pack_path": "D:\\dsh\\tmp-via-store\\run_history\\800c2c96-f4aa-4e3e-b831-0ac6ee138a67\\judge_pack.json", "pack_path": "D:\\dsh\\tmp-via-store\\run_history\\800c2c96-f4aa-4e3e-b831-0ac6ee138a67\\judge_pack.json", "guide_version": null, "coverage": {"ok": true, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [], "latest_ids": {"1": 133, "2": 137}, "total": 5, "missing_count": 0, "missing_facts_total": 2}, "facts": [{"id": 133, "session_id": 88, "expect_id": 1, "point": "", "observed": "看到「清除该课表信息」入口", "missing": 0, "note": "", "event_id": 437, "created_at": "2026-12-27T00:57:42.022"}, {"id": 134, "session_id": 88, "expect_id": 2, "point": "", "observed": "", "missing": 1, "note": "弹窗被系统拦截，没验到", "event_id": 437, "created_at": "2026-12-27T00:57:42.403"}, {"id": 135, "session_id": 88, "expect_id": 2, "point": "", "observed": "页面无「广告」弹窗", "missing": 0, "note": "", "event_id": 442, "created_at": "2026-12-27T00:57:43.961"}, {"id": 136, "session_id": 88, "expect_id": 2, "point": "", "observed": "", "missing": 1, "note": "更正：那条弹窗结论其实没验证到", "event_id": 447, "created_at": "2026-12-27T00:57:45.972"}, {"id": 137, "session_id": 88, "expect_id": 2, "point": "", "observed": "复验完成：全程无「广告」弹窗（录屏可查）", "missing": 0, "note": "", "event_id": 449, "created_at": "2026-12-27T00:57:46.752"}], "items": [{"id": 1, "label": "1", "text": "页面显示「清除该课表信息」入口", "draft": "PASS", "latest_fact_id": 133, "facts": [{"fid": 133, "id": 133, "point": "", "observed": "看到「清除该课表信息」入口", "missing": 0, "ev": "", "
+
+--- 步骤4 facts 条2 missing 卡（B2）
+rc=0
+key: {"ok": true, "coverage": {"ok": false, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [139], "latest_ids": {"1": 138, "2": 139}, "total": 2, "missing_count": 1, "missing_facts_total": 1}}
+json: {"ok": true, "session_id": 89, "fact_id": 139, "expect_id": 2, "point": "", "observed": "", "missing": true, "event_id": 453, "latest_fact_id": 139, "superseded_fact_ids": [], "coverage": {"ok": false, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [139], "latest_ids": {"1": 138, "2": 139}, "total": 2, "missing_count": 1, "missing_facts_total": 1}, "blockers": ["预期2 的卡#139 标了没验到（没验到）"], "hint": "事实卡已落。逐条落完覆盖缺口时再 finish --status PASS 封包进入判定段", "call_id": "fcb0760374694ff9be8915b637e9c7af", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤5 旧流程 finish BLOCKED（兼容路径）
+rc=0
+key: {"ok": true, "status": "BLOCKED"}
+json: {"ok": true, "session_id": 89, "status": "BLOCKED", "crash_events": 0, "findings": {}, "self_check": ["⚠️ 本轮 app_version 为空（start 读版本失败且 finish 补读也没成功）—— 翻转对比时版本变化无法判定，只会标「版本未知」", "ℹ️ 步骤未导出（export_steps 未返回原因）"], "reversal_from": null, "video_recording": {"stopped": false, "complete": false, "reason": "没有录屏记录"}, "hint": "无崩溃事件", "anomalies": [], "call_id": "a7043d381da746e88bf34c1df8dd7ae0", "event_ids": [], "execution_state": "executed"}
+
+===== 2026-12-27 00:58:37.822470 =====
+
+--- 步骤1 facts 条1 正常卡
+rc=0
+key: {"ok": true, "coverage": {"ok": false, "must": 2, "covered": 1, "missing_items": [2], "missing_fact_ids": [], "latest_ids": {"1": 154}, "total": 1, "missing_count": 0, "missing_facts_total": 0}}
+json: {"ok": true, "session_id": 98, "fact_id": 154, "expect_id": 1, "point": "", "observed": "看到「清除该课表信息」入口", "missing": false, "event_id": 517, "latest_fact_id": 154, "superseded_fact_ids": [], "coverage": {"ok": false, "must": 2, "covered": 1, "missing_items": [2], "missing_fact_ids": [], "latest_ids": {"1": 154}, "total": 1, "missing_count": 0, "missing_facts_total": 0}, "blockers": ["预期2 没有事实卡"], "hint": "事实卡已落。逐条落完覆盖缺口时再 finish --status PASS 封包进入判定段", "call_id": "f9a291d8e6f84d908a7e79e78e8983a5", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤2 facts 条2 missing 卡
+rc=0
+key: {"ok": true, "coverage": {"ok": false, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [155], "latest_ids": {"1": 154, "2": 155}, "total": 2, "missing_count": 1, "missing_facts_total": 1}, "blockers": ["预期2 的卡#155 标了没验到（弹窗被系统拦截，没验到）"]}
+json: {"ok": true, "session_id": 98, "fact_id": 155, "expect_id": 2, "point": "", "observed": "", "missing": true, "event_id": 517, "latest_fact_id": 155, "superseded_fact_ids": [], "coverage": {"ok": false, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [155], "latest_ids": {"1": 154, "2": 155}, "total": 2, "missing_count": 1, "missing_facts_total": 1}, "blockers": ["预期2 的卡#155 标了没验到（弹窗被系统拦截，没验到）"], "hint": "事实卡已落。逐条落完覆盖缺口时再 finish --status PASS 封包进入判定段", "call_id": "fba1475863334efb93f4af1afe99fc95", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤3 覆盖不 ok 时 finish --status PASS → 应拒收
+rc=3
+key: {"ok": false, "error": "覆盖有缺口，不能封包判 PASS（未进判定段）：预期2 的卡#155 标了没验到（弹窗被系统拦截，没验到）"}
+json: {"ok": false, "rejected": true, "session_id": 98, "stage": "execute", "sealed": false, "status": "running", "error": "覆盖有缺口，不能封包判 PASS（未进判定段）：预期2 的卡#155 标了没验到（弹窗被系统拦截，没验到）", "need_evidence": [{"expect_id": 2, "expect_label": "2", "fact_id": 155, "why": "missing: 弹窗被系统拦截，没验到"}], "coverage": {"ok": false, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [155], "latest_ids": {"1": 154, "2": 155}, "total": 2, "missing_count": 1, "missing_facts_total": 1}, "hint": "按 need_evidence 补事实卡 / 重测后再 finish --status PASS；真验不了就 `session.py facts --id <sid> --expect-id <id> --missing --observed 缺什么` 后 `session.py finish --status BLOCKED --summary 哪几条没验到` 直接收尾（不用进判定段）。", "call_id": "6c9acfc5b4bc4eb28833a129e300315e", "event_ids": [], "execution_state": "unknown"}
+
+--- 步骤5 facts 条2 补正常卡（覆盖做齐）
+rc=0
+key: {"ok": true, "coverage": {"ok": true, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [], "latest_ids": {"1": 154, "2": 156}, "total": 3, "missing_count": 0, "missing_facts_total": 1}}
+json: {"ok": true, "session_id": 98, "fact_id": 156, "expect_id": 2, "point": "", "observed": "页面无「广告」弹窗", "missing": false, "event_id": 522, "latest_fact_id": 156, "superseded_fact_ids": [155], "coverage": {"ok": true, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [], "latest_ids": {"1": 154, "2": 156}, "total": 3, "missing_count": 0, "missing_facts_total": 1}, "blockers": [], "hint": "事实卡已落、覆盖已齐：check 勾草稿 → finish --status PASS 封包", "call_id": "bffde8a8762244cdb97dd0d9c70b3daa", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤6 check 条1
+rc=1
+key: {"ok": null}
+json: {}
+
+--- 步骤7 check 条2
+rc=1
+key: {"ok": null}
+json: {}
+
+--- 步骤8 finish --status PASS → 封包进判定段
+rc=0
+key: {"ok": true, "stage": "judge", "sealed": true}
+json: {"ok": true, "session_id": 98, "stage": "judge", "status": "running", "sealed": true, "judge_pack_path": "D:\\dsh\\tmp-via-store\\run_history\\7bf2e36c-a21e-4b72-bcb6-67b72cc9b041\\judge_pack.json", "pack_path": "D:\\dsh\\tmp-via-store\\run_history\\7bf2e36c-a21e-4b72-bcb6-67b72cc9b041\\judge_pack.json", "guide_version": null, "coverage": {"ok": true, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [], "latest_ids": {"1": 154, "2": 156}, "total": 3, "missing_count": 0, "missing_facts_total": 1}, "facts": [{"id": 154, "session_id": 98, "expect_id": 1, "point": "", "observed": "看到「清除该课表信息」入口", "missing": 0, "note": "", "event_id": 517, "created_at": "2026-12-27T00:58:39.251"}, {"id": 155, "session_id": 98, "expect_id": 2, "point": "", "observed": "", "missing": 1, "note": "弹窗被系统拦截，没验到", "event_id": 517, "created_at": "2026-12-27T00:58:39.618"}, {"id": 156, "session_id": 98, "expect_id": 2, "point": "", "observed": "页面无「广告」弹窗", "missing": 0, "note": "", "event_id": 522, "created_at": "2026-12-27T00:58:41.112"}], "items": [{"id": 1, "label": "1", "text": "页面显示「清除该课表信息」入口", "draft": "PASS", "latest_fact_id": 154, "facts": [{"fid": 154, "id": 154, "point": "", "observed": "看到「清除该课表信息」入口", "missing": 0, "ev": "", "evidence": "D:\\dsh\\tmp-via-store\\evidence\\98\\f1\\shot.png", "latest": true}]}, {"id": 2, "label": "2", "text": "页面无「广告」弹窗", "draft": "PASS", "latest_fact_id": 156, "facts": [{"fid": 155, "id": 155, "point": "", "observed": "", "missing": 1, "ev": "", "evidence": "D:\\dsh\\tmp-via-store\\evidence\\98\\f1\\shot.png", "latest": false}, {"fid": 156, "i
+
+--- 步骤9 finish --back 解封回执行段
+rc=0
+key: {"ok": true, "stage": "execute", "sealed": false}
+json: {"ok": true, "session_id": 98, "stage": "execute", "sealed": false, "status": "running", "hint": "已解封回执行段：补 facts 卡 / 重测后用 finish --status PASS 重新封包，或直接判 BLOCKED/FAIL。", "call_id": "5fcffccb144043ce94b47fb8b982213c", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤10 条2 落 missing 更正卡
+rc=0
+key: {"ok": true, "coverage": {"ok": false, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [157], "latest_ids": {"1": 154, "2": 157}, "total": 4, "missing_count": 1, "missing_facts_total": 2}}
+json: {"ok": true, "session_id": 98, "fact_id": 157, "expect_id": 2, "point": "", "observed": "", "missing": true, "event_id": 527, "latest_fact_id": 157, "superseded_fact_ids": [155, 156], "coverage": {"ok": false, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [157], "latest_ids": {"1": 154, "2": 157}, "total": 4, "missing_count": 1, "missing_facts_total": 2}, "blockers": ["预期2 的卡#157 标了没验到（更正：那条弹窗结论其实没验证到）"], "hint": "事实卡已落。逐条落完覆盖缺口时再 finish --status PASS 封包进入判定段", "call_id": "dbda325a5cb145c9868157477fe7e39d", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤11 最新卡 missing → finish PASS 拒收
+rc=3
+key: {"ok": false, "error": "覆盖有缺口，不能封包判 PASS（未进判定段）：预期2 的卡#157 标了没验到（更正：那条弹窗结论其实没验证到）"}
+json: {"ok": false, "rejected": true, "session_id": 98, "stage": "execute", "sealed": false, "status": "running", "error": "覆盖有缺口，不能封包判 PASS（未进判定段）：预期2 的卡#157 标了没验到（更正：那条弹窗结论其实没验证到）", "need_evidence": [{"expect_id": 2, "expect_label": "2", "fact_id": 157, "why": "missing: 更正：那条弹窗结论其实没验证到"}], "coverage": {"ok": false, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [157], "latest_ids": {"1": 154, "2": 157}, "total": 4, "missing_count": 1, "missing_facts_total": 2}, "hint": "按 need_evidence 补事实卡 / 重测后再 finish --status PASS；真验不了就 `session.py facts --id <sid> --expect-id <id> --missing --observed 缺什么` 后 `session.py finish --status BLOCKED --summary 哪几条没验到` 直接收尾（不用进判定段）。", "call_id": "b87c7aba045e434d8754a55e2da213be", "event_ids": [], "execution_state": "unknown"}
+
+--- 步骤12 条2 补 missing=0 复验卡
+rc=0
+key: {"ok": true, "coverage": {"ok": true, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [], "latest_ids": {"1": 154, "2": 158}, "total": 5, "missing_count": 0, "missing_facts_total": 2}}
+json: {"ok": true, "session_id": 98, "fact_id": 158, "expect_id": 2, "point": "", "observed": "复验完成：全程无「广告」弹窗（录屏可查）", "missing": false, "event_id": 529, "latest_fact_id": 158, "superseded_fact_ids": [155, 156, 157], "coverage": {"ok": true, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [], "latest_ids": {"1": 154, "2": 158}, "total": 5, "missing_count": 0, "missing_facts_total": 2}, "blockers": [], "hint": "事实卡已落、覆盖已齐：check 勾草稿 → finish --status PASS 封包", "call_id": "79c277aa8d254d1991d4a08affe0a652", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤13 补齐后重新封包
+rc=0
+key: {"ok": true, "stage": "judge", "sealed": true}
+json: {"ok": true, "session_id": 98, "stage": "judge", "status": "running", "sealed": true, "judge_pack_path": "D:\\dsh\\tmp-via-store\\run_history\\7bf2e36c-a21e-4b72-bcb6-67b72cc9b041\\judge_pack.json", "pack_path": "D:\\dsh\\tmp-via-store\\run_history\\7bf2e36c-a21e-4b72-bcb6-67b72cc9b041\\judge_pack.json", "guide_version": null, "coverage": {"ok": true, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [], "latest_ids": {"1": 154, "2": 158}, "total": 5, "missing_count": 0, "missing_facts_total": 2}, "facts": [{"id": 154, "session_id": 98, "expect_id": 1, "point": "", "observed": "看到「清除该课表信息」入口", "missing": 0, "note": "", "event_id": 517, "created_at": "2026-12-27T00:58:39.251"}, {"id": 155, "session_id": 98, "expect_id": 2, "point": "", "observed": "", "missing": 1, "note": "弹窗被系统拦截，没验到", "event_id": 517, "created_at": "2026-12-27T00:58:39.618"}, {"id": 156, "session_id": 98, "expect_id": 2, "point": "", "observed": "页面无「广告」弹窗", "missing": 0, "note": "", "event_id": 522, "created_at": "2026-12-27T00:58:41.112"}, {"id": 157, "session_id": 98, "expect_id": 2, "point": "", "observed": "", "missing": 1, "note": "更正：那条弹窗结论其实没验证到", "event_id": 527, "created_at": "2026-12-27T00:58:43.010"}, {"id": 158, "session_id": 98, "expect_id": 2, "point": "", "observed": "复验完成：全程无「广告」弹窗（录屏可查）", "missing": 0, "note": "", "event_id": 529, "created_at": "2026-12-27T00:58:43.783"}], "items": [{"id": 1, "label": "1", "text": "页面显示「清除该课表信息」入口", "draft": "PASS", "latest_fact_id": 154, "facts": [{"fid": 154, "id": 154, "point": "", "observed": "看到「清除该课表信息」入口", "missing": 0, "ev": "", "
+
+--- 步骤4 facts 条2 missing 卡（B2）
+rc=0
+key: {"ok": true, "coverage": {"ok": false, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [160], "latest_ids": {"1": 159, "2": 160}, "total": 2, "missing_count": 1, "missing_facts_total": 1}}
+json: {"ok": true, "session_id": 99, "fact_id": 160, "expect_id": 2, "point": "", "observed": "", "missing": true, "event_id": 533, "latest_fact_id": 160, "superseded_fact_ids": [], "coverage": {"ok": false, "must": 2, "covered": 2, "missing_items": [], "missing_fact_ids": [160], "latest_ids": {"1": 159, "2": 160}, "total": 2, "missing_count": 1, "missing_facts_total": 1}, "blockers": ["预期2 的卡#160 标了没验到（没验到）"], "hint": "事实卡已落。逐条落完覆盖缺口时再 finish --status PASS 封包进入判定段", "call_id": "d018b24b4b8c48dc915dc83e81fde2b3", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤5 旧流程 finish BLOCKED（兼容路径）
+rc=0
+key: {"ok": true, "status": "BLOCKED"}
+json: {"ok": true, "session_id": 99, "status": "BLOCKED", "crash_events": 0, "findings": {}, "self_check": ["⚠️ 本轮 app_version 为空（start 读版本失败且 finish 补读也没成功）—— 翻转对比时版本变化无法判定，只会标「版本未知」", "ℹ️ 步骤未导出（export_steps 未返回原因）"], "reversal_from": null, "video_recording": {"stopped": false, "complete": false, "reason": "没有录屏记录"}, "hint": "无崩溃事件", "anomalies": [], "call_id": "71f85f0f11ab45ff9883034e1a1ba2df", "event_ids": [], "execution_state": "executed"}

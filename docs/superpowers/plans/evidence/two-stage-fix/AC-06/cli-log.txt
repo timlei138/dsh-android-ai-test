@@ -1,0 +1,53 @@
+
+===== 2026-12-26 23:28:50.978713 =====
+
+===== 2026-12-26 23:35:46.696433 =====
+
+--- 步骤1 abandon 判定段会话
+rc=0
+key: {"ok": true, "session_id": 55, "status": "ERROR", "was_judge_stage": true, "stage": "execute", "facts_sealed": false, "note": "已作废收尾，不计入用例通过率；进 ERROR 桶；判定段被作废：已复位回执行段（stage=execute、解封、findings 不再挂 judge 章）；证据目录保留不动"}
+json: {"ok": true, "session_id": 55, "status": "ERROR", "reason": "AC-06.1 验收：判定段作废复位检查", "stale_run_id": false, "video_recording": {"stopped": false, "complete": false, "reason": "没有录屏记录"}, "was_judge_stage": true, "stage": "execute", "facts_sealed": false, "note": "已作废收尾，不计入用例通过率；进 ERROR 桶；判定段被作废：已复位回执行段（stage=execute、解封、findings 不再挂 judge 章）；证据目录保留不动", "call_id": "b53d540a268640418e4f26e824438036", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤2 resume 判定段会话
+rc=0
+key: {"ok": true, "session_id": 56, "status": "running", "stage": "execute"}
+json: {"ok": true, "session_id": 56, "status": "running", "was_judge_stage": true, "stage": "execute", "facts_sealed": false, "note": "判定段会话 resume：已解封事实包并退回执行段（stage=execute）；继续执行请补卡/重测后重新 finish --status PASS 封包"}
+
+--- 步骤3 reap --idle-min 0
+rc=0
+key: {"ok": true, "reaped": [{"id": 57, "status": "ERROR", "stale_run_id": false, "was_judge_stage": true, "reset": true, "stage": "execute", "facts_sealed": false, "video_recording": {"stopped": false, "complete": false, "reason": "没有录屏记录"}, "idle_min": 0.0, "events": 6}], "note": "回收 1 个僵尸会话，进 ERROR 桶，不计入用例通过率；证据目录保留不动"}
+json: {"ok": true, "reaped": [{"id": 57, "status": "ERROR", "stale_run_id": false, "was_judge_stage": true, "reset": true, "stage": "execute", "facts_sealed": false, "video_recording": {"stopped": false, "complete": false, "reason": "没有录屏记录"}, "idle_min": 0.0, "events": 6}], "failed": [], "note": "回收 1 个僵尸会话，进 ERROR 桶，不计入用例通过率；证据目录保留不动", "call_id": "ebd21febadde473c922aa1fcc2325c98", "event_ids": [], "execution_state": "executed"}
+
+===== 2026-12-27 00:58:07.040155 =====
+
+--- 步骤1 abandon 判定段会话
+rc=0
+key: {"ok": true, "session_id": 94, "status": "ERROR", "was_judge_stage": true, "stage": "execute", "facts_sealed": false, "note": "已作废收尾，不计入用例通过率；进 ERROR 桶；判定段被作废：已复位回执行段（stage=execute、解封、findings 不再挂 judge 章）；证据目录保留不动"}
+json: {"ok": true, "session_id": 94, "status": "ERROR", "reason": "AC-06.1 验收：判定段作废复位检查", "stale_run_id": false, "video_recording": {"stopped": false, "complete": false, "reason": "没有录屏记录"}, "was_judge_stage": true, "stage": "execute", "facts_sealed": false, "note": "已作废收尾，不计入用例通过率；进 ERROR 桶；判定段被作废：已复位回执行段（stage=execute、解封、findings 不再挂 judge 章）；证据目录保留不动", "call_id": "2a14d5f67f654dd5bc3e17bbee5ce01b", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤2 resume 判定段会话
+rc=0
+key: {"ok": true, "session_id": 95, "status": "running", "stage": "execute"}
+json: {"ok": true, "session_id": 95, "status": "running", "was_judge_stage": true, "stage": "execute", "facts_sealed": false, "note": "判定段会话 resume：已解封事实包并退回执行段（stage=execute）；继续执行请补卡/重测后重新 finish --status PASS 封包"}
+
+--- 步骤3 reap --idle-min 0
+rc=0
+key: {"ok": true, "reaped": [{"id": 96, "status": "ERROR", "stale_run_id": false, "was_judge_stage": true, "reset": true, "stage": "execute", "facts_sealed": false, "video_recording": {"stopped": false, "complete": false, "reason": "没有录屏记录"}, "idle_min": 0.0, "events": 6}], "note": "回收 1 个僵尸会话，进 ERROR 桶，不计入用例通过率；证据目录保留不动"}
+json: {"ok": true, "reaped": [{"id": 96, "status": "ERROR", "stale_run_id": false, "was_judge_stage": true, "reset": true, "stage": "execute", "facts_sealed": false, "video_recording": {"stopped": false, "complete": false, "reason": "没有录屏记录"}, "idle_min": 0.0, "events": 6}], "failed": [], "note": "回收 1 个僵尸会话，进 ERROR 桶，不计入用例通过率；证据目录保留不动", "call_id": "62d4188c7c0a4d7c9e56b9c0ac9fa6db", "event_ids": [], "execution_state": "executed"}
+
+===== 2026-12-27 00:59:03.738808 =====
+
+--- 步骤1 abandon 判定段会话
+rc=0
+key: {"ok": true, "session_id": 104, "status": "ERROR", "was_judge_stage": true, "stage": "execute", "facts_sealed": false, "note": "已作废收尾，不计入用例通过率；进 ERROR 桶；判定段被作废：已复位回执行段（stage=execute、解封、findings 不再挂 judge 章）；证据目录保留不动"}
+json: {"ok": true, "session_id": 104, "status": "ERROR", "reason": "AC-06.1 验收：判定段作废复位检查", "stale_run_id": false, "video_recording": {"stopped": false, "complete": false, "reason": "没有录屏记录"}, "was_judge_stage": true, "stage": "execute", "facts_sealed": false, "note": "已作废收尾，不计入用例通过率；进 ERROR 桶；判定段被作废：已复位回执行段（stage=execute、解封、findings 不再挂 judge 章）；证据目录保留不动", "call_id": "db794562d1f0427f8fcc66b52032c22a", "event_ids": [], "execution_state": "executed"}
+
+--- 步骤2 resume 判定段会话
+rc=0
+key: {"ok": true, "session_id": 105, "status": "running", "stage": "execute"}
+json: {"ok": true, "session_id": 105, "status": "running", "was_judge_stage": true, "stage": "execute", "facts_sealed": false, "note": "判定段会话 resume：已解封事实包并退回执行段（stage=execute）；继续执行请补卡/重测后重新 finish --status PASS 封包"}
+
+--- 步骤3 reap --idle-min 0
+rc=0
+key: {"ok": true, "reaped": [{"id": 106, "status": "ERROR", "stale_run_id": false, "was_judge_stage": true, "reset": true, "stage": "execute", "facts_sealed": false, "video_recording": {"stopped": false, "complete": false, "reason": "没有录屏记录"}, "idle_min": 0.0, "events": 6}], "note": "回收 1 个僵尸会话，进 ERROR 桶，不计入用例通过率；证据目录保留不动"}
+json: {"ok": true, "reaped": [{"id": 106, "status": "ERROR", "stale_run_id": false, "was_judge_stage": true, "reset": true, "stage": "execute", "facts_sealed": false, "video_recording": {"stopped": false, "complete": false, "reason": "没有录屏记录"}, "idle_min": 0.0, "events": 6}], "failed": [], "note": "回收 1 个僵尸会话，进 ERROR 桶，不计入用例通过率；证据目录保留不动", "call_id": "06ce5f7dbe3446e58bcfb47cceb176cf", "event_ids": [], "execution_state": "executed"}

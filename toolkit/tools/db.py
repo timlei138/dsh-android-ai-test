@@ -715,7 +715,17 @@ class SessionDB:
 
     def finish_session(self, session_id: int, status: str, summary: str = "",
                        package: str | None = None,
-                       reversal_from: str | None = None) -> bool:
+                       reversal_from: str | None = None,
+                       verdicts: list | None = None) -> bool:
+        """落终态 —— **唯一**的终态转移，终态不变量全在这一个事务里保证：
+
+        · stage='execute'、事实包解封（收尾后的会话不存在「还在判定段」）；
+        · 不残留 provisional 草稿（判官定案 → judge，否则 → agent）；
+        · `verdicts`（判定段逐条结论，字段见 `_write_verdict`）与会话结论同生共死：
+          终态门禁不过就整体回滚，findings 一行都不改。
+
+        任何新增的收尾路径只要调它就自动满足以上三条，不需要自己复位。
+        """
         if status not in STATUSES:
             raise ValueError(f"Invalid session status: {status}")
         conn = self._conn()
@@ -724,6 +734,11 @@ class SessionDB:
             row = conn.execute("SELECT * FROM sessions WHERE id=?", (session_id,)).fetchone()
             if not row or row["status"] not in INTERIM:
                 raise ValueError("Finish requires an existing unfinished session")
+            if verdicts:
+                for item in verdicts:
+                    self._write_verdict(conn, session_id, **item)
+                conn.execute("UPDATE findings SET verdict_source='judge'"
+                             " WHERE session_id=?", (session_id,))
             findings = conn.execute("SELECT * FROM findings WHERE session_id=?", (session_id,)).fetchall()
             statuses = {finding["status"] for finding in findings}
             # ★ 崩溃口径（2026-12-04 修订）：终态（terminated）只由 target/related
@@ -770,6 +785,12 @@ class SessionDB:
                 " package=COALESCE(?, package),"
                 " reversal_from=COALESCE(?, reversal_from) WHERE id=?",
                 (status, summary, self._now(), package, reversal_from, session_id))
+            conn.execute(
+                "UPDATE sessions SET stage='execute', facts_sealed=0,"
+                " facts_sealed_at=NULL WHERE id=?", (session_id,))
+            conn.execute(
+                "UPDATE findings SET verdict_source='agent' WHERE session_id=?"
+                " AND verdict_source='provisional'", (session_id,))
             conn.commit()
             return True
         except (sqlite3.Error, ValueError, OSError):
@@ -1003,24 +1024,21 @@ class SessionDB:
             out.append(d)
         return out
 
-    def seal_facts(self, session_id: int) -> int:
-        """封事实包（finish --status PASS 进判定段时）：facts_sealed=1 + 记时间。
-        幂等；返回该会话事实卡条数。"""
+    def enter_judge_stage(self, session_id: int) -> None:
+        """执行段 → 判定段：封事实包与切阶段是一次写入。只对 running 会话生效。"""
         conn = self._conn()
         with conn:
             conn.execute(
-                "UPDATE sessions SET facts_sealed=1, facts_sealed_at=? WHERE id=?"
-                " AND facts_sealed IS NOT 1", (self._now(), session_id))
-        return len(self.facts_of(session_id))
+                "UPDATE sessions SET stage='judge', facts_sealed=1, facts_sealed_at=?"
+                " WHERE id=? AND status='running'", (self._now(), session_id))
 
-    def unseal_facts(self, session_id: int) -> int:
-        """判官打回（缺卡/missing）时解除封包：facts_sealed=0、清时间。幂等。"""
+    def leave_judge_stage(self, session_id: int) -> None:
+        """判定段 → 执行段（--back）：解封与切阶段是一次写入。幂等。"""
         conn = self._conn()
         with conn:
             conn.execute(
-                "UPDATE sessions SET facts_sealed=0, facts_sealed_at=NULL WHERE id=?",
-                (session_id,))
-        return len(self.facts_of(session_id))
+                "UPDATE sessions SET stage='execute', facts_sealed=0,"
+                " facts_sealed_at=NULL WHERE id=?", (session_id,))
 
     def coverage_of(self, session_id: int, items: list | None = None) -> dict:
         """事实覆盖率（结构性，不看 observed 文字）。
@@ -1065,14 +1083,6 @@ class SessionDB:
             "labels": labels,
         }
 
-    def set_session_stage(self, session_id: int, stage: str) -> None:
-        """设置会话阶段：execute（执行段）/ judge（判定段）。"""
-        if stage not in ("execute", "judge"):
-            raise ValueError(f"invalid stage: {stage!r}")
-        conn = self._conn()
-        conn.execute("UPDATE sessions SET stage=? WHERE id=?", (stage, session_id))
-        conn.commit()
-
     def get_session_stage(self, session_id: int) -> str:
         """读会话阶段；未知会话/老库/空值一律按 execute。"""
         try:
@@ -1082,50 +1092,35 @@ class SessionDB:
             return "execute"
         return ((r["stage"] if r else None) or "execute")
 
-    def record_verdict(self, session_id: int, finding_id: int | None,
+    def _write_verdict(self, conn, session_id: int, *, finding_id: int | None,
                        expect_id: int, status: str, expect: str, expect_label: str,
-                       actual: str, note: str, source: str) -> int:
-        """判定段提交的逐条结论落库（B-3）：**按条 upsert finding**。
+                       actual: str, note: str) -> None:
+        """在调用方事务里按条 upsert 判官结论（`finish_session` 专用，不自行提交）。
 
-        读-改-写放在同一个 `BEGIN IMMEDIATE` 事务里：并发两次 `finish --judge`
-        不会各插一条、各写一遍终态（先拿到写锁的那次成功，后到的看到终态/新行）。
-        有 `finding_id`（本轮该预期已有 finding，`_draft_of` 记的）→ UPDATE 这一行；
-        没有 → INSERT 新行（旧 `add_finding` 每次都插入，重判一次多一行）。
-        `verdict_source` 由调用方给（judge / auto / ...）；不在这里盖章。
-        `expect` 为空时保留原文本（UPDATE 不改 expect 文本）。返回 finding id。
+        有 `finding_id`（本轮该预期已有草稿）→ UPDATE 这一行；没有 → INSERT。
+        `expect` 为空时保留原文本。
         """
         if status not in STATUSES:
             raise ValueError(f"Invalid finding status: {status}")
         if not (actual or "").strip():
             raise ValueError("Finding actual observation/reason is required")
-        conn = self._conn()
-        conn.execute("BEGIN IMMEDIATE")
-        try:
-            if finding_id is not None:
-                cur = conn.execute(
-                    "UPDATE findings SET status=?, actual=?, note=?, verdict_source=?,"
-                    " expect_id=?, expect_label=CASE WHEN ?!='' THEN ? ELSE expect_label END,"
-                    " expect=CASE WHEN ?!='' THEN ? ELSE expect END"
-                    " WHERE id=? AND session_id=?",
-                    (status, actual, note, source, int(expect_id),
-                     expect or "", expect or "", expect or "", expect or "",
-                     finding_id, session_id))
-                if cur.rowcount != 1:
-                    raise ValueError("Finding %s not in session %s" % (finding_id, session_id))
-                fid = finding_id
-            else:
-                cur = conn.execute(
-                    "INSERT INTO findings (session_id, status, expect, expect_id,"
-                    " expect_label, actual, note, created_at, verdict_source)"
-                    " VALUES (?,?,?,?,?,?,?,?,?)",
-                    (session_id, status, expect or "", int(expect_id),
-                     expect_label or "", actual, note, self._now(), source))
-                fid = cur.lastrowid
-            conn.commit()
-            return fid
-        except Exception:
-            conn.rollback()
-            raise
+        if finding_id is not None:
+            cur = conn.execute(
+                "UPDATE findings SET status=?, actual=?, note=?,"
+                " expect_id=?, expect_label=CASE WHEN ?!='' THEN ? ELSE expect_label END,"
+                " expect=CASE WHEN ?!='' THEN ? ELSE expect END"
+                " WHERE id=? AND session_id=?",
+                (status, actual, note, int(expect_id),
+                 expect_label or "", expect_label or "", expect or "", expect or "",
+                 finding_id, session_id))
+            if cur.rowcount != 1:
+                raise ValueError("Finding %s not in session %s" % (finding_id, session_id))
+        else:
+            conn.execute(
+                "INSERT INTO findings (session_id, status, expect, expect_id,"
+                " expect_label, actual, note, created_at) VALUES (?,?,?,?,?,?,?,?)",
+                (session_id, status, expect or "", int(expect_id),
+                 expect_label or "", actual, note, self._now()))
 
     def mark_findings_verdict_source(self, session_id: int, source: str) -> int:
         """把该会话全部 finding 的 verdict_source 统一改写（判定段定案 → judge）。
@@ -1456,12 +1451,13 @@ class SessionDB:
             return []
 
     def set_session_status(self, session_id: int, status: str) -> bool:
-        """中间态切换（现在只剩 running）。结论态必须走 finish_session。"""
+        """重开会话（现在只剩 running），一定回到执行段。结论态必须走 finish_session。"""
         if status not in INTERIM:
             return False
         try:
-            self._conn().execute("UPDATE sessions SET status=? WHERE id=?",
-                                 (status, session_id))
+            self._conn().execute(
+                "UPDATE sessions SET status=?, stage='execute', facts_sealed=0,"
+                " facts_sealed_at=NULL WHERE id=?", (status, session_id))
             self._conn().commit()
             return True
         except sqlite3.Error:

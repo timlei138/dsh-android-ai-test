@@ -260,7 +260,7 @@
               任何派发都算一个执行者 —— 含 `--diag` 核查会话：核查一样占设备锁、一样占队列，不是能挂在后台的旁路。
               工具层会硬拦（按 serial 分锁 + 会话 fail-closed），但**别拿它试**——撞锁的一方空手而归，半条用例就废了，这条仍靠你守。
               
-              一条一派之后，这条约束**天然就是队列本身**。**派发前唯一的准入动作是 `session.py doctor --serial <SN>`**：
+              一条一派之后，这条约束**天然就是队列本身**。**派发前设备侧唯一要做的是 `session.py doctor --serial <SN>`**（用例准入另按上面的 `android-case-check`）：
               见「⛔ 不可派发」就一条都不派；doctor 给 ✅、且上一条的完成通知已经回来，才派下一条，派完立刻结束回合。
               通知有三种形态 —— `finished` / `was stopped before it finished` / `failed before it finished`，
               任一回来都算这条结束了。别因为「好像卡住了 / 忘了派没派」重派 —— 先找回 id 和它的通知。
@@ -336,7 +336,8 @@
               绕过保护 —— 不带句柄的调用落的是机器级指针，证据可能写进别人的会话目录。
               **`finish` 就是这条用例的终点：收尾之后一条设备调用都不许再发**（含"顺手补一张最终截图" ——
               那一刻会话已结束，补拍的帧会无家可归。要留最终状态，就在 finish **之前**那一帧拍）。
-              一条一会话：start → 跑这条 → check 逐条勾 → finish，再回来交结论；不要中途换会话。
+              一条一会话：start → 跑这条 → facts 落卡 → check 逐条勾 → finish（判 PASS 时还要按返回的 prompt
+                          做 finish --judge 落终态），再回来交结论；不要中途换会话。
               
               设备状态按用例的「预置条件」准备，没写就不动。
               如果这条是卸载 / 恢复预装 / 换主题换图标类：收尾做一次环境自检
@@ -659,7 +660,7 @@
                             1. **执行段**：动设备 → 每条预期 `facts --expect-id N --point … --observed …` 落一张事实卡
                                （真没验到就 `--missing`）→ `facts --list` 看覆盖 → `check` 勾草稿 → `finish --status PASS`
                                封包进判定段（FAIL / BLOCKED 照旧直接落终态）。
-                            2. **判定段**：**只读**，按 `finish --status PASS` 返回的 `prompt` 逐条判定 → `finish --judge --verdicts '<逐条JSON>' --status PASS|FAIL|BLOCKED`（或 `--verdict-file <路径>`）落终态。
+                            2. **判定段**：**只读**，按 `finish --status PASS` 返回的 `prompt` 逐条判定 → `finish --judge --verdict-file <路径> --status PASS|FAIL|BLOCKED`（JSON 先写进文件，写法见封包返回的 `prompt`）落终态。
                                这期间 `act` / `check` / `facts` 写操作会被拒；不带 `--judge` 的 finish 一律拒收（没有再自动收尾的旁路）；`--verdicts` 校验不过 rc=3 拒收、判定段保持，返回 `need_evidence`。
                                缺口或要重测 → `finish --back` 解封回执行段补卡（每会话最多 5 次），再 `finish --status PASS` 重新封包、重新判。
                                （规则全文只在 prompt，这里不重复。）
@@ -746,7 +747,7 @@
                             四档结论（PASS / FAIL / BLOCKED / ERROR 的准确口径）与容易混的四种情形
                             **以 SKILL.md「Session 判定规则」节为准**（先读它再下结论）。
 
-                            两段式下终态由**判定段**写：`finish --judge --verdicts '<逐条JSON>' --status PASS|FAIL|BLOCKED`。
+                            两段式下终态由**判定段**写：`finish --judge --verdict-file <路径> --status PASS|FAIL|BLOCKED`。
                             怎么判（三类判据 / 逐条 JSON 结构 / 引用格式）以 `finish --status PASS` 返回的 `prompt` 为准，这里不另写一份。
                             不带 `--judge` 的 finish 一律拒收；缺口/要重测只能 `finish --back` 回执行段补卡后再封包。
                             
@@ -821,7 +822,7 @@
                             <py> <tools>/session.py check --handle <N:owner_token> --status PASS --expect-id 1 --actual "<当帧看到什么>"
                             <py> <tools>/session.py finish --handle <N:owner_token> --status PASS --summary "<结论 + 设备当前停留状态>"
                             # 旧流程到此落终态；两段式（有清单）上面这句只是封包进判定段，
-                            # 还要再按返回的 prompt 走：<py> <tools>/session.py finish --judge --verdicts "<逐条JSON>" --status PASS|FAIL|BLOCKED
+                            # 还要再按返回的 prompt 走：<py> <tools>/session.py finish --handle <N:owner_token> --judge --verdict-file <路径> --status PASS|FAIL|BLOCKED
                             ```
 
                             - 写文件按 shell：`bash` / `zsh` 用 `cat > <tmp>/case.txt <<'EOF'`；`powershell` 用 `Set-Content ... -Encoding utf8`
