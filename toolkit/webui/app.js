@@ -71,6 +71,11 @@ const statusChip = s => s ? `<span class="chip ${esc(s)}">${esc(s)}</span>` : ""
 const reversalChip = s => (s && s.status === "PASS" && s.reversal_from)
   ? `<span class="chip REVERSAL" title="上次 ${esc(s.reversal_from)} —— 已自检并写明原因">⚠ 反转</span>`
   : "";
+// 核查标记：这条记录被 `--diag` 核查会话复核过（标题「核查 #<本会话号>」）。只是旁证，不改结论。
+const reviewCount = s => (s && (s.reviews_n ?? (s.reviews || []).length)) || 0;
+const reviewChip = s => reviewCount(s)
+  ? `<span class="chip REVIEW" title="被核查过 ${reviewCount(s)} 次，点进详情看核查结论（不改变本条结论）">已核查</span>`
+  : "";
 // 会话级异常标注（sessions.anomalies，finish 落库时由 tools/session.py _compute_anomalies
 // 聚合）。结论四档不动，这层只是过程红旗；前端只展示、不自算。
 const ANOM_LABEL = { crash: "跑中崩溃", verdict_flip: "结论翻转", ack_override: "人工放行闸门",
@@ -617,7 +622,7 @@ async function viewSessions() {
               ${hasAnom(s) ? `<span class="c-dot">·</span>${anomCell(s)}` : ""}
             </div>
           </div>
-          <span class="c-status">${statusChip(s.status)} ${reversalChip(s)}</span>
+          <span class="c-status">${statusChip(s.status)} ${reversalChip(s)} ${reviewChip(s)}</span>
           <span class="c-sn${s.device ? "" : " muted"}" title="${s.device ? `设备 SN：${esc(s.device)}` : "该记录未记录设备 SN"}">${s.device ? esc(s.device) : "—"}</span>
           <span class="c-start">${esc(fmtTime(s.started_at))}</span>
           <span class="c-act">
@@ -1387,7 +1392,7 @@ async function viewSession(id) {
     </nav>
     <div class="detail-head">
       <div class="detail-title">
-        <h1>${esc(s.title || `会话 #${s.id}`)} ${statusChip(s.status)} ${reversalChip(s)} ${anomChip(s)}</h1>
+        <h1>${esc(s.title || `会话 #${s.id}`)} ${statusChip(s.status)} ${reversalChip(s)} ${anomChip(s)} ${reviewChip(s)}</h1>
         <div class="session-playback-actions">
           <button class="ghost" data-replay="${s.id}" ${hasEv ? "" : "disabled"}
             title="${hasEv ? "回放本次执行的轨迹（截图串播）" : "该记录没有可用的截图，无法回放"}">轨迹回放</button>
@@ -1422,6 +1427,18 @@ async function viewSession(id) {
           ? notes.map(n => `<div class="small">${esc(n)}</div>`).join("")
           : `<div class="small">（finding 里没找到翻转自检说明，请核对这条 PASS 是否可靠）</div>`}
         ${s.app_version ? `<div class="small">本轮应用版本：${esc(s.app_version)}</div>` : ""}
+      </div>`;
+    })()}
+    ${(() => {
+      const rv = s.reviews || [];
+      if (!rv.length) return "";
+      return `<div class="review-box">
+        <b>核查记录（只作旁证，不改变本条结论）</b>
+        ${rv.map(r => `<div class="review-item">
+          ${statusChip(r.status)} <a href="#" data-review="${esc(r.id)}">#${esc(r.id)} ${esc(r.title || "")}</a>
+          <div class="small">${csBreak(r.summary || (r.status === "running" ? "核查中…" : "未写结论"))}</div>
+          <div class="small"><a href="#" data-review="${esc(r.id)}">查看核查会话 #${esc(r.id)} 的证据与时间线 →</a></div>
+        </div>`).join("")}
       </div>`;
     })()}
     ${(() => {
@@ -1474,6 +1491,10 @@ async function viewSession(id) {
       }).join("") || "<span class='muted'>无事件</span>"}
     </div>`;
   $(".back", main).addEventListener("click", viewSessions);
+  $$("[data-review]", main).forEach(a => a.addEventListener("click", ev => {
+    ev.preventDefault();
+    viewSession(a.dataset.review);
+  }));
   $(".to-top", main).addEventListener("click", () => {
     killJumpCtl();   // 证据跳转的校正循环还在跑的话，会把页面又拽回去
     main.scrollTo({ top: 0 });

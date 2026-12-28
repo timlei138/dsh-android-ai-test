@@ -893,6 +893,115 @@ def case_expectations(case_md_text: str | None, *, strict: bool = False) -> list
         return []
 
 
+# ── 具体值闸门（2026-12-28）────────────────────────────────────────────────
+# 执行者既看结果又下结论，看到 1～20 时会把「1～24 周，根据课程表周数」自己理解成
+# 「自适应」然后判 PASS —— 文档规则管不住这种圆话。所以把预期里写死的具体值
+# （范围、数量、上下限、引号文案）提取出来，check 判 PASS 时必须逐个报实测值，
+# 由工具比对：对不上 / 没报 → 不收 PASS。提取宁可漏、不可乱：只认下面四种写法。
+_LIT_FW = str.maketrans("０１２３４５６７８９", "0123456789")
+_LIT_SEP = r"~〜～\-－—–至"
+_LIT_RANGE_RE = re.compile(
+    r"(?<![\d:：./\-])(\d{1,4})\s*[" + _LIT_SEP + r"]\s*(\d{1,4})(?![\d:：./\-])")
+_LIT_COUNT_RE = re.compile(r"(?<![\d第:：./\-，,、])(\d{1,4})\s*(个|种|项)")
+_LIT_BOUND_RE = re.compile(
+    r"(最多|最少|至多|至少|不超过|不少于)\s*(?:可选|可|能|为|是)?\s*(\d{1,4})")
+# 用例里中文引号常写反（”删除“），所以左右引号一视同仁；内容不跨引号、不跨行。
+_LIT_QUOTE_RE = re.compile(r"[「『“”\"]([^「」『』“”\"\n]{1,30})[」』“”\"]")
+# `toast提示：请选择上课周数` 这类冒号后的提示文案（即使没加引号也是写死的文案）。
+_LIT_TIP_RE = re.compile(
+    r"(?:toast|Toast|TOAST|提示)\s*(?:文字|文案)?\s*(?:为|是|[：:])\s*"
+    r"([^\s，,。；;、\"“”「」『』]{2,30})")
+# 列举项：`全部、单选、双选` / `全部 / 单周 / 双周`。路径式 `storage/tmp` 不算。
+_LIT_ITEM = r"[^\s、/／，,。；;：:（）()\[\]「」『』“”\"\-—~〜～]{1,12}"
+_LIT_ENUM_RE = re.compile(_LIT_ITEM + r"(?:\s*(?:、|/|／)\s*" + _LIT_ITEM + r")+")
+
+
+def _lit_text(s: str) -> str:
+    s = _norm_expect((s or "").translate(_LIT_FW))
+    return s.strip("「」『』\"'")
+
+
+def _lit_key(s: str) -> str:
+    s = re.sub(r"\s+", "", (s or "").translate(_LIT_FW))
+    s = re.sub("[" + _LIT_SEP + "]", "~", s)
+    s = re.sub(r"[、/／]", "/", s)
+    return s.strip("「」『』“”\"'‘’")
+
+
+def expect_literals(text: str | None) -> list[dict]:
+    """预期原文里写死的具体值：`[{kind, raw, value}]`，按 范围 / 上下限 / 数量 / 引号文案。
+
+    raw 是给执行者看、也是 `--fact` 用的键（如 `1~24`、`3个`、`最多24`、`确定`）。
+    """
+    t = (text or "").translate(_LIT_FW)
+    out: list[dict] = []
+    seen: set = set()
+
+    def add(kind, raw, value):
+        if (kind, str(value)) in seen:
+            return
+        seen.add((kind, str(value)))
+        out.append({"kind": kind, "raw": raw, "value": value})
+
+    for m in _LIT_RANGE_RE.finditer(t):
+        a, b = int(m.group(1)), int(m.group(2))
+        if a < b:
+            add("range", f"{a}~{b}", [a, b])
+    for m in _LIT_BOUND_RE.finditer(t):
+        add("bound", f"{m.group(1)}{m.group(2)}", int(m.group(2)))
+    for m in _LIT_COUNT_RE.finditer(t):
+        add("count", f"{m.group(1)}{m.group(2)}", int(m.group(1)))
+    for m in _LIT_QUOTE_RE.finditer(t):
+        q = m.group(1).strip()
+        if q:
+            add("text", q, _lit_text(q))
+    for m in _LIT_TIP_RE.finditer(t):
+        q = m.group(1).strip()
+        if q:
+            add("text", q, _lit_text(q))
+    for m in _LIT_ENUM_RE.finditer(t):
+        raw = m.group(0).strip()
+        items = [x.strip() for x in re.split(r"\s*[、/／]\s*", raw) if x.strip()]
+        if len(items) < 2:
+            continue
+        # `storage/tmp`（含 `文件在storage/tmp下`）这种无空格、数字/字母夹斜杠的是路径/比例，不当列举项。
+        if ("/" in raw or "／" in raw) and "、" not in raw \
+                and not re.search(r"\s[/／]\s", raw) \
+                and re.search(r"[A-Za-z0-9_][/／][A-Za-z0-9_]", raw):
+            continue
+        add("list", "/".join(items), items)
+    return out
+
+
+def literal_matches(lit: dict, observed: str | None) -> bool:
+    """实测值和预期写的具体值对不对得上。只比值，不做语义解释。"""
+    o = (observed or "").translate(_LIT_FW)
+    if lit["kind"] == "text":
+        return bool(lit["value"]) and lit["value"] in _lit_text(o)
+    if lit["kind"] == "list":
+        o_norm = _lit_text(o)
+        return bool(lit["value"]) and all(str(x) in o_norm for x in lit["value"])
+    if lit["kind"] == "range":
+        m = re.search(r"(\d{1,4})\s*[" + _LIT_SEP + r"到]\s*(\d{1,4})", o)
+        return bool(m) and [int(m.group(1)), int(m.group(2))] == list(lit["value"])
+    nums = re.findall(r"\d{1,4}", o)
+    return bool(nums) and int(nums[0]) == lit["value"]
+
+
+def parse_facts(raw: list[str] | None) -> list[tuple[str, str]]:
+    """`--fact "<具体值>=<实测值>"` → [(具体值, 实测值)]。格式不对抛 ValueError。"""
+    out = []
+    for item in raw or []:
+        text = str(item).replace("＝", "=")
+        if "=" not in text:
+            raise ValueError(f"--fact「{item}」格式不对：要写成 \"<具体值>=<实测值>\"，如 \"1~24=1~20\"")
+        key, _, val = text.partition("=")
+        if not key.strip() or not val.strip():
+            raise ValueError(f"--fact「{item}」的具体值或实测值是空的")
+        out.append((key.strip(), val.strip()))
+    return out
+
+
 # 「步骤2 …」「第 3 条 …」是**操作步骤**的编号，和预期编号是两套体系，只能剥不能认。
 # （实测：1391 条已填 expect_id 的 finding 里，156 条 = 11.2% 是「步骤N…」被误当成预期N，
 #   例如「步骤3（前置差异，非预期条目）」被填成 expect_id=3，混进真正的预期3 里。）

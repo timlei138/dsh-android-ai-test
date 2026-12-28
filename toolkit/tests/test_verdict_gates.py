@@ -119,7 +119,8 @@ def _():
         fx.frame(sid)
         r = _cli(fx, sid, "check", "--id", str(sid), "--expect-id", "1",
                  "--status", "PASS",
-                 "--actual", "全页未出现「清除该课表信息」，实际文案是「删除课程表」")
+                 "--actual", "全页未出现「清除该课表信息」，实际文案是「删除课程表」",
+                 "--fact", "清除该课表信息=清除该课表信息")
         assert r.returncode == 0, \
             f"语义闸已删，不应再拦：{r.stdout[:300]} {r.stderr[:300]}"
         rows = fx.db.findings_of(sid)
@@ -132,7 +133,8 @@ def _():
         sid = fx.session(TEXT)
         fx.frame(sid)
         r = _cli(fx, sid, "check", "--id", str(sid), "--expect-id", "2",
-                 "--status", "PASS", "--actual", "页面未出现「广告」弹窗")
+                 "--status", "PASS", "--actual", "页面未出现「广告」弹窗",
+                 "--fact", "广告=广告")
         assert r.returncode == 0, f"{r.stdout[:300]} {r.stderr[:300]}"
 
 
@@ -143,7 +145,8 @@ def _():
         sid = fx.session(TEXT)
         fx.frame(sid)
         r1 = _cli(fx, sid, "check", "--id", str(sid), "--expect-id", "1",
-                  "--status", "PASS", "--actual", "入口存在，文案一致")
+                  "--status", "PASS", "--actual", "入口存在，文案一致",
+                  "--fact", "清除该课表信息=清除该课表信息")
         assert r1.returncode == 0, r1.stdout[:300] + r1.stderr[:300]
         r2 = _cli(fx, sid, "check", "--id", str(sid), "--expect-id", "2",
                   "--status", "PASS", "--actual", "无广告")

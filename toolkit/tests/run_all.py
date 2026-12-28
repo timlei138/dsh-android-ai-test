@@ -51,6 +51,7 @@ MODULES = [
     "test_install_layout.py",
     "test_knowledge_hint.py",
     "test_knowledge_keys_db.py",
+    "test_literal_gate.py",
     "test_multi_stage_swipe.py",
     "test_perm_resolve.py",
     "test_perm_tool_guard.py",

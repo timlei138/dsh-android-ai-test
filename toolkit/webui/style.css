@@ -524,6 +524,17 @@ select:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px var(--
   color: var(--warn); font-size: 13px;
 }
 .reversal-box b { display: block; margin-bottom: 6px; font-weight: 600; }
+.chip.REVIEW { background: var(--accent-soft); color: var(--accent); }
+.review-box {
+  margin: 12px 0; padding: 12px 16px; border-radius: 10px; font-size: 13px;
+  background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.review-box > b { display: block; margin-bottom: 6px; font-weight: 600; color: var(--accent); }
+.review-item { padding: 6px 0; border-top: 1px dashed color-mix(in srgb, var(--accent) 25%, transparent); }
+.review-item:first-of-type { border-top: 0; }
+.review-item a { color: var(--accent); font-weight: 600; text-decoration: none; }
+.review-item a:hover { text-decoration: underline; }
+.review-item .small { color: var(--text); margin-top: 2px; }
 .reversal-box .small { color: var(--text); font-size: 12.5px; margin-top: 4px; }
 
 /* 时间线 */

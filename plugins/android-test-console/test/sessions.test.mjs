@@ -470,3 +470,34 @@ test("T3 录屏旗标：轻量/严格探测、目录 mtime 缓存失效、非法
     rmrf(root);
   }
 });
+
+test("核查挂回原记录：列表 reviews_n、详情 reviews（标题「核查 #N」的 diag 会话）", async () => {
+  const root = tmpDir();
+  try {
+    const dirs = makeTarget(root);
+    seed(dirs);
+    const db = new DatabaseSync(dirs.db);
+    const ins = db.prepare(
+      "INSERT INTO sessions(run_id,title,package,status,kind,summary,started_at) VALUES(?,?,?,?,?,?,?)",
+    );
+    ins.run("run-r1", "核查 #2：周数置灰条件", "com.zui.calendar", "PASS", "diag", "同格建课时 1/3/5 置灰", "2026-12-23T08:00:00");
+    ins.run("run-r2", "核查 #20：别的会话", "com.zui.calendar", "PASS", "diag", "", "2026-12-23T09:00:00");
+    ins.run("run-r3", "核查 #2：但不是 diag", "com.zui.calendar", "PASS", "test", "", "2026-12-23T10:00:00");
+    db.close();
+    const srv = await startServer(dirs);
+    try {
+      const list = await getJson(srv.url("/android-test/api/sessions"));
+      const s2 = list.json.sessions.find((s) => s.id === 2);
+      assert.equal(s2.reviews_n, 1, "只认 diag 且标题以「核查 #2」开头的");
+      assert.equal(list.json.sessions.find((s) => s.id === 1).reviews_n, 0);
+      const d = await getJson(srv.url("/android-test/api/sessions/2"));
+      assert.equal(d.json.reviews.length, 1);
+      assert.equal(d.json.reviews[0].title, "核查 #2：周数置灰条件");
+      assert.equal(d.json.reviews[0].summary, "同格建课时 1/3/5 置灰");
+    } finally {
+      await srv.close();
+    }
+  } finally {
+    rmrf(root);
+  }
+});

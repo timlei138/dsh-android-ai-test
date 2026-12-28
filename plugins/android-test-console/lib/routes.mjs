@@ -190,7 +190,11 @@ export async function dispatch(req, res, dirs, options = {}) {
         size,
       });
       // 只对当前页做「轻量」录屏探测（纯文件判断）
-      for (const s of items) s.has_video = sessions.runHasVideo(dirs, s.run_id, true);
+      const reviews = sessions.reviewsIndexFor(dirs);
+      for (const s of items) {
+        s.has_video = sessions.runHasVideo(dirs, s.run_id, true);
+        s.reviews_n = (reviews.get(Number(s.local_id ?? s.id)) || []).length;
+      }
       return sendJson(res, 200, {
         sessions: items,
         total,

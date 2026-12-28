@@ -1765,6 +1765,22 @@ class SessionDB:
             out.append(finding)
         return out
 
+    def reviews_index(self) -> dict[int, list[dict]]:
+        """核查会话按原会话号归组：`{原会话号: [核查会话, …]}`。
+
+        核查会话是 `--diag`，标题固定以「核查 #<原会话号>」开头（persona 的话术模板写死），
+        WebUI 详情页、`session.py report` 靠它把核查结论挂回原记录。不改表结构。
+        """
+        rows = self._conn().execute(
+            "SELECT id, title, status, started_at, finished_at, summary FROM sessions"
+            " WHERE kind='diag' AND title LIKE '核查%' ORDER BY id").fetchall()
+        out: dict[int, list[dict]] = {}
+        for r in rows:
+            m = re.match(r"^\s*核查\s*#\s*(\d+)(?!\d)", r["title"] or "")
+            if m:
+                out.setdefault(int(m.group(1)), []).append(dict(r))
+        return out
+
     def get_session_device(self, session_id: int) -> str | None:
         """只取会话绑定的 device（多设备 serial 解析的高频路径，别用 get_session 拖事件）。"""
         try:

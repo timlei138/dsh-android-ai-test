@@ -18,7 +18,8 @@ import secrets
 import sys
 from pathlib import Path
 
-from common import (ExpectationParseError, case_expectations, emit, find_case_file_by_ref,
+from common import (ExpectationParseError, _lit_key, case_expectations, emit, expect_literals,
+                    find_case_file_by_ref, literal_matches, parse_facts,
                     knowledge_hint, knowledge_hint_key, match_expect_id, resolve_case_stem,
                     steps_hint)
 import sqlite3
@@ -402,6 +403,7 @@ def _checklist(db, session_id: int) -> list[dict]:
     for exp in exps:
         finding = hits.get(exp["id"]) or {}
         out.append({"id": exp["id"], "label": exp["label"], "text": exp["text"],
+                    "literals": [lit["raw"] for lit in expect_literals(exp["text"])],
                     "status": finding.get("status"),
                     "finding_id": finding.get("id"),
                     "actual": finding.get("actual") or ""})
@@ -1217,6 +1219,10 @@ def main() -> None:
     # "进入即应显示"的假 PASS。
     s = sub.add_parser("check", help="勾一条预期：证据自动绑当下这一帧")
     s.add_argument("--status", required=True, choices=STATUSES)
+    s.add_argument("--fact", action="append", default=[],
+                   help="预期里的具体值与实测值，写成 \"<具体值>=<实测值>\"，可重复。"
+                        "具体值见 expect_items 每条的 literals；判 PASS 时每个都要报，"
+                        "工具逐个比对，有一个对不上或没报就不收 PASS")
     s.add_argument("--expect-id", type=int, default=None, dest="expect_id",
                    help="清单里第几条预期（1 起，清单见 start 返回的 expect_items）")
     s.add_argument("--expect", default="",
@@ -1704,7 +1710,8 @@ def main() -> None:
                 _items = _checklist(db, sid)
                 if _items:
                     out["expect_items"] = [
-                        {"id": it["id"], "label": it["label"], "text": it["text"]}
+                        {"id": it["id"], "label": it["label"], "text": it["text"],
+                         **({"literals": it["literals"]} if it["literals"] else {})}
                         for it in _items
                     ]
             except Exception as e:  # noqa: BLE001
@@ -1835,6 +1842,40 @@ def main() -> None:
                        f"：{( _rev_pf.get('actual') or '')[:120]}"
                        f"；本次判 PASS 的理由：{_why}")
             _note = f"{_note}；{_marker}" if _note.strip() else _marker
+        # ★ 具体值闸门：预期里写死的值要逐个报实测值，工具比对，对不上不收 PASS。
+        _lits = expect_literals(target["text"])
+        try:
+            _facts = parse_facts(args.fact)
+        except ValueError as error:
+            raise SystemExit(str(error))
+        _lmap = {_lit_key(lit["raw"]): lit for lit in _lits}
+        _given: dict[str, str] = {}
+        for _k, _v in _facts:
+            if _lit_key(_k) not in _lmap:
+                raise SystemExit(
+                    f"--fact「{_k}」不是第 {target['label']} 条预期里的具体值。\n"
+                    f"  这条要实测的具体值：{'、'.join(l['raw'] for l in _lits) or '（没有）'}")
+            _given[_lit_key(_k)] = _v
+        _rows, _bad = [], []
+        for lit in _lits:
+            _v = _given.get(_lit_key(lit["raw"]))
+            if _v is None:
+                _rows.append(f"{lit['raw']}：没报实测值")
+                _bad.append(_rows[-1])
+            elif literal_matches(lit, _v):
+                _rows.append(f"{lit['raw']}={_v}（符合）")
+            else:
+                _rows.append(f"预期写的是 {lit['raw']}，实测是 {_v}（不符）")
+                _bad.append(_rows[-1])
+        if args.status == "PASS" and _bad:
+            raise SystemExit(
+                f"第 {target['label']} 条预期里的具体值没有全部对上，不能判 PASS：\n  "
+                + "\n  ".join(_bad)
+                + "\n  每个具体值都用 --fact \"<具体值>=<实测值>\" 报你亲眼看到的值（可重复）。\n"
+                  "  对不上就判 FAIL；没机会验到就判 BLOCKED。不许用自己的理解把差异说通。")
+        if _facts:
+            _mark = "【具体值】" + "；".join(_rows)
+            _note = f"{_note}；{_mark}" if _note.strip() else _mark
         _expect_text = f"预期{target['label']} {target['text']}".strip()
         _actual_text = maybe_file(args.actual)
         fid = db.add_finding(sid, args.status, _expect_text,
@@ -2679,6 +2720,8 @@ def main() -> None:
     elif args.cmd == "report":
         from datetime import datetime as _dt
 
+        _rv_idx = db.reviews_index()
+
         def _one(sid: int) -> dict:
             row = db.get_session(sid) or {}
             fs = db.findings_of(sid)
@@ -2696,7 +2739,11 @@ def main() -> None:
                     "fail": sum(1 for r in rows if r["status"] == "FAIL"),
                     "blocked": sum(1 for r in rows if r["status"] == "BLOCKED"),
                     "pass": sum(1 for r in rows if r["status"] == "PASS"),
-                    "findings": rows}
+                    "findings": rows,
+                    # 核查只作旁证：原结论不改，汇总时把核查结论并排给出
+                    "reviews": [{"session_id": r["id"], "title": r["title"],
+                                 "status": r["status"], "summary": r.get("summary") or ""}
+                                for r in _rv_idx.get(sid, [])]}
 
         if args.id is not None:
             out = {"as_of": _dt.now().isoformat(timespec="seconds"),

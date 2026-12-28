@@ -393,6 +393,23 @@ def _session_match(s: dict, q: str) -> bool:
     return q in str(s.get("title") or "").lower()
 
 
+def _reviews_index() -> dict:
+    """核查会话按原会话号归组（db.reviews_index）。库打不开 / 老库 → 空。"""
+    db = _open_db()
+    if db is None:
+        return {}
+    try:
+        return db.reviews_index()
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _review_view(r: dict) -> dict:
+    return {"id": r.get("id"), "title": r.get("title"), "status": r.get("status"),
+            "started_at": r.get("started_at"), "finished_at": r.get("finished_at"),
+            "summary": (r.get("summary") or "")[:600]}
+
+
 def session_detail(sid: str, include_events: bool = True) -> dict | None:
     """取单个会话详情（含 events / findings）。sid 可以是复合 id 或纯数字。"""
     _rid, local_id = _split_sid(sid)
@@ -413,6 +430,7 @@ def session_detail(sid: str, include_events: bool = True) -> dict | None:
     s["run_id"] = s.get("run_id") or _rid or ""
     s["stale_run_id"] = run_dir_missing(s.get("run_id"))
     s["has_video"] = _run_has_video(s.get("run_id"))
+    s["reviews"] = [_review_view(r) for r in _reviews_index().get(local_id, [])]
     return s
 
 
@@ -1212,8 +1230,10 @@ class Handler(BaseHTTPRequestHandler):
                 page=page, size=size)
             # 只对当前页做「轻量」录屏探测（纯文件判断，不 spawn ffprobe；
             # 旧链接不带 size 时=全量轻量，同旧行为但便宜得多）。详情页仍走严格校验。
+            _rv = _reviews_index()
             for s in items:
                 s["has_video"] = _run_has_video(s.get("run_id"), light=True)
+                s["reviews_n"] = len(_rv.get(s.get("local_id") or s.get("id"), []))
             return self._json({"sessions": items,
                                "total": total, "page": page, "size": size, "pages": pages,
                                "stats": session_stats_all(),

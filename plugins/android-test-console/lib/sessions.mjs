@@ -282,6 +282,32 @@ export function sessionsPage(dirs, opts = {}) {
 // ── 详情 ─────────────────────────────────────────────────────────────
 
 /** 单个会话详情（含 events / findings / event_ids / event_refs），与 webui.py session_detail 一致。 */
+/**
+ * 核查会话按原会话号归组（与 db.py reviews_index 一致）：
+ * `--diag` 会话、标题以「核查 #<原会话号>」开头。返回 Map<原会话号, 核查会话[]>。
+ */
+export function reviewsIndex(db) {
+  const rows = queryAll(
+    db,
+    "SELECT id, title, status, started_at, finished_at, summary FROM sessions" +
+      " WHERE kind='diag' AND title LIKE '核查%' ORDER BY id",
+  );
+  const out = new Map();
+  for (const r of rows) {
+    const m = /^\s*核查\s*#\s*(\d+)(?!\d)/.exec(r.title || "");
+    if (!m) continue;
+    const key = Number(m[1]);
+    if (!out.has(key)) out.set(key, []);
+    out.get(key).push({ ...r, summary: String(r.summary || "").slice(0, 600) });
+  }
+  return out;
+}
+
+/** 列表页用：库打不开时返回空 Map。 */
+export function reviewsIndexFor(dirs) {
+  return withReadDb(dirs, (db) => reviewsIndex(db), new Map());
+}
+
 export function sessionDetail(dirs, sid, _includeEvents = true) {
   const [rid, localId] = splitSid(sid);
   if (localId === null || localId === undefined) return null;
@@ -330,6 +356,7 @@ export function sessionDetail(dirs, sid, _includeEvents = true) {
       s.run_id = s.run_id || rid || "";
       s.stale_run_id = runDirMissing(dirs, s.run_id);
       s.has_video = runHasVideo(dirs, s.run_id, false);
+      s.reviews = reviewsIndex(db).get(Number(localId)) || [];
       return s;
     },
     null,
