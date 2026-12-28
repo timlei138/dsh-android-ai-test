@@ -301,4 +301,17 @@ def require_active_session(tool: str, db=None,
             f"拒绝执行 {tool}。\n"
             "  指针泄漏（finish 中途失败）或会话已被收尾 —— "
             "session.py doctor 看现场，reap/abandon 清理后重开。")
+    # 带属主校验的会话：必须带 handle（与 common.guard_terminated 同一条规则）
+    if os.environ.get("ANDROID_TEST_SESSION_ID") is None:
+        try:
+            orow = dbase._conn().execute(
+                "SELECT owner_token FROM sessions WHERE id=?", (sid,)).fetchone()
+            owner = orow["owner_token"] if orow else None
+        except Exception:  # noqa: BLE001  老库没有 owner_token 列
+            owner = None
+        if owner:
+            log_rejection(tool, f"session #{sid} requires handle")
+            raise SessionRequiredError(
+                f"会话 #{sid} 开了属主校验：设备操作必须带 handle（start 返回的 "
+                f"sid:owner_token），拒绝执行 {tool}。")
     return sid

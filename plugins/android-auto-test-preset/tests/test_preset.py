@@ -22,7 +22,7 @@ preset 的配置错误**不会"少个工具"，而是整个 preset 加载不出�
      环境变量 > npm root -g；找不到则第 1/2 段 SKIP，不算失败）
   3. 每个插件的 Config schema 里**必填**的字段都给了
   4. agentPreset / allowedAgentPresets 引用的 id 在本文件里存在
-  5. 几个关键能力开关（executor 有 bash 无 subagent；双方 write/edit 关）
+  5. 几个关键能力开关（executor 有 bash 无 subagent；executor write/edit 关；tester 只开 write（保存用例））
 """
 import io
 import os
@@ -196,7 +196,7 @@ e = ids_of("android-executor")
 
 ck("tester 有 bash", "tool-bash" in t)
 ck("tester 有 subagent", "tool-subagent" in t)
-ck("tester write 关闭", cfg_of("android-tester", "tool-fs").get("write") is False)
+ck("tester write 打开（只用于用户要求时保存用例）", cfg_of("android-tester", "tool-fs").get("write") is True)
 ck("tester edit 关闭", cfg_of("android-tester", "tool-fs").get("edit") is False)
 ck("executor 有 bash", "tool-bash" in e)
 ck("executor 无 subagent", "tool-subagent" not in e)

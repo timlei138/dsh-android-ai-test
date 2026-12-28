@@ -51,7 +51,7 @@ def maybe_file(v: str) -> str:
     （旧 skill 的 GBK 事故同族）；用例口述这种长文本一律建议走 @文件。
     """
     if v and v.startswith("@"):
-        return Path(v[1:]).read_text(encoding="utf-8")
+        return Path(v[1:]).read_text(encoding="utf-8-sig")  # PowerShell 5.1 写的 UTF-8 带 BOM
     return v
 
 
@@ -1486,7 +1486,8 @@ def main() -> None:
                 "    session.py abandon --id <N> --reason \"设备已离线，残留清理\"\n"
                 "\n"
                 "  （不提供 --force 绕过；"
-                "清理残留的唯一正路 = reap / abandon / finish --id，由主 Agent 裁决）")
+                "清理残留的唯一正路 = reap / abandon，都按 ERROR 收尾、不算用例结论；"
+                "结论只能由执行者写，主 Agent 不 finish）")
 
         # 只有通过重复会话检查和参数校验后才建运行目录。
         _rec = new_record_dir()
@@ -2063,8 +2064,8 @@ def main() -> None:
             raise SystemExit(
                 "还有 %d 条预期没勾，不能判 PASS：\n  %s\n"
                 "  每条预期都要有自己的一条结论；漏勾说明这条没验证到。\n"
-                "  真没机会验的（前置不成立 / 进不去 / 页面打不开），结论用 BLOCKED "
-                "并在 summary 里写明原因。"
+                "  没验到的也要逐条 check：没机会验的（前置不成立 / 进不去 / 页面打不开）勾 BLOCKED，"
+                "验了没验到的勾 FAIL，再按派生出的结论 finish。"
                 % (len(_pend),
                    "\n  ".join(f"预期{it['label']} {it['text'][:60]}"
                                for it in _pend)))
@@ -2556,10 +2557,13 @@ def main() -> None:
                 _h_note = (f"（device.lock.info 里的 pid={_h_pid} tool={h.get('tool')} "
                            "已退出 → 过期记录，可忽略）")
             infos.append("设备锁空闲，无活跃持有者" + _h_note)
+        # 拒绝记录只是历史：被拒的调用没碰到设备（会话已结束 / 没带 handle /
+        # 设备不对都会在动设备之前被拦）。此刻有没有人在用这台设备，由上面的
+        # running 会话、设备锁、持锁进程三项判，它们命中就已经是 ⛔。
         rej = guard.recent_rejections(30, serial=_doc_serial)
         if rej:
-            warnings.append(
-                f"近 30 分钟有 {len(rej)} 次设备操作被守卫拒绝，最近：{rej[-1]}")
+            infos.append(
+                f"近 30 分钟有 {len(rej)} 次设备操作被守卫拒绝（历史记录，不影响派发），最近：{rej[-1]}")
         verdict = ("⛔ 不可派发" if blocking
                    else ("⚠️ 可派发，但先看告警" if warnings else "✅ 可派发"))
         print(json.dumps({"verdict": verdict, "serial": _doc_serial,

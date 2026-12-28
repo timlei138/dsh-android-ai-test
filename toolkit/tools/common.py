@@ -333,6 +333,27 @@ def _adb_server_alive(host: str = "127.0.0.1", port: int = 5037,
         return False
 
 
+def _bound_device_mismatch(serial: str) -> str | None:
+    """带 handle 的调用：会话绑定了设备、而本次要操作的 serial 不是它 → 返回报错文案。
+
+    一个会话只能操作它 start 时绑定的那台设备（`start --device`）。
+    没带 handle 时归属走「这台设备自己的会话指针」，本来就是同一台，不用比。
+    """
+    raw = os.environ.get("ANDROID_TEST_SESSION_ID")
+    if not raw:
+        return None
+    try:
+        from db import get_db
+        bound = get_db().get_session_device(int(raw))
+    except Exception:  # noqa: BLE001
+        return None
+    if bound and serial and bound != serial:
+        return (f"会话 #{raw} 绑定的设备是 {bound}，本次却要操作 {serial}："
+                "一个会话只能操作它自己的设备，拒绝执行。serial 用派发话术里给的那个，"
+                "或者不传（工具会自动用会话绑定的设备）。")
+    return None
+
+
 def connect(serial: str | None):
     """延迟导入 uiautomator2：无依赖环境也能 --help / 查看用法。
 
@@ -359,6 +380,9 @@ def connect(serial: str | None):
         serial = resolve_serial(serial)
     except RuntimeError as error:
         fail(str(error), rejected=True)
+    _mismatch = _bound_device_mismatch(serial)
+    if _mismatch:
+        fail(_mismatch, rejected=True)
     try:
         guard.acquire_device_lock("connect", serial=serial)
     except guard.DeviceBusyError as error:
@@ -401,6 +425,8 @@ def try_connect(serial: str | None):
         serial = resolve_serial(serial)
     except RuntimeError:
         return None
+    if _bound_device_mismatch(serial):
+        return None          # best-effort：不是本会话的设备就不碰
     try:
         guard.acquire_device_lock("try_connect", serial=serial)
     except guard.DeviceBusyError as error:
@@ -574,7 +600,7 @@ def _system_card_hint() -> dict:
     return {
         "path": _SYSTEM_CARD,
         "how_to_read": 'android_read_file(card="_system", query="<你的场景>")'
-                       '  —— 每个 match 的 body 就是该节全文',
+                       '  —— 每个 match 的 body 是该节正文（超长会截断，带 truncated）',
         "sections": sections,
         "tip": ("**跨 App 的系统行为都在这里**（权限弹窗 / 通知开关 / BACK 键 / "
                 "预装应用卸载 / Toast 抓取）。命中你的场景就去读对应节，"
@@ -2294,6 +2320,7 @@ def guard_terminated(tool: str) -> None:
         dbase = get_db()
         reason = dbase.get_termination(sid)
         status = _session_status(dbase, sid)
+        _owner = (dbase.get_session_row(sid) or {}).get("owner_token")
     except (OSError, ValueError, sqlite3.Error, AttributeError) as error:
         # fail-closed：读不到会话状态 = 不知道它收尾没有，拒绝（清单 #25）
         fail(f"Cannot verify session guard: {error}", rejected=True)
@@ -2320,6 +2347,19 @@ def guard_terminated(tool: str) -> None:
             "hint": ("这个会话已经有结论了，再往里写事件会让记录和结论对不上。"
                      "要接着跑就开新会话；确认是本会话漏了一步、必须补录，"
                      f"先用 session.py resume --id {sid} --note \"<理由>\" 解封。"),
+        })
+        sys.exit(3)
+    # ★ 一个会话只操作自己的设备：带属主校验的会话（start 新开的都是），
+    #   设备操作必须带 handle。不带就会退回「这台设备当前的会话指针」——
+    #   已结束的旧执行者不带 handle 继续点，动作会记进新会话、设备也会被它操作。
+    if _owner and os.environ.get("ANDROID_TEST_SESSION_ID") is None:
+        emit(False, {
+            "rejected": True,
+            "session_id": sid,
+            "error": (f"会话 #{sid} 开了属主校验：设备操作必须带 handle"
+                      f"（start 返回的 sid:owner_token），拒绝执行 {tool}"),
+            "hint": ("你是这条会话的执行者，就带上 start 返回的 handle 整串重试；"
+                     "不是就停手，把本条报错原样报回主 Agent。不碰设备、不落证据。"),
         })
         sys.exit(3)
 

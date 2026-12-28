@@ -346,7 +346,7 @@ export function apply(ctx, config = {}) {
         dur: { type: 'number', description: 'swipe/drag 的滑动时长，单位为毫秒' },
         repeat: {
           type: 'number',
-          description: '重复次数（仅 tap），用于滚轮连点',
+          description: '重复次数（tap / swipe），用于滚轮连点、连续翻页',
         },
         gap: {
           type: 'number',
@@ -637,7 +637,7 @@ export function apply(ctx, config = {}) {
         },
         max_tokens: {
           type: 'number',
-          description: '回答长度上限，默认 2000（这类模型 reasoning 开销大，给小了会返回空回答）',
+          description: '回答长度上限，起步 4000（传小了会被抬到 4000；回答为空时工具自动加到 8000 重试一次）',
         },
       },
       output: {

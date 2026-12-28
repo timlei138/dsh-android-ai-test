@@ -5,7 +5,7 @@ description: Android 真机 GUI 测试。当用户给出测试用例（步骤+�
 
 # Android 测试工具集
 
-> 本文件是**日常执行**用的作业指导书。以下细节在 `docs/` 下，**碰到再读**：
+> 本文件是**日常执行**用的作业指导书。以下细节在工具层的 `<toolkit>/docs/` 下（`<toolkit>` = `android_env()` 返回的 `tools_dir` 的上一级），**碰到再读**：
 >
 > | 什么时候读 | 读哪个 |
 > |---|---|
@@ -126,7 +126,7 @@ description: Android 真机 GUI 测试。当用户给出测试用例（步骤+�
 - `<py>` = `android_env()` 返回的 **`python`**（工具层 venv 的解释器；不要用 PATH 里的 `python`，那上面没装依赖）
 - `<tools>` = `android_env()` 返回的 **`tools_dir`**
 - 路径含空格就整条路径加引号；`session.py` 子命令之后的参数不分平台
-- **看 shell 再落笔**：`android_env()` 和 `start` 的返回里都有 shell 类型（`env.shell`）。
+- **看 shell 再落笔**：shell 类型在 `android_env()` 返回的 `shell` 字段、`start` 返回的 `env.shell` 字段里。
   `bash` / `zsh` 照上面的形状直接写；`powershell` 要加 `&`、续行用反引号等，
   写法见文末「Windows / PowerShell 写法」。不要把某一个平台的写法当成通用写法 ——
   zsh 里以 `&` 开头的行是解析错误（`parse error near '&'`），命令根本不会执行。
@@ -163,8 +163,10 @@ description: Android 真机 GUI 测试。当用户给出测试用例（步骤+�
 **② 执行。** `android_act` 每次自动回传动作后的画面（截图 + dump + nodes）：
 
 ```
-android_act(action="tap", x=<x>, y=<y>, via="rid=<目标 rid>", why="点保存")
+android_act(action="tap", x=<x>, y=<y>, via="rid=<目标 rid>", why="点保存", handle="<N:owner_token>")
 ```
+
+> 本文其余 `android_*` 示例为了简洁省略了 `handle`，实际每次设备调用都要带（见「归属句柄」节）。
 
 **③ 勾断言**（`check` 一条一条勾，见下文）：
 
@@ -227,7 +229,7 @@ android_act(action="tap", x=<x>, y=<y>, via="rid=<目标 rid>", why="点保存")
 
 | 情形 | 谁处理 | 你要做的 |
 |---|---|---|
-| 自己开的会话开错了（忘了 `--diag`、标题写错） | **你自己** | 趁 `running` 用 `abandon` 作废（见下面「没带 `--diag` 的冒烟会话」节） |
+| 自己开的会话开错了（忘了 `--diag`、标题写错） | **你自己** | 趁 `running` 用 `abandon` 作废（见「Session 判定规则」节末尾「没带 `--diag` 开的冒烟 / 探针会话」那段） |
 | 自己的用例会话跑完了 | **你自己** | 照常 `finish` 收尾 |
 | `start` 报错（不管什么原因） | **主 Agent** | **停手报回** `start 报错：<报错原文>`，不做占用判断、不 abandon、不 reap、不换设备、不重试 |
 | 队列文件（`storage/queue/*`）、派发顺序、设备分配 | **主 Agent** | 一概不碰、不催 |
@@ -291,7 +293,7 @@ android_act(action="tap", x=<x>, y=<y>, via="rid=<目标 rid>", why="点保存")
 每条预期走一条 `check`：
 
 ```
-<py> <tools>/session.py check --handle <N:owner_token> --status PASS --expect-id 3 --actual "activity=XxxActivity；sig 里有 rid=iv_add_hint"
+<py> <tools>/session.py check --handle <N:owner_token> --status PASS --expect-id 3 --actual "activity=XxxActivity；texts / nodes 里有 rid=<控件 rid>"
 ```
 
 - `--expect-id N` 就是 `start` 返回的 `expect_items` 里第 N 条（开会话时清单就给你了，
@@ -299,14 +301,18 @@ android_act(action="tap", x=<x>, y=<y>, via="rid=<目标 rid>", why="点保存")
 - **不用传 `event_id`**：工具自动绑「本条预期对应的当下这一帧」，所以事后永远凑不出证据。
   （这是刻意的 —— 参数里根本没有 `--event`，想回头挑一帧更没有机会。）
 - 勾完整条用例前退不出去：**还有没勾的预期时判 PASS 会被 `finish` 拦下**。
-  真没机会验的（前置不成立 / 进不去 / 崩了），结论用 `BLOCKED` 并在 summary 写明原因。
+  没验到的那几条**也要逐条 `check`**：没机会验的（前置不成立 / 进不去）勾 `BLOCKED`，验了但没验到的勾 `FAIL`，
+  actual 写明原因（每勾一条同样要先有新的一帧）。全部勾完，再按工具派生的结论 `finish`。
+  ⚠ 只勾了通过的几条就直接 `finish --status BLOCKED` 会被拒：工具只按已勾的结论派生，算出来是 PASS。
+  被测/关联包崩溃不走这条，按「Session 判定规则」的崩溃处置直接 FAIL 收尾。
 
 勾完一条，`check` 的返回里就带 `remaining` / `remaining_ids`（还剩哪几条）和 `hint`，
 照着它安排下一步即可 —— 全程没有「专门检查」这个动作。
 
 #### ⚠️ 两次勾选之间必须真看一眼
 
-**连着打勾会被拒**（「自上一次勾选之后没有产生新的看/动事件」）。
+**连着打勾会被拒**（「自上一次勾选之后没有产生新的截图/视图树 —— 不能连着打勾。」）。
+只有带截图 / 视图树的事件才算（如 `android_act`、`android_observe`）；`android_state`、`perm-intent` 这类不落截图的调用不算。
 
 原因很实在：会话末尾连着打勾时，手上没有「当帧」，只能凭记忆从前面挑证据 ——
 假 PASS 就是这么出的（拿"点一下之后才出现"的帧去证"进入即应显示"）。
@@ -321,7 +327,8 @@ android_act(action="tap", x=<x>, y=<y>, via="rid=<目标 rid>", why="点保存")
 
 #### ⚠️ 翻转：上次 FAIL / BLOCKED，这次 PASS —— 必须当面自检
 
-同一个用例**上次 FAIL、这次 PASS** 时，`check --status PASS` 会被工具**硬拦**，
+同一条预期**上次判 FAIL、这次判 PASS** 时，`check --status PASS` 会被工具**硬拦**
+（`check` 按每条预期比，不是按整条用例；无清单的 `finding` / `findings-batch` 才按用例比），
 必须补 `--reversal-why "<为什么这次过了>"` 才放行。
 
 ```
@@ -331,7 +338,7 @@ android_act(action="tap", x=<x>, y=<y>, via="rid=<目标 rid>", why="点保存")
 - 被拦时工具会把**上次那条 FAIL 的 `actual` 原文**摔给你。先读它，再回答：
   ① 应用版本 / 设备 / 用例有没有变？② 有没有人修过这个点、有没有证据？
   ③ 如果什么都没变却"自己好了"，**优先怀疑上次或这次是假 PASS**，不要写一句"再试就好了"糊过去。
-- 理由会被工具原样写进 finding note（带 `【翻转自检】`），`finish` 再写进 summary 和 `_steps.yaml`；
+- 理由会被工具原样写进 finding note（带 `【翻转自检】`），`finish` 时 summary 里只追加一句翻转说明（指向 finding note），理由本身写进 `_steps.yaml`；
   WebUI 上这条记录会显示「PASS ⚠反转」黄标，可单独筛选出来复核。
 - **BLOCKED → PASS** 是软提醒：不写 `--reversal-why` 也放行，但同样带标记；
   仍建议写明上次为什么没验成、这次怎么验成了。
@@ -341,14 +348,16 @@ android_act(action="tap", x=<x>, y=<y>, via="rid=<目标 rid>", why="点保存")
 
 #### ⚠️ `event_id` 只在用 `finding`/`findings-batch` 时才要你抄
 
-这两个命令必须显式传 `--event-id`（从 `android_act` / `android_observe` 返回的
-`event_ids` 里拿），**边做边记，不要留到最后**。`check` 不需要。
+`finding` 用 `--event-id <ID>` 传证据（可重复传多个）；`findings-batch` **没有这个参数**，证据写在 JSON 文件
+每一项的 `event_id: [..]` 里。ID 从 `android_act` / `android_observe` 返回的 `event_ids` 里拿，**边做边记，不要留到最后**。`check` 不需要。
 
-**`event_id` 不能是空数组**：PASS/FAIL 至少 1 个；`[]` 会被判「没有证据」整批打回。
+**`event_id` 不能是空数组**：PASS/FAIL 至少 1 个，否则这一条被拒。`findings-batch` 是逐条写入的：
+出错那条之前的已经写进库，改完只重传剩下的，别整批重传（会重复）。
 答不出 ID 说明这条预期当时没留证据 —— 那就不该判 PASS/FAIL，按前面的判定规则记 BLOCKED。
 
-> 报 `Verified findings require an expectation and explicit evidence events` 时，
-> 缺的就是这两样之一：`expect` 空着，或者 `event_id` 是空的/不是本会话的。
+> - `Verified findings require an expectation and explicit evidence events` → `expect` 空着，或 `event_id` 是空的；
+> - `Finding actual observation/reason is required` → `actual` 空着；
+> - `Event N must contain evidence from session S` → 这个事件不属于本会话，或不带证据。
 > 不用去 `--help`、也不用翻 `db.py` 找原因 —— 按这一句对号入座就行。
 
 ### ⚠️ 一批数据一次造完，再逐条操作
@@ -413,10 +422,10 @@ N 次点按在**一个进程内**完成：
 **为什么**：`t`（text）定位在**同 rid 多态**时不可靠（一个 `android:id/button1`
 可能是"删除/完成/确定"），坐标由本次 dump 现场派生才准。
 
-传 `text` / `id` / `desc` 会**直接参数报错**（不会执行）——
-这不是"少传参数"，换成坐标即可。
+传 `text` 会参数报错（不会执行）；传 `id` / `desc` **不报错，会被直接丢掉** —— 给了 x/y 照样按坐标点，
+别以为它按 id 定位了。定位只靠坐标。
 
-> `longclick` 不支持 `repeat`（只有 `tap` 支持）。
+> `repeat` 只有 `tap` 和 `swipe` 支持，`longclick` 不支持。
 
 ### ⚠️ 清空输入框：`text=""`
 
@@ -431,7 +440,7 @@ android_act(action="input", x=<x>, y=<y>, text="", via="rid=<输入框 rid>", wh
 
 > 🩸 **别用退格清空 —— 会锁死会话。**
 > 连发 N 次 `android_act(action="key", code=67)` 时，外层循环超时被杀会留下未结束记录，
-> 会话只能以 ERROR 收尾。一次 `text=""` 就够。
+> 会话只能以 ERROR / BLOCKED 收尾。一次 `text=""` 就够。
 
 ### ⚠️ 用 `expect` 让工具判落点，别自己读 dump 认页面
 
@@ -445,14 +454,14 @@ android_act(action="tap", x=<x>, y=<y>, via="rid=<按钮>", expect="rid=<落点 
 多个键 = AND（逗号，**全部满足**才算命中）；同一键的候选 = OR（竖线，**不能跨键**）
   expect="activity=<目标页短类名>,rid=<落点 rid>"
   expect="activity=<页A>|<页B>"
-  expect="rid=dialog_title|text=添加课程"   ❌ 跨键混写会被工具拒绝
+  expect="rid=dialog_title|text=<标题文案>"   ❌ 跨键混写会被工具拒绝
 ```
 
 > **`--expect` 锚点优先级**：
-> 1. 跨页跳转用 **activity 短类名**，如 `activity=TimetableActivity` —— **别写全名**。
+> 1. 跨页跳转用 **activity 短类名**，如 `activity=ListActivity` —— **别写全名**。
 >    ROM 可能在包段里插 `.feature.` 导致全名漂移、检查点整片落空；
->    短类名按完整类名段匹配，漂移后仍命中，且不会把 `EditTimetableActivity`
->    误判成 `TimetableActivity`。
+>    短类名按完整类名段匹配，漂移后仍命中，且不会把 `EditListActivity`
+>    误判成 `ListActivity`。
 > 2. 页面内（同一 activity）用 **rid / text / desc** 语义锚点。
 > 3. `class` 不是 `--expect` 的键（它属于点击定位 `via` 那一层），传进去会被直接拒绝。
 >
@@ -474,7 +483,7 @@ android_act(action="tap", x=<x>, y=<y>, via="rid=<按钮>", expect="rid=<落点 
 | 停在别的页面（可能少点了一下） | **尝试修正**（回退重找）一次，仍不中才停 |
 
 > 判据是「**它是不是每次都在**」：
-> - 每次都在 → 那是**流程节点**（如「请确保图片清晰、完整」），当正常步骤走
+> - 每次都在 → 那是**流程节点**（如固定出现的操作说明提示），当正常步骤走
 > - 时有时无 → **临时弹窗**，关掉继续，**不用记进知识卡**
 >
 > 白名单外的意外画面 → 停，如实记录，按判定规则给状态（别猜）。
@@ -490,7 +499,8 @@ android_act(action="tap", x=<x>, y=<y>, via="rid=<按钮>", expect="rid=<落点 
 > 但同一个用例第二次跑还一样慢，说明落点没沉淀进 `last_steps`。
 
 **落点不用你手写**：每步 `android_act` 带上 `via`（记清点了什么）和 `expect`（记清该到哪），
-`finish` 时会自动把「从哪来 → 点了什么 → 到哪去」导出成 `_steps.yaml`。
+PASS 会话 `finish` 时会自动把「从哪来 → 点了什么 → 到哪去」导出成 `_steps.yaml`
+（只收 `tap` 步骤；`via` 要写成纯锚点 `rid=…` / `text=…`，不带坐标和说明文字；其余条件见下面「上次走过的跳转步骤」节）。
 
 ### ⚠ 开场：`start` 默认已经冷启动过，先看 `cold_start`
 
@@ -541,13 +551,16 @@ android_act(action="tap", x=<x>, y=<y>, via="rid=<按钮>", expect="rid=<落点 
   "how_to_read": "android_read_file(card=\"<包名>\", query=\"<用例要干什么>\")",
   "how_to_read_section": "android_read_file(card=\"<包名>\", section=[\"A\", \"B\"])",
   "sections": ["<小节1>", "<小节2>", ...],
-  "system_card": "assets/knowledge/_system.md"
+  "system_card": {"path": "assets/knowledge/_system.md",
+                    "how_to_read": "android_read_file(card=\"_system\", query=\"<你的场景>\")",
+                    "sections": ["<小节1>", ...], "tip": "…"}
 }
 ```
 
 **照 `how_to_read` 那个式子调就行。** 它按包名搜知识卡，
-返回的每个 match 里 **`body` 已经是该小节全文**（不是摘要），
-看完就能动手，**不要再回头把同一节读一遍**。
+返回的每个 match 里 **`body` 是该小节正文**（超过 1200 字会截断，并带 `truncated: true`）。
+没截断的看完就能动手，**不要再回头把同一节读一遍**；带 `truncated: true` 的用 `section=[该节]` 补读。
+系统卡用 `card="_system"` 读，读法同上。
 
 **要看具体某几节，用 `how_to_read_section`，`section` 是数组** ——
 一次读完所有要看的节，别一节一次调（每节一次约 3 秒）：
@@ -561,7 +574,7 @@ android_read_file(card="<包名>", section=["<小节1>", "<小节2>"])
 **先确认那一节说的就是你问的事**，不是就按目录挑准确节名，别拿近似命中当答案。
 
 ⚠️ **不要用 `path=` 整份读卡**（`android_read_file(path="assets/knowledge/...md")`）——
-整卡 2 万字，读两次就把上下文挤满了。
+整份读很占上下文，读两次就挤满了。
 
 ### 上次走过的跳转步骤（`last_steps`）
 
@@ -639,7 +652,7 @@ android_read_file(card="<包名>", section=["<小节1>", "<小节2>"])
 #### 规则三：判过了就不再判第二遍
 
 **已经记过的断言不要再记第二条。** 发现之前判错了，在 `summary` 里写一句
-「更正第 N 条 check 的结论」即可，**不要新增一条"更正断言"来重复占位**。
+「更正 finding#N：……」即可（N 是 finding 编号，不是预期序号），**不要新增一条"更正断言"来重复占位**。
 
 > 「一条预期含多件事」怎么办（用例写「进入某页，顶部有引导文案，且不操作也能保存」）：
 > 清单一条只有一个 id，同一 id 勾第二次会被工具拒（「第 N 条已经勾过了」），
@@ -658,12 +671,14 @@ android_read_file(card="<包名>", section=["<小节1>", "<小节2>"])
 > 🔴 **现场信号**：当你发现自己对**同一块屏幕区域**做第二次 `android_read`/`android_observe`，
 > 立刻停下 —— 问「我这次想确认什么？」，答案是"刚才就该看清"的话，
 > 直接按已有证据判掉，别再扫。
+> （例外：同屏多条预期为了勾下一条而再看一帧，见上面「同一帧只能勾一条预期」；
+> 布局判定要等静置后再看一帧，见「窗口尺寸变化有过渡帧」节。）
 
 ### 操作循环：**每一步都是一个 act，从它的 `next` 里找下一个目标**
 
 ```
 android_act（默认就返回 next + texts；要 bounds/rid 精确时加 full=true）
-  ↓ 返回里有 `next`：[{c:[x,y], t:文字, r:rid}, …]  ← 精简可点清单
+  ↓ 返回里有 `next`：[{c:[x,y], t:文字, r:rid}, …]  ← 精简可点清单（最多 12 条，按有无文字 / rid 排序，不是屏幕顺序）
   ↓ 直接从 next 里挑目标
 android_act …
 ```
@@ -702,7 +717,7 @@ android_act …
 | `toast` | 这一步操作过程中，由 logcat 采集的 toast 日志；toast=null 表示日志中没抓到 toast。（但是判断 toast 时应该先看截图 OCR，再看日志） |
 
 > ⚠️ **说"某元素不存在"之前，先把 `texts` 看一遍** ——
-> `texts` 是本页**不可点**文字（默认就带，最多 20 条），`next`/`nodes` 只有可点控件。
+> `texts` 是本页**不可点**文字（默认就带，最多 20 条），`next`/`nodes` 只有可点或可滑动的控件。
 > `texts_more` 存在 = 还没给全，这时才加 `full=true` 拿全量 nodes；
 > 仍没有再看截图 / `android_read`（OCR）。都没有才说"不存在"。
 >
@@ -723,9 +738,8 @@ android_act …
 > 而不是"点一下/滑一下看看" —— 那一下可能真的改了状态，还会在执行记录里留一条**假步骤**。
 > 确实只需"看一眼"时用 `android_observe`（它不产生动作）。
 
-**等待时间**：启动 App / force-stop 之后**直接 `android_observe` 就行** ——
-它会等画面稳定；`android_act` 也可以加 `settle` 毫秒数（默认 500）加大稳定窗口。
-不必额外 sleep。
+**等待时间**：`android_observe` 是**即时抓帧，不等画面稳定**。`android_act` 动作后会等 `settle` 毫秒
+（默认 500），异步渲染的页面可以加大。启动 App 后抓到的画面还没稳定（加载中、过渡动画），隔一会儿再 `android_observe` 一次。
 
 ### nodes 两种模式 + `texts`
 
@@ -735,8 +749,8 @@ android_act …
 | **full（`full=true`）** | 全部有语义节点，完整字段名 | 要 **bounds / rid 精确**位置时 |
 
 **除了 `nodes`，默认返回里还有 `texts`：本页**不可点**的文字（去重，最多 20 条）。**
-判断「某字段 / 某功能在不在」**看 `texts`**（或 `nodes`），**不要看 `next` / `nodes` 里有没有** ——
-`nav` 只留可点控件，`next` 里没有不代表页面上没有。
+判断「某字段 / 某功能在不在」**看 `texts`**（或 `nodes`），**不要看 `next` 里有没有** ——
+`next` 只是精简的可点清单，`next` 里没有不代表页面上没有。
 
 | 字段 | 含义 |
 |---|---|
@@ -744,7 +758,7 @@ android_act …
 | `texts_more` | 还有多少条没给（**没这个键 = 已经给全了**） |
 
 `texts_more` 存在且你要精确的 bounds/rid、或要看全剩余文字 → 加 `full=true`。
-`texts` 为空 = 这页 nav 已经看全。
+返回里**没有 `texts` 键** = 本页没有不可点文字。`full=true` 时不返回 `texts`，文字都在 nodes 的 text / desc 里。
 
 **nav 模式的字段**（短键名）：
 
@@ -760,14 +774,14 @@ android_act …
 
 > 返回里 `nodes_mode` 标明当前模式。
 
-**默认还会过滤非当前前台包的节点**（状态栏/导航栏/桌面 taskbar 等噪音，实测省 66%）。
+**默认还会过滤非当前前台包的节点**（状态栏/导航栏/桌面 taskbar 等噪音）。
 按"**前台包**"过滤而非"被测包"——这样崩溃回落桌面、系统权限弹窗、跳到相机/图库时
 都能正常看见（若按被测包过滤会把这些滤空）。需要全量加 `noFilter=true`。
 
 ### 截图：每次都留痕，但不要每次都看
 
 `android_act`/`android_observe` 每次**自动截图落盘**（证据链，必须保留），但**不要习惯性去读图**——
-读图是把整张图喂进上下文（492KB～1.2MB），是全流程最贵的一步。
+读图是把整张图喂进上下文，是全流程最贵的一步。
 
 | 目的 | 用什么 |
 |---|---|
@@ -786,7 +800,8 @@ android_vision(image="<上一次 act/observe 返回的 evidence.png>",
 
 - `image` 直接抄 `android_act` / `android_observe` 返回里的 `evidence.png`，**不要自己找路径、也不要问主 Agent 要**。
 - `prompt` 必须**具体、可判**（「有没有加号图标」→ 答有/没有），不要开放描述（「描述这个界面」）—— 开放题会让模型回长文，又慢又容易被截断。
-- 它返回 `{text, usage, hint}`。**空回答 ≠ 画面里没有**：工具会自己报失败并提示加大 `max_tokens`（默认 2000）或把问题问短，别把空白当成否定证据。
+- 它返回 `{text, usage, hint}`。**空回答 ≠ 画面里没有**：工具起步预算 4000，回答为空会自动加到 8000 再问一次，仍为空才报失败 ——
+  这时把问题问短，或显式传更大的 `max_tokens`。别把空白当成否定证据。
 - 它只是辅助判据，PASS/FAIL 结论仍要结合 nodes / OCR 证据。
 
 > **布局类结论要双证**（重叠 / 遮挡 / 截断 / 错位 / 挤压 / 自适应）：
@@ -829,7 +844,7 @@ show_taskbar / switch_app_left / switch_app_right 要求前台有应用；桌面
 home / recents 允许从桌面发起。设备应处于亮屏且已启用手势导航；工具不检查亮屏状态，也不自动解锁或打开应用。
 
 一次调用完成手势和取证，返回全屏节点及 next，保留任务栏目标。
-ok=true 只代表手势与取证完成，applied=null 时必须看本次截图确认落点，不要因此重试，也不能仅凭 ok=true 判定应用已切换。
+ok=true 只代表手势与取证完成；`applied` 恒为 null（工具不判是否生效），每次都必须看本次截图确认落点，不要因此重试，也不能仅凭 ok=true 判定应用已切换。
 注入失败或已执行后的取证失败也不自动重试；检查 execution_state 和已有证据。
 
 ### 通知栏 / 快捷设置 / 亮屏解锁：用 `android_system`，不要用 swipe 下拉
@@ -857,7 +872,7 @@ android_system(action="rotate", to="landscape")   # 切横竖屏，返回切换�
 | `false` | 确认没生效 | 先 `unlock` 再试一次；**同一步最多试 2 次** |
 | `null` | **工具判不了** | **看这次的截图确认，不要重试** —— 重试不会让判断更清楚 |
 
-`rotate` 是唯一能自己判死生死的：切换后回读 `window_size`，宽高真换向了才给 `true`。
+`rotate` 切换后回读实际朝向，等于请求的朝向才给 `true`（本来就是这个朝向时也给 `true`，同时 `changed=false`）。
 返回里带 `rotate.before` / `rotate.after`（`width` / `height` / `orientation`）和 `changed`，
 **判横竖屏就照这份实测，别按分辨率常量推** —— 同一台机横竖宽高是反过来的一对。
 
@@ -874,11 +889,14 @@ android_system(action="rotate", to="landscape")   # 切横竖屏，返回切换�
 
 ## 权限：弹窗不用管
 
-**弹窗工具会自己点掉，你什么都不用做。**
+**`tap` / `longclick` 之后弹出的权限框，工具会自己点掉。** 其它动作（`android_observe`、滑动、输入、
+`android_system`、`android_gesture`）不处理权限框：看到权限框挡着，就按用例要的分支直接 `tap` 框上的按钮
+（「拒绝并不再询问」除外，见下表）。
 
 ### 媒体类权限（拍照 / 图片 / 视频）：工具自动「先拒后允」
 
-用例只要走到这类权限，工具会按固定规则自动推进，**你什么都不用声明**：
+用例在 `tap` / `longclick` 之后走到这类权限，工具会按固定规则自动推进，**你什么都不用声明**。
+**只有媒体类这样做**：通知、联系人、位置等其它权限默认直接点「允许」（它们拒一次就不再弹，没法先拒后允）。
 
 1. 同一类权限**第一次**弹框 → 自动点普通「拒绝」（不改授权状态，框下次还会来）；
 2. 同一类权限**第二次**弹框 → 自动点「允许」，走完同意分支。
@@ -888,8 +906,9 @@ android_system(action="rotate", to="landscape")   # 切横竖屏，返回切换�
 | 情况 | 你要做的 |
 |---|---|
 | 用例只测「功能能用」 | **不用管** |
-| 用例要测「拒绝」分支 | 动作时加 `permAction="deny"`（要指定权限类型再加 `perm="<类型>"`）—— 但你只需要声明一次，第二次同类框照样自动翻成「允许」 |
-| 双分支用例（先拒后允） | **不用管**，两阶段自动就是这个顺序；想重跑一遍先 `android_state(action="revoke", package=<包名>, perm=<类型>)` |
+| 用例要测「拒绝」分支 | 动作时加 `permAction="deny"`（要指定权限类型再加 `perm="<类型>"`）—— 声明一次即可，第二次同类框照样自动翻成「允许」。⚠ 这个声明对**本会话后面所有权限类**都生效（每一类新权限的第一个框都会被拒），拒绝分支测完用 `session.py perm-intent --clear` 清掉 |
+| 非媒体权限的双分支（通知 / 联系人 / 位置等） | 工具不会自动先拒：先在触发动作上加 `permAction="deny"` 走拒绝分支，再 `android_state(action="revoke")` + `session.py perm-intent --clear` 后重新触发走允许分支；某一支走不到就记 BLOCKED |
+| 双分支用例（先拒后允） | **不用管**，两阶段自动就是这个顺序；想重跑一遍：先 `android_state(action="revoke", package=<包名>, perm=<类型>)`，再 `session.py perm-intent --clear`（清掉「这一类已经拒过」的记录），然后重新触发 |
 | 只剩「拒绝并不再询问」可点 | 工具**绝不点**它（点了该权限永不再弹，同意分支就没了），会标 `unmatched` 交回你：先 revoke 再重触发，不要手工点它 |
 | 点了几次「拒绝」后**再也不弹框** | 这是系统机制，不是控件坏了。用 `android_perm` 查一次当前状态再判 |
 
@@ -918,7 +937,7 @@ android_system(action="rotate", to="landscape")   # 切横竖屏，返回切换�
 **判 FAIL 还是 BLOCKED，完整口径只在下面「Session 判定规则」节，本节和 persona 都不重复定义；有出入以那节为准。**
 
 ```
-# 卡住时这么做（status 按「Session 判定规则」选；bash 跑，唯一允许用 bash 的就是 session.py）
+# 卡住时这么做（status 按「Session 判定规则」选；在 shell 里跑，写法按 shell 类型；唯一允许用 shell 跑的就是 session.py）
 # 有清单的用例：用 check 勾掉这一条 —— 证据自动绑当帧，不用传 event-id
 <py> <tools>/session.py check --handle <N:owner_token> --status FAIL --expect-id <N> --actual "无法验证：<卡在哪>；已尝试 2 次（<试过什么>）"
 
@@ -935,11 +954,16 @@ android_system(action="rotate", to="landscape")   # 切横竖屏，返回切换�
 > ⚠️ 反复重试同一条验不通的预期只会白耗时间：第 2 次仍验不通就记下来走人，
 > 别连建一堆事件反复试。
 
-> 例外：用户主动中断（自己喊停、或者关了窗口）。这种情况直接 `finish` 收尾，
+> 例外：用户主动中断（自己喊停、或者关了窗口）。这种情况把没勾的预期逐条 `check --status BLOCKED`
+> （actual 写「用户手动停止」）后 `finish` 收尾，
 > 在 summary 里写明「用户手动停止：…」，**原地保留现场**（不清理、不还原）。
 > 但这不是你的决策 —— 是用户做的。
 
 ## Session 判定规则（会话结论只在 finish 时写）
+
+> **核心原则：现实与预期只要有一点不满足，这条预期就是 FAIL 或 BLOCKED，绝不能是 PASS。**
+> 一条预期里的每个要求（文案、数值、范围、状态、数量）都要实测对上：有一项不符就是 FAIL，
+> 有一项没验到就按下表定 FAIL / BLOCKED。拿不准算不算满足，就是没证明满足 —— 不给 PASS。
 
 > **本节是四档结论（PASS / FAIL / BLOCKED / ERROR）的唯一出处。** 主 Agent 和执行者的 persona、
 > 上面「遇阻」「预期一条没验到」等节都**引用这里**，不再各写一份。每条预期的结论在 `check` / `finding`
@@ -955,14 +979,13 @@ android_system(action="rotate", to="landscape")   # 切横竖屏，返回切换�
 | 工具层/环境异常导致会话未完成执行（断连等） | **ERROR** |
 
 **崩溃/ANR 分级处置（用户规则：被测/关联包崩 → FAIL；其它进程崩 → 按预期判 + 异常标注）**：
-- 被测/关联包崩溃 → 工具立即把会话置为**终态**（后续动作被硬拒，退出码 3），只剩一件事：
+- 被测/关联包崩溃 → 工具立即把会话置为**终态**（后续动作被硬拒，返回里带 `terminated: true`、`rejected: true`），只剩一件事：
   记 FAIL（有清单用 `check`，没有用 `finding`）并 `finish --status FAIL` 收尾
 - 其它进程崩溃 → 不打断执行，**也不改结论**：用例按其预期判定（预期全过就是 PASS）。
   工具已自动落 crash.log + crash 事件，`finish` 会把崩溃汇进 `anomalies` 异常标注
   （列表/详情页有徽章），你在 summary 写一行崩的进程与现象即可
-- `anomalies` 不止崩溃一类：`pass_with_crash`（其它进程崩但结论 PASS）/ `fail_with_crash` /
-  `verdict_flip`（上次 FAIL 这次 PASS）/ `ack_override`（崩溃词被人工确认）/ `tool_retry`（同目标
-  重试过多）/ `llm_error`。徽章 = 「结论成立，但有值得复查的背景」，不是第五种结论
+- `anomalies` 不止崩溃一类：`crash` / `verdict_flip`（与上次结论翻转）/ `ack_override`（崩溃词被人工确认）/
+  `tool_retry`（工具调用失败重试）/ `llm_error`（视觉模型调用失败）。徽章 = 「结论成立，但有值得复查的背景」，不是第五种结论
 - summary 写明崩的包、类型（CRASH/ANR）并附 crash.log 证据路径；工具已自动取证，**不用你读栈**
 - 为什么不是 BLOCKED：BLOCKED 的语义是「没机会验证、没有结论」，会把真实质量信号稀释掉；
   崩溃无论偶发必现都是问题，FAIL 让人复查比 BLOCKED 安全
@@ -975,7 +998,7 @@ android_system(action="rotate", to="landscape")   # 切横竖屏，返回切换�
    不是「等价实现」。actual 里写「与预期不同 / 实际文案是 X」时，结论不能是 PASS
    （除非预期原文本身就要求它不出现）。**认为用例预期本身写错了？那是用例问题，
    报回主 Agent 修用例 —— 不许自己放宽标准给 PASS。**
-2. **三态确定：** 符合 → PASS；不符 → FAIL；验不了 → BLOCKED。没有第四种「基本符合」。
+2. **三态确定：** 符合 → PASS；不符，或验证发生了但验不到 → FAIL；验证没发生 → BLOCKED。没有第四种「基本符合」。
 3. **判定一次定案。** 判定发生在 check 的当下：按预期原文现场判，判完不再改动。
    你手上已有 case 预期原文和当帧现实，判断本身就够了。举证是你的纪律：
    预期里的具体值/文案要亲手核对、把实测值写进 actual；证明不了就不给 PASS。
@@ -1001,12 +1024,11 @@ android_system(action="rotate", to="landscape")   # 切横竖屏，返回切换�
 |---|---|---|
 | 入口**就是**被验对象：预期写着「点 X 进入 Y」「X 入口存在」，试了 2 次找不到 / 点了没反应 | **FAIL** | 预期「设置里有『高级』入口」，设置里没有 |
 | 入口**只是路**：预期验的是后面的东西，到那儿的路试了 2 次走不通、也没有别的路 | **BLOCKED** | 预期「导入页显示 3 张图」，但进导入页的入口点不开，页面没到 |
-| 用例描述的入口在本机不存在（步骤与实际界面不符） | **FAIL** | 并在 actual 写明差异，见下面「语义不明确」 |
+| 用例步骤里的入口在本机不存在（步骤与实际界面不符） | 入口本身是被验对象 → **FAIL**；入口只是路、也没有别的路 → **BLOCKED** | 在 actual 写明差异 |
 
 **分界线就一条：验证这一步到底发生没有。**
 - 发生了、结果不符或验不到 → **FAIL**（控件不存在、点了没反应都是观察结果，写清实际什么样）
 - **没发生（被预置、进不去挡在门外）→ BLOCKED**；**被测/关联包崩溃/ANR 例外——一律 FAIL**
-- 「入口找不到」两头都可能：入口本身是被验对象 → FAIL；入口只是路 → BLOCKED（见下面小节）
 
 `finish` 会校验断言与证据的一致性，不符合就拒绝提交（会话保留，改完可以再提交）。
 **已提交的会话不能重复 finish。**
@@ -1015,14 +1037,16 @@ android_system(action="rotate", to="landscape")   # 切横竖屏，返回切换�
 > **不保证用例的所有预期都被覆盖** —— 逐条实际验证仍是你的事。
 > **工具会硬拒的几类错误**（看到就按提示改，不要绕）：
 > - 「PASS 必须用 check 一条一条勾」—— 有清单时 `finding`/`findings-batch` 不能写 PASS
-> - 「还有 N 条预期没勾，不能判 PASS」—— 真没验的用 BLOCKED 收尾并在 summary 写明
+> - 「还有 N 条预期没勾，不能判 PASS」—— 把没验到的逐条 `check` 成 FAIL / BLOCKED（按上面的结论表），
+>   再按派生结论 finish；不勾、只改 `--status` 会被最后一条拒
 > - 「没有对上用例清单」—— PASS 的 expect_id 不属于本用例的清单
 > - 「检测到 N 个**被测/关联包**崩溃——不能判 PASS」—— 其它进程崩溃不拦 PASS（会进异常标注）
 > - 「自上一次勾选之后没有产生新的截图/视图树 —— 不能连着打勾。」—— 两次 check 之间没有新的带证据事件，先做一步看一眼
-> - 「summary 检出疑似崩溃词——请确认后重收」—— summary 转述里带了"崩溃/ANR"字样但会话实际没崩。确认是误报后加 `--ack-crash` 重收；真崩了走 FAIL，别 ack
-> - 「--status 与各条预期的结论算出的 … 不一致，拒收」—— 用例级结论由工具按 findings 派生，按报错改完各条 check 再收
+> - 「summary 提到崩溃（…）但库里 0 个崩溃事件，却要判 PASS。」—— 只在判 PASS 时出现。措辞误报（如转述「无崩溃」）
+>   → 加 `--ack-crash` 重收；真崩了但没抓到：被测/关联包 → 改判 FAIL，其它进程 → 在 summary 写清后加 `--ack-crash` 重收
+> - 「--status 与各条预期的结论算出的 … 不一致，拒收」—— 用例级结论由工具按 findings 派生；已勾的条目不能重勾，把 `--status` 改成与派生一致，判错的条目在 summary 写「更正 finding#N」
 >
-> 另外：**没开会话（或会话已收尾）时一切碰设备的动作都会被硬拒**——先 `start`；崩溃终态后确实要续跑，用 `session.py resume --id N --note "确认偶发/已恢复前置"`（写清理由，二次确认）
+> 另外：**没开会话（或会话已收尾）时一切碰设备的动作都会被硬拒**——先 `start`；崩溃终态后确实要续跑，用 `session.py resume --id N --note "确认偶发/已恢复前置"`（`--note` 必填，写清理由；resume 会把会话直接改回 running）
 
 **没带 `--diag` 开的冒烟 / 探针会话别用 `finish` 收尾，直接 `abandon`**（带了 `--diag` 的不在此列，照常 finish，见下节；
 这条只适用于**你自己刚开的**会话 —— 其余一律报回，见上面「会话边界」节）。 `finish` 写进去就是结论，
@@ -1043,13 +1067,18 @@ abandon 不覆盖已写的结论」）—— 所以先 finish 再想作废，来
 命令行的 `check` / `finding` / `findings-batch` / `finish` 带 `--handle <N:owner_token>`。
 
 **为什么非要带**：证据归属只有一个来源 —— **库里的 `sessions.run_id`**。工具拿 sid 回库查两件事：
-**这个会话还开着吗**、**它自己的运行目录是哪个**；任一不成立就地报错 `handle_rejected`，
-**不碰设备、不落证据**。宁可一次调用白跑。不带句柄就没有这层保护：并发会话互顶、
-已中止的执行者继续截图，都会让帧静默写进别人的会话 —— 归属看着是对的，内容是别人的。
+句柄格式对不对、**这个会话还开着吗**、**属主 token 对不对**、**它自己的运行目录还在不在**；
+任一不成立就地报错 `handle_rejected`，
+**不碰设备、不落证据**。宁可一次调用白跑。
 
-**看到 `handle_rejected` 怎么办**：它的意思就是「这个会话已经结束」（被收尾 / 被作废 / 编号拿错）。
-立刻停手把情况如实报回去 —— **不要换参数重试，更不要"去掉 handle 再试一次"绕过保护**，
-不带句柄的调用不受这层保护。要接着干就重新 `start` 拿新句柄。
+**一个会话只操作它自己的那台设备**，工具层硬拦两种越界：
+- 设备调用**不带句柄** → 直接拒绝（start 新开的会话都带属主校验）。不带句柄会退回「这台设备当前的会话」，
+  已结束的旧执行者继续点，动作就会记进别人的会话、设备也会被它操作。
+- 传的 `serial` 不是会话 start 时绑定的设备 → 直接拒绝。`serial` 不传时自动用绑定的那台。
+
+**看到 `handle_rejected` 怎么办**：可能是会话已结束（被收尾 / 被作废）、编号或 token 抄错、运行目录已回收。
+一律立刻停手，把报错原文如实报回去 —— **不要换参数重试，更不要"去掉 handle 再试一次"绕过保护**，
+不带句柄的设备调用同样会被拒。会话已结束、要接着干的，重新 `start` 拿新句柄；token 不匹配的只报回，不要重开。
 
 一条用例一个会话、一个句柄；**不跨用例复用句柄**（上一条已 finish，它的句柄会被拒）。
 
@@ -1080,8 +1109,8 @@ abandon 不覆盖已写的结论」）—— 所以先 finish 再想作废，来
 用例常这么写：
 
 ```
-<某字段>（如 1～20，最多 24）
-<某字段>（共 10 种）
+<某字段>（如 1～N，最多 M）
+<某字段>（共 N 种）
 <某字段>（第 x～x 项）
 ```
 
@@ -1096,6 +1125,9 @@ abandon 不覆盖已写的结论」）—— 所以先 finish 再想作废，来
 ```
 
 **实际范围 ≠ 用例写的范围 → 照实判 FAIL**，actual 写清实际看到的范围就够了。
+
+预期里带「根据 / 按照某设置」这类限定语时也一样：**只认实际观察到的值**。当前看到的范围没覆盖
+预期写的范围，就不能 PASS，不许用限定语或自己的推断（「当前数据下上限就是这么多」）把差异说通。
 
 > 别为了让数字对上，跑去改别的字段造条件 —— 那测的就不是这个字段了。
 > 这种情况通常是**用例本身需要修正**（比如两个字段有关联但用例没写），
@@ -1124,11 +1156,12 @@ abandon 不覆盖已写的结论」）—— 所以先 finish 再想作废，来
 
 | 情况 | 不能判 | 应判 |
 |---|---|---|
-| 试了但没验到（被验的入口 / 控件找不到试了 2 次 / 步骤做了没看结果） | ❌ PASS | **FAIL**（如实写"预期X未验证到"） |
-| 根本没走到验证（预置造不出来 / 只是「路」的入口进不去） | ❌ PASS | **BLOCKED** |
+| 试了但没验到（被验的入口 / 控件找不到试了 2 次 / 点了没反应） | ❌ PASS | **FAIL**（如实写"预期X未验证到"） |
+| 根本没走到验证（预置造不出来 / 只是「路」的入口进不去或在本机不存在） | ❌ PASS | **BLOCKED** |
+| 步骤做了但没看结果（能补看就先补看一帧；现场已回不去） | ❌ PASS | **BLOCKED**（actual 写明「结果没看到」） |
 | 崩的是**被测/关联包**（会话已被工具终止） | ❌ PASS、❌ BLOCKED | **FAIL**（summary 写明崩溃包与 crash.log 路径） |
 | 崩的是**其它进程**（会话未终止） | 不因它改判、也别为它加戏 | **按预期判**（全过=PASS）；崩溃已进 `anomalies` 异常标注，summary 写一行崩溃事实即可 |
-| 用例本身的步骤与实际界面不符（如描述的入口不存在） | ❌ 默默跳过 | **FAIL**，并在报告写明差异 |
+| 用例本身的步骤与实际界面不符（如描述的入口不存在） | ❌ 默默跳过、❌ PASS | 入口只是路、走不到验证点 → **BLOCKED**；入口本身是预期要验的 → **FAIL**；都在 actual 写明差异 |
 
 **"没验到"和"验到了且通过"是两回事** —— 前者一律不算通过。
 
@@ -1145,9 +1178,8 @@ abandon 不覆盖已写的结论」）—— 所以先 finish 再想作废，来
 **❌ 绝不允许拿「另一次操作」「另一个页面」「换过前置条件之后」的成功结果，顶替这条预期的验证。**
 证据必须是这条预期描述的那次操作、那个页面、那个前置条件。
 
-> 实例：预期写「不添加课程，右上角『完成』也能保存空课程表」。
-> 空课表周视图右上角没有「完成」按钮；课程弹窗名称必填、留空点「完成」不保存。
-> 正确判法 **FAIL**；错误判法是拿「编辑页先填了名称再点完成」那次成功顶替。
+> 典型错判：预期写「必填项留空也能保存」，实测留空无法保存，却拿「填了内容之后保存成功」那次顶替。
+> 正确判法是 **FAIL**。
 
 ### ⚠️ 判「弹窗 / 页面」：看截图，一眼的事
 
@@ -1209,9 +1241,9 @@ finish --handle <N:owner_token> --status FAIL --summary "……
 ✅ 卡里没提，但这一步让你卡了很久
 
 ❌ 正常走通的流程（卡里说了，也照着走通了）
-❌ 用例特定的数据（"测试A1"、"第9周"）
+❌ 用例特定的数据（本次造的名称、日期、序号）
 ❌ 坐标 / 像素 / bounds（换机型就废）
-❌ 「会话473 实测」这种（会话号对下次没用）
+❌ 「会话 #N 实测」这种（会话号对下次没用）
 ```
 
 **别把 summary 写成流水账** —— summary 主要写这段用例的结论和现场状态，
@@ -1232,4 +1264,4 @@ finish --handle <N:owner_token> --status FAIL --summary "……
 - 续行用反引号 `` ` ``；不认 `&&`，用 `;`
 - 读 UTF-8 文件加 `-Encoding utf8`，写文件见上面「写文件」表
 - 中文里的弯引号 `“ ”` 会被 PowerShell 当成字符串定界符，所以长文本一律走 `@文件`
-- 不写 Linux 命令（`ls` / `cat` / `2>/dev/null` 都不认）；对照表见 `docs/环境与工具.md` 的「shell 是 powershell 时」
+- 不写 Linux 命令（`ls` / `cat` / `2>/dev/null` 都不认）；对照表见 `<toolkit>/docs/环境与工具.md` 的「shell 是 powershell 时」

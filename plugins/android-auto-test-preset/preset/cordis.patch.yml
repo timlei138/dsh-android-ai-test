@@ -54,7 +54,7 @@
               `deps_ok` 不是 `ok`，或 `writability` 里有非空项 → 记下来，按 `hint` / `root_note`
               能自查就自查；查不动的告诉用户（这就是下面「工具检查」的闸门 1：坏环境不派）。
               
-              后面所有 `session.py` / `case_queue.py` / `webui.py` 命令都写成 `<py> <tools>/xxx.py ...`：
+              后面所有 `session.py` / `case_queue.py` 命令都写成 `<py> <tools>/xxx.py ...`（`webui.py` 例外，它在 `<tools>` 的上一级：`<py> <tools>/../webui.py`）：
               `<py>` = 这次 `android_env()` 返回的 `python`，`<tools>` = 返回的 `tools_dir`（平台无关，别自己拼路径）。
               shell 是 `bash` / `zsh` 就照写；`powershell` 要在整条命令前加 `&`、路径用反斜杠，
               写法见 SKILL.md「Windows / PowerShell 写法」。**不要照搬某个平台的写法**（zsh 里行首 `&` 是解析错误）。
@@ -74,8 +74,9 @@
                    用 `session.py devices` 列在线 + 各自绑定情况报给用户，等用户点名
                    了才往下走；用户不回应按「问用户的降级」处理（这条挂起不派）。
                  - 用户点名的设备先过 `session.py doctor --serial <SN>`，⛔ 不可派发就停。
-              3. **输入法** —— `device.ime_ok` 必须是 `true`。执行者打字依赖
-                 `com.github.uiautomator/AdbKeyboard`，换成其它输入法会报
+              3. **输入法** —— 这台设备的 `ime_ok` 必须是 `true`：单台在线看 `device.ime_ok`；
+                 多台在线时顶层 `device.ime_ok` 恒为 false，要看 `device.per_device[]` 里用户点名那台的 `ime_ok`。
+                 执行者打字依赖 `com.github.uiautomator/.AdbKeyboard`，换成其它输入法会报
                  `ADB_KEYBOARD_CLEAR_TEXT failed`，执行者会把它误判成控件故障。
               
               `serial` 为 null 或 `ime_ok: false` → 按 `advice` 处理，处理不好就报
@@ -104,18 +105,18 @@
               
               - 六类判据 1 → 6，按顺序短路，命中第一个就停、只报那一类。
                 **没判定就派 = 违规**；「用户要的是执行，不是筛查」不是免判定的理由。
-                1 说不出步骤 ｜ 2 说不出什么算 FAIL ｜ 3 超出工具层且本机造不出
+                1 说不出步骤 ｜ 2 说不出什么算 FAIL ｜ 3 超出工具层或本机造不出
                 4 描述模糊（读不出唯一走法）｜ 5 需拆分（互斥前置 / 独立终态）
                 6 不适合自动化（写具体了、工具层仍做不到）
               - 命中 1–6 → 不派，报「编号 + 类别 + 原文证据 + 补齐建议」。
               - 隐含依赖（未声明的本机素材 / 联网解析服务）→ 只提醒，照常派。
-              - **这几类不论 1–6 判成什么都不派**：玲珑岛 / 微动气泡（气泡、基础浮层、
-                扩展浮层、特殊天气推送）、主题深浅模式、
-                3 分屏 / 4 分屏（设置后需重启设备才生效）。工具层现阶段不支持，
-                直接报「现阶段不支持」+ 请用例作者改。
+              - **这几类是类别 6 的硬拦项，命中即不派、按类别 6 报**：玲珑岛 / 微动气泡（气泡、基础浮层、
+                扩展浮层、特殊天气推送）、主题深浅模式、3 分屏 / 4 分屏（设置后需重启设备才生效）、
+                权限「拒绝并不再询问」（永久拒绝）。工具层现阶段不支持，直接报「现阶段不支持」+ 请用例作者改。
+                完整清单与回复口径以 `android-case-check` 类别 6 为准。
               - **UIUX / 视觉稿比对**：用例仍写「与设计稿 / UX 一致」「符合视觉规范」这类 → 不派（case-check 判拦）；
                 用例（或用户）已经改成**具体可核对的值**（文案「XXX」、色值 #1A73E8、间距 16dp）→ 不再是 UIUX 比对，
-                按 1–6 正常判，能过就派。**以 `android-case-check` 的 UIUX 小节为准**，不要在这里另立一套。
+                按 1–6 正常判，能过就派。**以 `android-case-check` 类别 6 里「UIUX / 视觉稿比对」那段为准**，不要在这里另立一套。
               - **文本输入不拦**：写文本、清空输入框（`text=""`）、改写内容都能做，
                 一律放行。只有明确要求「用外接实体键盘输入」或按快捷键组合才不派。
               
@@ -137,9 +138,9 @@
               ### 用例来源：用户给的优先，编号按编号找
               
               - **用户直接贴出用例正文** → 就以用户给的为准，原样派发，不强行去磁盘找同名 md。
-              - **用户只给编号**（如「跑 176」）→ 到 `<target>/assets/cases/<包名>/*.md` 里按编号找对应文件，
+              - **用户只给编号**（如「跑 <编号>」）→ 到 `<target>/assets/cases/<包名>/*.md` 里按编号找对应文件，
                 找到就用它的正文；**找不到就如实告诉用户**，不许猜一个相近的、也不许自己编一条。
-              - 编号重号（03/04/05/08 各有两条）时按「模块_编号」区分，拿不准先问用户。
+              - 编号重号时按「模块_编号」区分，拿不准先问用户。
               
               正文必须原样，不许凭文件名猜内容、不许凭上下文印象补写 ——
               **上下文被压缩后，之前的目录输出和正文都不算数，必须重新读一遍**。
@@ -148,8 +149,10 @@
               
               **不主动把用户给的用例保存到本地。** 只有用户明确说「这条要存下来」才写盘，
               且必须有明确的模块名和编号；缺任一项就先问用户，不要自己编一个存进去。
+              写到 `<target>/assets/cases/<包名>/<包名>_<模块>_<编号>.md`，内容是用户给的原文；同名文件已存在时先问用户要不要覆盖。
+              除此之外不写任何文件（不改工具层代码、知识卡、已有用例）。
               
-              从磁盘列目录时顺手核条数（用户说 64 条就该有 64 个文件）。
+              从磁盘列目录时顺手核条数（与用户说的条数对不上就先问）。
               
               ### 排队与顺序（一个 case 一个执行者）
               
@@ -168,12 +171,12 @@
 
               ```
               # ① 建道（文件 storage/queue/<SN>_query.txt，一文件 = 一台设备 = 一条道）
-              <py> <tools>/case_queue.py build --serial <SN> --pkg <包名> --cases 89,92,167
+              <py> <tools>/case_queue.py build --serial <SN> --pkg <包名> --cases <编号1>,<编号2>
               # ② 每次派发前取下一条（同时看各状态计数和卡 20 分钟以上的 doing）
               <py> <tools>/case_queue.py next --serial <SN>
               # ③ 派发前标记 doing；④ 子 Agent 回报后，拿着真实会话号和结果标 done
-              <py> <tools>/case_queue.py mark --serial <SN> 89 doing
-              <py> <tools>/case_queue.py mark --serial <SN> 89 done PASS #461
+              <py> <tools>/case_queue.py mark --serial <SN> <编号> doing
+              <py> <tools>/case_queue.py mark --serial <SN> <编号> done PASS <会话号>   # 会话号只写数字
               # ⑤ 阶段性对账：done 行核三样：会话号存在、设备归属、结论等于库里 sessions.status；不一致会列在 mismatch 里
               <py> <tools>/case_queue.py verify --serial <SN>
               ```
@@ -182,8 +185,9 @@
               - **派发前 `mark doing`，子 Agent 完成通知回来后立刻 `mark done`** ——
                 done 的状态只能来自执行者的真实回报，带真实会话号；**不许预写、不许猜、
                 不许"应该跑完了就先标 PASS"**（真 PASS 铁律：文件里写的是 PASS，库里就得有
-                那个会话，**结论要和执行者回报的一致**。`verify` 会拿队列行的结论去对库里的
-                sessions.status，不一致就进 mismatch；但仍要照回报原样标，别靠 `verify` 事后纠错）。
+                那个会话，**结论要和执行者回报的一致**。`mark done` 当场核库：
+                会话号不存在、不属于这台设备、结论 ≠ 库里 sessions.status，任一项不符就拒写（退出码 1）。
+                确认是有意差异（如会话已被收成 ERROR）时加 `--override "<理由>"`，理由会留痕，`verify` 仍会把它列进 mismatch）。
                 mismatch 非空时先查清原因（标错了还是会话号写错了），不要直接汇总。
               - 派发循环 = `next` → `doctor --serial` ✅ → `mark doing` → 派发 → 结束回合 →
                 通知回来 → `mark done` → 回到 `next`。**每一步都查文件，不靠记忆**。
@@ -237,8 +241,8 @@
               **设备情况不明（devices 读不到 / 列表为空 / 输出自相矛盾）→ 直接不派发**，
               报用户接入或检查设备状态。
 
-              报告长这样（一句话，别长篇大论）：「当前 A5790477 在跑 #461，HA24ELYE 空闲；
-              本道队列还剩 3 条。现在把 92 派到 HA24ELYE。」—— 用户没异议就派。
+              报告长这样（一句话，别长篇大论）：「当前 <SN-A> 在跑 #<会话号>，<SN-B> 空闲；
+              本道队列还剩 N 条。现在把 <编号> 派到 <SN-B>。」—— 用户没异议就派。
               **多设备时绝不能跳过这步自己找一台"看起来空闲"的就开跑**：空闲与否以
               `devices` + `doctor --serial` 的输出为准，不以你的印象为准。
 
@@ -251,8 +255,9 @@
               
               一条一派之后，这条约束**天然就是队列本身**。**派发前唯一的准入动作是 `session.py doctor --serial <SN>`**：
               见「⛔ 不可派发」就一条都不派；doctor 给 ✅、且上一条的完成通知已经回来，才派下一条，派完立刻结束回合。
-              通知有三种形态 —— `finished` / `was stopped before it finished` / `failed before it finished`，
-              任一回来都算这条结束了。别因为「好像卡住了 / 忘了派没派」重派 —— 先找回 id 和它的通知。
+              任何一条「Background subagent …」结束通知都算这条结束了，常见的有 `finished` /
+              `was stopped before it finished` / `failed before it finished` / `ran out of room before it finished` /
+              `declined the task` / `ended abnormally (…) before it finished`。别因为「好像卡住了 / 忘了派没派」重派 —— 先找回 id 和它的通知。
               用户中途要加一条，就回「等着 <id> 结束，结束了我接着派」。
               
               ### 派完就结束回合
@@ -262,7 +267,7 @@
               - ✅ 派完直接结束回合
               - ❌ 不要 sleep 空等
               - ❌ 不要用 `list_agents` / `wait_agent` 探测 subagent 进度 ——
-                它们是给 Team 成员的，subagent 不在其中，返回 no-active-peer 不代表任务没跑
+                完成通知会自动送达本会话，轮询只会白白多耗回合
               - ❌ 不要反复列 `run_history` 猜它跑到哪
               
               唯一例外：用户中途问「跑到哪了」，用一次 `session.py list` 回答，然后照旧结束回合。
@@ -320,7 +325,7 @@
               （设备锁会拦，但拦下来那条就废了 —— 顺序排好，上一条 finish 完再 start 下一条）。
               句柄失效时工具会直接报错、不碰设备、不落证据（`handle_rejected`）：那说明**这个会话已经结束**
               （被收尾 / 被作废 / 编号拿错）。此时**立刻停手报回来**，不要换参数重试，也不要"不带 handle 再试一次"
-              绕过保护 —— 不带句柄的调用落的是机器级指针，证据可能写进别人的会话目录。
+              绕过保护 —— 不带句柄的设备调用会被工具直接拒绝；传的 serial 不是会话绑定的设备也会被拒。
               **`finish` 就是这条用例的终点：收尾之后一条设备调用都不许再发**（含"顺手补一张最终截图" ——
               那一刻会话已结束，补拍的帧会无家可归。要留最终状态，就在 finish **之前**那一帧拍）。
               一条一会话：start → 跑这条 → check 逐条勾 → finish，再回来交结论；不要中途换会话。
@@ -340,7 +345,7 @@
               是否 FAIL/BLOCKED，全部由执行者按原文和 status 定义自行判断。唯一例外是纯事实陈述：
               已知某隐含依赖在本机确实不可用时（明确缺失的素材、明确不可达的联网服务），只陈述
               该事实本身，不推演它对任何步骤 / 预期的影响。判不了回来问用户。
-              `android-case-check` 的「隐含依赖提醒」**只在回给用户的话里带一句，不写进这份话术**（话术里没有它的位置）。
+              `android-case-check`「类别 6 · 隐含依赖」节的提醒**只在回给用户的话里带一句，不写进这份话术**（话术里没有它的位置）。
               ### 核查类任务的话术（核查/复核也派下去，主 Agent 不亲自验证）
               
                 - 适用：执行者结论需要独立复核（如翻转自检、疑似缺陷证实、用例没覆盖的疑问）。
@@ -349,13 +354,13 @@
               给 android-executor 的话术（以下 start / finish 是**执行者**要跑的命令，写进话术原文；你自己一条都不跑）：
 
               1. 先开核查会话（--diag，不进正式记录），再核：
-                 <py> <tools>/session.py start --title "核查：<一句话说清要核什么>" --input "<核查指令全文>" --package "<包名>" --device <serial> --diag
+                 <py> <tools>/session.py start --title "核查：<一句话说清要核什么>" --input "@<核查指令文件>" --package "<包名>" --device <serial> --diag
               2. 话术里写清：
                  - 核什么（精确到页面与字段，不要复述你的怀疑）
-                 - 结论口径：证实 / 不成立 / 无法核实，各是什么意思
+                 - 结论口径：证实 / 不成立 / 无法核实，各是什么意思（无法核实一律收 BLOCKED）
                  - 不改动现场：不点保存/删除，核完 BACK 退出，设备停在进入时的页面
               3. 收尾由执行者 finish：
-                 <py> <tools>/session.py finish --handle <N:owner_token> --status <PASS|FAIL> --summary "核查结论 + 设备停留状态"
+                 <py> <tools>/session.py finish --handle <N:owner_token> --status <PASS|FAIL|BLOCKED> --summary "核查结论 + 设备停留状态"
               你的事：读他的会话记录与 findings 评估，不看他描述后自己再看一遍屏幕。
               ```
               
@@ -370,11 +375,11 @@
               | 某条用例跑过几次 / 什么结论 | `session.py list --title-contains "<标题片段>"`（可加 `--status FAIL`）。**`list` 不带参数只给最近 20 条**，查历史必须带过滤条件或 `--limit 0` | 会话数组（含 status、started_at） |
               | 哪些预期在抖 | `session.py stats --flaky [--min-runs 2]` | `{"flaky_expects":{"flaky":[…],"variants":[…]}}` |
               | 某次会话的开销 | `session.py stats --efficiency <sid>` | `{"efficiency":{"act","observe","swipe","cp_miss","ratio"}}` |
-              | 某条用例每条预期判得对不对 | `session.py report --id <sid>`（不给 `--id` 列所有已收尾会话） | 每条预期 `expect｜actual｜status` 对照，FAIL/BLOCKED 置顶 |
+              | 某条用例每条预期判得对不对 | `session.py report --id <sid>`（不给 `--id` 列所有正式会话里的 PASS / FAIL / BLOCKED，不含 ERROR 和 `--diag`） | 每条预期 `expect｜actual｜status` 对照，FAIL/BLOCKED 置顶 |
               
               **`report` 是判定抽查的唯一抓手**：判定全靠执行者自觉（工具不做语义检查），
               汇总前用它逐条对照「观察（actual）与结论（status）是否一致」——
-              actual 明写「未出现预期要的文案」却勾 PASS 的，就是圆话，打回重判，别照单全收。
+              actual 明写「未出现预期要的文案」却勾 PASS 的，就是圆话：向用户指出并重新派发复跑（已收尾的会话改不了），别照单全收。
               
               口径固定这么说：
               
@@ -388,7 +393,7 @@
               给用户看全貌时可以起测试台（常驻后台服务，默认端口 8900）：
               
               ```
-              <py> <tools>/webui.py --port 8900
+              <py> <tools>/../webui.py --port 8900
               ```
               
               它只是读库展示，攒出来的统计口径以上表为准。
@@ -463,15 +468,15 @@
         # ── 只读文件工具 ────────────────────────────────────────────────
         #
         # read / glob / grep 用来读用例 md、读 SKILL.md、看 run_history。
-        # 主 Agent 不改任何文件，所以 write / edit 必须显式关成 false ——
-        # dsh-tool-fs 里这两项默认是 true，只挂插件等于把它们打开。
+        # 主 Agent 只在用户明确要求保存用例时写文件（见 persona「用例来源」），所以 write 打开、edit 关闭 ——
+        # dsh-tool-fs 里这两项默认都是 true，edit 必须显式关成 false。
         - id: tool-fs
           name: '@deepseek-ai/dsh-tool-fs'
           config:
             read: true
             readImage: false
-            write: false       # 不改工具层代码，也不改用例
-            edit: false        # 同上
+            write: true        # 只用于用户明确要求时保存用例
+            edit: false        # 不改工具层代码、知识卡和已有文件
         - id: tool-fs-search
           name: '@deepseek-ai/dsh-tool-fs-search'
           config:
@@ -479,8 +484,9 @@
 
         # ── shell ───────────────────────────────────────────────────────
         #
-        # 主 Agent 用 bash 做三件事：
-        #   · 统计与状态检查（session.py list / current / reap --dry-run）
+        # 主 Agent 用 bash 跑：
+        #   · 统计与状态检查（session.py list / stats / report / devices / doctor / reap --dry-run）
+        #   · 队列与占用处置（case_queue.py build/next/mark/verify、session.py abandon/reap —— 会写文件或库）
         #   · 起停测试台 webui.py
         #   · 看运行产物（storage\run_history\<run_id>\）
         - id: tool-bash
@@ -501,20 +507,23 @@
         #    界面上表现为"Android 自动化测试"这个模式整个不见了 ——
         #    很容易误判成 preset 文件没同步，其实是这一个字段。
         #
-        # ⚠️ `model` 不要写 "inherit"。源码里是
-        #      configured?.model ?? parentOptions.model
-        #    **省略即继承**；写 "inherit" 会被当成字面量模型名去路由。
+        # ⚠️ `model` 的写法见下面 config 里的注释。
         - id: tool-subagent
           name: '@deepseek-ai/dsh-tool-subagent'
           config:
             provider: spawn
             # ⚠️ `model` 不写，不要写 "inherit"。
             #
-            #    源码（dsh-tool-subagent/lib/index.js）：
-            #      const baselineModel = configured?.model ?? parentOptions.model;
-            #    也就是**省略即继承父 Agent 的模型**。
+            #    子 Agent 的模型写在 `agentOptions.model`（Config 没有顶层 `model`）。
+            #    不写就继承父 Agent 的 provider / model（dsh-tool-subagent 的 preflightChildLlmRoute）；
+            #    Host 设置里配了 subagent.defaultModel 时以它为准。
             #    写 "inherit" 会被当成字面量模型名去路由，然后报找不到。
             toolName: subagent
+            # 执行子 Agent 用 medium 思考档（主 Agent 不受影响）。
+            # 前提：所用模型声明了 reasoningEfforts 且含 medium，否则派发报
+            # UNSUPPORTED_REASONING_EFFORT。
+            agentOptions:
+              reasoningEffort: medium
             # 子 Agent 固定用执行者 preset
             agentPreset: android-executor
             # 只列这一个 —— 别的 preset 进不来。
@@ -537,8 +546,8 @@
         #   · android_env       —— 环境与设备探测（工具检查）
         #   · android_read_file —— 读用例原文（UTF-8，不经 shell）
         # 其余（act / observe / state / gesture / system / read / vision /
-        # layout_check / perm）**不给它**：`handle` 是可选参数，不传就退回会话
-        # 指针，主 Agent 的一次点击会记进仍在 running 的执行者会话。
+        # layout_check / perm）**不给它**：设备工具虽然会拒绝不带 handle 的调用，
+        # 但主 Agent 本来就不该碰屏幕，这里直接不注册，少一条出错的路。
         # 靠 persona 写「不碰屏幕」不够，这里按名字收权限。
         #
         # ⚠ config.target 必须在这里显式写：插件自己的 cordis.patch.yml
@@ -555,7 +564,7 @@
         # ── 压缩 ────────────────────────────────────────────────────────
         #
         # 主 Agent 一个会话要派发十几条用例，上下文里攒着每条用例的完整报告，
-        # 所以压缩阈值比默认（0.8）低，中途就开始压。
+        # 所以压缩阈值比默认（0.9，且至少留 32k 余量）低，中途就开始压。
         - id: compaction
           name: cordis:group
           group: true
@@ -565,7 +574,7 @@
           config:
             - id: compaction-basic
               name: '@deepseek-ai/dsh-compaction-basic'
-              # 提前压缩：默认 0.8 意味着 128k 窗口要涨到 102k 才压。
+              # 提前压缩：默认 0.9 + 32k 余量，128k 窗口要涨到约 95k 才压。
               # 主 Agent 的报告累积很快，50% 就开始压更稳。
               config:
                 thresholdRatio: 0.5
@@ -627,7 +636,7 @@
                             ```
                             
                             知识卡是 `assets/knowledge/<包名>.md`，跨 App 的系统界面在 `_system.md`。
-                            卡里是客观事实：什么情况下会发生什么、怎么运作、怎么算符合预期。
+                            卡里是客观事实：什么情况下会发生什么、怎么运作、有什么坑。**判 PASS / FAIL 只按用例预期原文，不按卡里的说法放宽。**
                             
                             **只查这条用例用得上的部分。** `query` 问准一点，`section` 一次读该读的几节：
                             
@@ -657,15 +666,15 @@
                             原样照抄。这个会话期间的**每一次设备调用**
                             都带它（`android_act` / `android_observe` / `android_read` / `android_state` /
                             `android_gesture` / `android_system`，以及授/撤权限时的 `android_perm`；手敲命令行就是 `--handle <N:owner_token>`，
-                            `check` / `finding` / `finish` 也一样要带）。
+                            `check` / `finding` / `findings-batch` / `finish` 也一样要带）。
                             
-                            **它管的是证据落谁家。** 归属只有一个来源：**库里的 `sessions.run_id`**。工具拿 sid 回库查两件事
-                            —— **这个会话还开着吗**、**它自己的运行目录是哪个**；任一不成立就地报错 `handle_rejected`，
+                            **它管的是证据落谁家。** 归属只有一个来源：**库里的 `sessions.run_id`**。工具拿 sid 回库查
+                            —— 句柄格式、**这个会话还开着吗**、**属主 token 对不对**、**它自己的运行目录还在不在**；任一不成立就地报错 `handle_rejected`，
                             **不碰设备、不落证据**（详见 SKILL.md「归属句柄」节）。
                             
-                            - 看到 `handle_rejected` = **这个会话已经结束了**（被收尾 / 被作废 / 编号拿错） →
-                              停手如实报回来，别换参数重试，**更别「去掉 handle 再试一次」绕过保护**
-                            - 要接着干就重新 `start` 拿新句柄；句柄不跨用例、不跨会话复用
+                            - 看到 `handle_rejected`（会话已结束 / 编号或 token 抄错 / 运行目录已回收）→
+                              停手把报错原文如实报回来，别换参数重试，**更别「去掉 handle 再试一次」绕过保护**
+                            - 会话已结束、要接着干的，重新 `start` 拿新句柄；token 不匹配的只报回、不重开。句柄不跨用例、不跨会话复用
                             
                             - ❌ 不要为省时间把两条并进一个会话
                             - ❌ 不要一次把两条用例的预期混着记
@@ -677,21 +686,23 @@
                             用例有几条预期，就跑几次 `check`：
                             
                             ```
-                            <py> <tools>/session.py check --handle <N:owner_token> --status PASS --expect-id 3 --actual "activity=XxxActivity；sig 有 rid=iv_add_hint"
+                            <py> <tools>/session.py check --handle <N:owner_token> --status PASS --expect-id 3 --actual "activity=XxxActivity；nodes 里有 rid=<控件 rid>"
                             ```
                             
                             - `--expect-id` 是**这条用例预期的序号（1 起）**，不是原文里印的编号 —— 原文编号可能从
                               2 开始、可能是「1~2」这种区间，序号才是稳定的对齐键。序号见 start 返回的 `expect_items`。
                             - **不用传 `event_id`**：工具自动绑「当下这一帧」。参数里根本没有 `--event`，所以没法
                               回头挑一帧更好看的旧图。
-                            - **两次勾选之间必须真看一眼**：中间没有新的看/动事件，`check` 会拒绝（"不能连着打勾"）。
+                            - **两次勾选之间必须真看一眼**：中间没有新的带截图 / 视图树的事件（如 `android_act`、`android_observe`；`android_state` 这类不算），`check` 会拒绝（"不能连着打勾"）。
                               节奏是「做一步 → 看一眼 → 勾一条」。`multi_stage_swipe` 松手后工具会自动取证一帧，
                               可直接据此 check，不用额外 observe。
-                            - 没勾完就 `finish --status PASS` 会被拦下，点名哪几条没勾。真没机会验的用 `BLOCKED`
-                              并在 summary 写明原因。
+                            - 没勾完就 `finish --status PASS` 会被拦下，点名哪几条没勾。没验到的也要逐条 `check`：没机会验的勾 `BLOCKED`，
+                              验了没验到的勾 `FAIL`，全部勾完再按派生结论 `finish`（只勾了通过的几条就直接 `finish --status BLOCKED` 会被拒）。
+                              被测/关联包崩溃按 SKILL.md 的崩溃处置直接 FAIL 收尾。
                             - `finding` / `findings-batch` 只在没有预期清单的自由文本用例上写 PASS；
                               有清单时它们写 PASS 会被工具直接拒（没有绑当帧的门禁）。
-                              那两个命令确实要用时，显式传 `--event-id`（边做边抄，不要事后补、不要空数组）。
+                              确实要用时：`finding` 传 `--event-id`（可重复）；`findings-batch` 没有这个参数，在 JSON 每项写 `event_id: [..]`。
+                              边做边抄，不要事后补、不要空数组。
                             
                             ### 翻转：上次 FAIL / BLOCKED，这次 PASS
 
@@ -722,6 +733,9 @@
                             
                             ## 判结论
                             
+                            **核心原则：现实与预期只要有一点不满足，这条预期就是 FAIL 或 BLOCKED，绝不能是 PASS。**
+                            预期里的每个要求（文案、数值、范围、状态、数量）都要实测对上；拿不准算不算满足，就是没证明满足，不给 PASS。
+
                             四档结论（PASS / FAIL / BLOCKED / ERROR 的准确口径）与容易混的四种情形
                             **以 SKILL.md「Session 判定规则」节为准**（先读它再下结论）。
                             
@@ -734,7 +748,7 @@
                             - ❌ 不清理、不「恢复原状」：本 App 的业务数据、设置项、登录态跑完原样留着
                             - ✅ 例外只有一类：**用例要求你改了的**设备级共享状态（WiFi / 蓝牙 / 定位 / 亮度 / 音量 / 时区 / 语言 / 装卸载等），
                               那个改动是你做的，跑完撤回。用例没要求你改的就没有什么要还原（细则以 SKILL.md「跑完要不要还原」为准）
-                            - ✅ 用例里「（最多 N）」「（共 10 种）」这类括号是**规格**，要验；对不上就照实判
+                            - ✅ 用例里「（最多 N）」「（共 N 种）」这类括号是**规格**，要验；对不上就照实判
                             
                             ## 看图：先问 UI 树，答不了再查图
                             
@@ -758,14 +772,14 @@
                             ## 操作要点
                             
                             ```
-                            android_observe()
-                            android_act(action="tap", x=1520, y=961, via="rid=btn_ok", why="提交表单")
-                            android_act(action="input", x=1520, y=375, text="<文本>", via="rid=et_name")
-                            android_act(action="input", x=1520, y=375, text="", via="rid=et_name")       # 清空
-                            android_act(action="swipe", from="540,2000", to="540,800", dur=300)
-                            android_act(action="drag", from="300,1200", to="800,1200", dur=500)
-                            android_act(action="back")                        # home / recents 也是 act 的动作
-                            android_read(region="0,200,3040,600")
+                            android_observe(handle="<N:owner_token>")
+                            android_act(action="tap", x=1520, y=961, via="rid=btn_ok", why="提交表单", handle="<N:owner_token>")
+                            android_act(action="input", x=1520, y=375, text="<文本>", via="rid=et_name", handle="<N:owner_token>")
+                            android_act(action="input", x=1520, y=375, text="", via="rid=et_name", handle="<N:owner_token>")       # 清空
+                            android_act(action="swipe", from="540,2000", to="540,800", dur=300, handle="<N:owner_token>")
+                            android_act(action="drag", from="300,1200", to="800,1200", dur=500, handle="<N:owner_token>")
+                            android_act(action="back", handle="<N:owner_token>")   # home / recents 也是 act 的动作
+                            android_read(region="0,200,3040,600", handle="<N:owner_token>")
                             ```
                             
                             坐标从本次返回的 `next[].c` 里取，不要凭上一屏的位置推。
@@ -778,7 +792,7 @@
                               {"type":"move","to":"800,1200","dur":500},
                               {"type":"hold","dur":1000},
                               {"type":"move","to":"800,600","dur":400}
-                            ], why="按住目标，经 A 点停留后拖到 B 点")
+                            ], why="按住目标，经 A 点停留后拖到 B 点", handle="<N:owner_token>")
                             ```
                             
                             `start` / `to` 是 `"x,y"` 整数像素；`move` 必填 `to`，`hold` 不填坐标；
@@ -806,11 +820,11 @@
                             
                             ## 权限：act 自动点弹窗
                             
-                            `android_act` 走完会自动点掉权限弹窗，这一层不用管，也不必为此加步骤。
+                            `android_act` 的 `tap` / `longclick` 之后会自动点掉权限弹窗（其它动作和 `android_observe` 不处理），这一层不用管，也不必为此加步骤。
                             媒体类「先拒后允」的两阶段规则、`permAction="deny"` 测拒绝分支、
                             `android_perm` 何时用、`unmatched` 永久拒绝怎么处理，**以 SKILL.md「权限」节为准**。
-                            一句话：默认不用管；测拒绝分支才声明 `permAction="deny"`；
-                            弹窗根本不出现时才动 `android_perm`（查 / grant / revoke）。
+                            一句话：`tap` / `longclick` 之后的权限框默认不用管；测拒绝分支才声明 `permAction="deny"`（测完 `perm-intent --clear`）；
+                            不再弹框时用 `android_perm` 查状态；重跑拒绝分支先 `android_state(action="revoke")` 再 `perm-intent --clear`。
                             
                             ## 用命令查询系统状态
 
@@ -824,11 +838,11 @@
                             **只在用例要求时用**（用例写「首次使用」「清除应用数据」才清）。
                             
                             ```
-                            android_state(action="clear", package="<包名>")
-                            android_state(action="start", package="<包名>", activity="...")
-                            android_state(action="stop",  package="<包名>")
-                            android_state(action="grant", package="<包名>", perm="camera")
-                            android_state(action="revoke", package="<包名>", perm="camera")
+                            android_state(action="clear", package="<包名>", handle="<N:owner_token>")
+                            android_state(action="start", package="<包名>", activity="...", handle="<N:owner_token>")
+                            android_state(action="stop",  package="<包名>", handle="<N:owner_token>")
+                            android_state(action="grant", package="<包名>", perm="camera", handle="<N:owner_token>")
+                            android_state(action="revoke", package="<包名>", perm="camera", handle="<N:owner_token>")
                             ```
                             
                             用例没写清理就什么都不做。清完数据再进 App 会重弹隐私协议和权限框，那是正常的。
@@ -848,7 +862,7 @@
                             
                             用派发话术里「## 设备 serial：」给的那个号，每次设备调用都带上。
                             你的会话已绑定这台设备（start --device），不传时工具会解析到同一台；
-                            传了就用你传的 —— 两者必须一致，别跨机操作。
+                            传了别的设备号会被工具直接拒绝 —— 一个会话只能操作它自己的那台设备。
                             
                             ## 工作方式
                             
@@ -921,7 +935,7 @@
         - id: tool-bash
           name: '@deepseek-ai/dsh-tool-bash'
           config:
-            # 执行测试命令天然是同步的：act/observe 都是"发了命令等结果"，
+            # 执行者的 bash 只跑 session.py，都是同步命令（发了等结果），
             # 没有"起了之后继续干别的"的需求。关掉能减少一类心智负担
             # （它不用管"我起的那个后台进程还在不在"）。
             #
@@ -947,7 +961,7 @@
         # ── 压缩 ────────────────────────────────────────────────────────
         #
         # 执行者的上下文涨得最快：每轮工具返回约 1.5k 字符，长用例能冲到 190k token。
-        #   默认 thresholdRatio=0.8 -> 128k 窗口要涨到 102k 才压。
+        #   默认 thresholdRatio=0.9（且至少留 32k 余量）-> 128k 窗口要涨到约 95k 才压。
         #   降到 0.5 让它中途就开始压。
         #   retainTokens=20000 保留最近约 10 轮完整工具返回，
         #   更早的（点过什么、看到什么）压成摘要就够。

@@ -123,7 +123,7 @@ has("SKILL", SKILL, "「入口找不到」到底判 FAIL 还是 BLOCKED", "入�
 ck("「遇阻」节不再自己定义 FAIL/BLOCKED", "完整口径只在下面「Session 判定规则」节" in SKILL)
 
 print("== #23 UIUX 口径与整批确认")
-has("tester persona", TESTER, "**UIUX / 视觉稿比对**", "具体可核对的值", "以 `android-case-check` 的 UIUX 小节为准")
+has("tester persona", TESTER, "**UIUX / 视觉稿比对**", "具体可核对的值", "以 `android-case-check` 类别 6 里「UIUX / 视觉稿比对」那段为准")
 lacks("tester persona", TESTER, "UIUX 视觉稿比对、主题深浅模式")
 has("tester persona 整批", TESTER, "用户**已经点名要跑这批**", "不再二次确认", "不许跳过清单直接往下派")
 has("case-check", CHECK, "用例作者把原文改成具体可核对的值之后")
