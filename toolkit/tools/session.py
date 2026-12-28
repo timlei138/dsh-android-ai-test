@@ -1293,7 +1293,7 @@ def main() -> None:
     s.add_argument("--note", default="", help="恢复原因，随事件入库")
 
     s = sub.add_parser("perm-intent",
-                       help="声明/查看/清除权限响应意图（act/observe 遇到权限弹窗时按此自动响应）")
+                       help="声明/查看/清除权限响应意图（act 遇到权限弹窗时按此自动响应）")
     s.add_argument("--action", default=None, choices=["grant", "deny"],
                    help="遇到权限弹窗点【同意】(grant) 还是【拒绝】(deny)")
     s.add_argument("--perm", default="",
@@ -2453,7 +2453,7 @@ def main() -> None:
             print(json.dumps({"ok": ok, "session_id": sid,
                               "intent": {"action": args.action, "permission": args.perm,
                                          "expires_in_s": db.PERM_INTENT_TTL_S},
-                              "hint": (f"后续 act/observe 遇到权限弹窗将自动点"
+                              "hint": (f"后续 act 动作遇到权限弹窗将自动点"
                                        f"【{'同意' if args.action == 'grant' else '拒绝'}】"
                                        f"；有效期 {db.PERM_INTENT_TTL_S:.0f} 秒，"
                                        f"超过后仍按此声明执行但动作日志会标 ⚠️；"

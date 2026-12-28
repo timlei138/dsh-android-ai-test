@@ -61,14 +61,19 @@ def dialog_xml(prompt="日历正在尝试打开摄像头", deny="拒绝", with_p
 
 
 class FakeDevice:
-    """只记录坐标和设备端点击时长的假设备。"""
+    """只记录快速输入命令的假设备（权限按钮不再走 u2 的同步注入）。"""
 
     def __init__(self):
         self.clicks = []
-        self.jsonrpc = SimpleNamespace(click=self._click)
+        self.commands = []
 
-    def _click(self, x, y, duration_ms):
-        self.clicks.append((x, y, duration_ms))
+    def shell(self, command):
+        command = list(command)
+        self.commands.append(command)
+        _, sub, x1, y1, x2, y2, hold_ms = command
+        assert sub == "swipe" and x1 == x2 and y1 == y2, command
+        self.clicks.append((int(x1), int(y1), int(hold_ms)))
+        return SimpleNamespace(exit_code=0, output="")
 
 
 def run(frames, action=None, denied=None, recorded=None):
@@ -162,6 +167,12 @@ def _():
     expect(result["handled"], "应点掉一个按钮")
     expect(dev.clicks == [(*result["clicks"][0]["center"], 30)],
            f"权限按钮应使用 30 ms 坐标点击，实际 {dev.clicks}")
+    expect(dev.commands == [["input", "swipe",
+                             str(result["clicks"][0]["center"][0]),
+                             str(result["clicks"][0]["center"][1]),
+                             str(result["clicks"][0]["center"][0]),
+                             str(result["clicks"][0]["center"][1]), "30"]],
+           f"权限按钮应走 shell input 快速点击，实际 {dev.commands}")
     expect(result["clicks"][0]["text"] == "拒绝",
            f"第一次应点普通拒绝，实际 {result['clicks']}")
     expect(result.get("phase_first_deny") is True, "应标记 phase_first_deny")

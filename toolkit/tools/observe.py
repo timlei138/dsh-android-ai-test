@@ -48,8 +48,8 @@ def main() -> None:
     #   observe 是只读操作，它自己不会引发权限申请；在这里点弹窗等于让
     #   「看一眼」去改设备状态，职责错位。而且每步都付一次检测钱（历史
     #   1,139 次 observe × ~1s），为的只是冷启动后那一次可能撞上的框。
-    #   权限由两处兜底：① 点击类动作（tap/longclick）走完会顺手点掉弹窗；
-    #   ② AI 需要时可以调 android_perm 用 adb 直接授予。
+    #   权限由两处兜底：① act 的所有动作（tap/longclick/swipe/back…）走完
+    #   会顺手点掉弹窗；② AI 需要时可以调 android_perm 用 adb 直接授予。
 
     try:
         info = capture(d, png, xml, meta)

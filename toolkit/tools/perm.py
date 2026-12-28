@@ -18,6 +18,8 @@ from __future__ import annotations
 import re
 import time
 
+import fast_input
+
 
 # ★ UTF-8 兜底：Windows 控制台默认 GBK，print 一个 ⚠️/✅ 就崩。
 #   必须在任何输出之前调用（含 argparse 的报错输出）。
@@ -476,7 +478,9 @@ def handle(d, action: str | None = None, shot=None, on_dialog=None,
                                      "clicked": True, "text": btn["text"]})
         before = sig
         try:
-            d.jsonrpc.click(*btn["center"], 30)
+            # 用 shell input 快速点击：u2 的 jsonrpc.click 走 UiAutomation 同步注入，
+            # 设备启用第三方无障碍服务时会被阻塞数秒，权限框约 6s 就自动消失了。
+            fast_input.tap(d, *btn["center"])
             result["clicks"].append({"text": btn["text"], "rid": btn["rid"],
                                      "center": btn["center"]})
             result["handled"] = True

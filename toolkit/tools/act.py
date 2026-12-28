@@ -38,6 +38,7 @@ from common import (add_common_args, add_common_args_all_subcommands, apply_stdi
                     connect, emit, evidence_paths, fail, guard_terminated,
                     log_auto, log_crash_event, rel, summarize_xml, texts_payload)
 import checkpoint
+import fast_input
 from multi_stage_swipe import parse_swipe, check_bounds, run_swipe
 from toast import read_device_time, read_toast
 
@@ -123,7 +124,8 @@ def watch_and_click(d, stages: list[list[str]], timeout_ms: int,
                 try:
                     obj = d(**sel)
                     if obj.exists:
-                        obj.click()
+                        x, y = obj.center()
+                        fast_input.tap(d, x, y)
                         clicked.append({"stage": idx, "spec": spec,
                                         "waited_ms": round((time.time() - t_start) * 1000)})
                         hit = True
@@ -338,18 +340,19 @@ def _run_action(args, d, swipe_spec, perm_inline, via, why, paths,
                 if i:
                     time.sleep(gap / 1000)
                 if args.action == "longclick":
-                    # d.long_click 的默认长按时间是 500ms，等于安卓View触发长按的默认阈值，因此这里不做调整
-                    timed_call("action", d.long_click, args.x, args.y)
+                    # 按住 500ms（安卓 View 长按阈值默认 400ms 左右）
+                    timed_call("action", fast_input.longclick, d, args.x, args.y)
                 else:
-                    # d.click(x,y) 按下后默认的停留时间是 100ms，但是有些自定义View不支持，例如 zui 系统设置中的日期滚轮选择器就不响应大于 94ms 的点击（可能与长按检测、防误触逻辑有关）。所以改成按下后停留 30 ms。
-                    timed_call("action", d.jsonrpc.click, args.x, args.y, 30)
+                    # 按住 30ms：有些自定义 View 不响应 100~300ms 的长按式点击
+                    # （如日期滚轮选择器），30ms 才稳定触发普通点击。
+                    timed_call("action", fast_input.tap, d, args.x, args.y)
             action = {"type": args.action, "x": args.x, "y": args.y}
             if repeat > 1:
                 action["repeat"] = repeat
                 action["gap_ms"] = gap
         elif args.action == "input":
             if not args.no_click:
-                timed_call("action", d.jsonrpc.click, args.x, args.y, 30)
+                timed_call("action", fast_input.tap, d, args.x, args.y)
                 timed_call("input_focus_wait", time.sleep, 0.3)
             timed_call("action", d.send_keys, args.text, clear=not args.append)
             action = {"type": "input", "x": args.x, "y": args.y, "text": args.text,
@@ -363,7 +366,7 @@ def _run_action(args, d, swipe_spec, perm_inline, via, why, paths,
             for i in range(repeat):
                 if i:
                     time.sleep(gap / 1000)
-                timed_call("action", d.swipe, x1, y1, x2, y2, args.dur / 1000)
+                timed_call("action", fast_input.swipe, d, x1, y1, x2, y2, args.dur)
             action = {"type": "swipe", "from": [x1, y1], "to": [x2, y2], "dur_ms": args.dur}
             if repeat > 1:
                 action["repeat"] = repeat
@@ -377,16 +380,16 @@ def _run_action(args, d, swipe_spec, perm_inline, via, why, paths,
             timed_call("action", run_swipe, d, *swipe_spec)
             action = {"type": "multi_stage_swipe", "start": args.start, "stages": json.loads(args.stages)}
         elif args.action == "back":
-            timed_call("action", d.press, "back")
+            timed_call("action", fast_input.key, d, fast_input.KEY_BACK)
             action = {"type": "back"}
         elif args.action == "home":
-            timed_call("action", d.press, "home")
+            timed_call("action", fast_input.key, d, fast_input.KEY_HOME)
             action = {"type": "home"}
         elif args.action == "recents":
-            timed_call("action", d.press, "recent")
+            timed_call("action", fast_input.key, d, fast_input.KEY_RECENTS)
             action = {"type": "recents"}
         else:
-            timed_call("action", d.shell, f"input keyevent {args.code}")
+            timed_call("action", fast_input.key, d, args.code)
             action = {"type": "key", "code": args.code}
     except Exception as e:  # noqa: BLE001
         fail(f"动作执行失败: {e}")
@@ -398,7 +401,6 @@ def _run_action(args, d, swipe_spec, perm_inline, via, why, paths,
     #    (831,376)（动画中间帧），稳住后才到 (2171,1420)。整段动画约 300ms。
     #    漏掉这个等待，后面拿到的是动画中间帧的坐标，点了点空。
     timed_call("settle_wait", time.sleep, args.settle / 1000)
-    _is_click = args.action in ("tap", "longclick")
 
     # ⚠️ evidence_paths() 已在动作前调用，**只调一次**，别在这里再调一遍。
     #   它内部会 mkdir + auto_name() 自增序号：调两次就会多建一个空目录、
@@ -460,9 +462,10 @@ def _run_action(args, d, swipe_spec, perm_inline, via, why, paths,
 
     # ── 权限弹窗处理 ─────────────────────────────────────────────────────
     #
-    # 只有**点击类动作**（tap / longclick）才查权限：权限申请几乎只会被点击触发
-    # （用户 2026-11-06 裁决）。swipe / back / home / input / key 一律不查 ——
-    # 为极低概率的场景让每步都付一次检测钱不划算，代码也别复杂化。
+    # **所有动作**都查权限：权限申请不只由点击触发 —— back 回到页面、
+    # 滑动进入新页面、启动输入等都可能触发系统权限框；只查点击类动作会漏掉，
+    # 且权限框约 6s 自动消失，事后让 AI 再看一眼再点已经来不及。
+    # 第一轮 shot() 直接落成本次 act 的证据，不额外多拍一次。
     #
     # 流程是一条直线，每一轮**只拍一次**（截图+dump），拍完直接拿那份 dump 判断：
     #   点 → 等 settle → 拍一份 → 有权限框就点 → 等 300ms → 拍一份 → 循环到框消失
@@ -522,49 +525,48 @@ def _run_action(args, d, swipe_spec, perm_inline, via, why, paths,
 
     _captured = None                    # 已拍好的采集结果，避免拍第二遍
     perm_intent_expired = False         # 声明的权限意图已过期（要写进 detail）
-    if _is_click:
-        try:
-            from db import current_session, get_db
-            si = current_session()
-            intent = get_db().get_perm_intent(si) if si else None
-            # ⚠️ 过期不进默认分支：`get_perm_intent` 现在过期也返回 action，
-            #    带 expired=True。照声明执行但**必须在日志里喊出来** ——
-            #    否则「声明过 deny、实际点了允许」会像旧版一样悄无声息
-            #    （N-15：10 分钟后静默反转成 grant，这条用例其实没测拒绝路径）。
-            if intent and intent.get("expired"):
-                perm_intent_expired = True
-            import perm as _perm
-            # ★ 2026-11-27 两阶段（人明确裁决）：同一类媒体权限「第一次拒绝、
-            #   第二次同意」。已拒过的键持久化在会话上，不靠 TTL 过期这种副作用。
-            _db = get_db()
-            _denied = _db.perm_denied_keys(si) if si else set()
+    try:
+        from db import current_session, get_db
+        si = current_session()
+        intent = get_db().get_perm_intent(si) if si else None
+        # ⚠️ 过期不进默认分支：`get_perm_intent` 现在过期也返回 action，
+        #    带 expired=True。照声明执行但**必须在日志里喊出来** ——
+        #    否则「声明过 deny、实际点了允许」会像旧版一样悄无声息
+        #    （N-15：10 分钟后静默反转成 grant，这条用例其实没测拒绝路径）。
+        if intent and intent.get("expired"):
+            perm_intent_expired = True
+        import perm as _perm
+        # ★ 2026-11-27 两阶段（人明确裁决）：同一类媒体权限「第一次拒绝、
+        #   第二次同意」。已拒过的键持久化在会话上，不靠 TTL 过期这种副作用。
+        _db = get_db()
+        _denied = _db.perm_denied_keys(si) if si else set()
 
-            def _on_denied(key: str, _sid=si) -> None:
-                """第一次点了某类权限的「拒绝」——立刻记到会话上。
+        def _on_denied(key: str, _sid=si) -> None:
+            """第一次点了某类权限的「拒绝」——立刻记到会话上。
 
-                必须在**点完就当步**记下来：这条用例下一个动作触发同类权限框时，
-                要靠它翻成「同意」；只写在内存里的话，中间隔着别的 tool 进程就丢了。
-                """
-                if _sid:
-                    _db.mark_perm_denied(_sid, key)
+            必须在**点完就当步**记下来：这条用例下一个动作触发同类权限框时，
+            要靠它翻成「同意」；只写在内存里的话，中间隔着别的 tool 进程就丢了。
+            """
+            if _sid:
+                _db.mark_perm_denied(_sid, key)
 
-            perm_result = timed_call(
-                "permission", _perm.handle, d,
-                intent["action"] if intent else None,
-                shot=_shot_for_perm, on_dialog=_snap_perm_dialog,
-                settle_s=0.3, denied_keys=_denied, on_denied=_on_denied)
-            if intent and intent.get("expired"):
-                # 交给下面的 detail 拼接用（handle 的返回体里不带 TTL）
-                perm_result["perm_intent_ttl_s"] = intent.get("ttl_s")
-        except Exception as e:  # noqa: BLE001
-            # N-18：权限流程自己抛异常时**不能悄悄丢掉这条结果**。
-            # 旧写法只塞 {"error": ...}，而下面所有消费点（detail / 落库 /
-            # payload）都先看 `detected` —— 于是这条结果既不进 detail，
-            # 也不进事件，复盘时只剩一个"点了但没反应"的裸动作。
-            # detected=None 表示"判不了"（≠ 没有弹窗），配合 error 字段，
-            # 让 detail、事件和 payload 三处都喊出来。
-            perm_result = {"detected": None, "error": str(e),
-                           "error_kind": "permission_flow_failed"}
+        perm_result = timed_call(
+            "permission", _perm.handle, d,
+            intent["action"] if intent else None,
+            shot=_shot_for_perm, on_dialog=_snap_perm_dialog,
+            settle_s=0.3, denied_keys=_denied, on_denied=_on_denied)
+        if intent and intent.get("expired"):
+            # 交给下面的 detail 拼接用（handle 的返回体里不带 TTL）
+            perm_result["perm_intent_ttl_s"] = intent.get("ttl_s")
+    except Exception as e:  # noqa: BLE001
+        # N-18：权限流程自己抛异常时**不能悄悄丢掉这条结果**。
+        # 旧写法只塞 {"error": ...}，而下面所有消费点（detail / 落库 /
+        # payload）都先看 `detected` —— 于是这条结果既不进 detail，
+        # 也不进事件，复盘时只剩一个"点了但没反应"的裸动作。
+        # detected=None 表示"判不了"（≠ 没有弹窗），配合 error 字段，
+        # 让 detail、事件和 payload 三处都喊出来。
+        perm_result = {"detected": None, "error": str(e),
+                       "error_kind": "permission_flow_failed"}
     # 有没有权限相关的事要上报：真的检测到弹窗，或者流程自己出错了
     _perm_reported = bool(perm_result) and bool(
         perm_result.get("detected") or perm_result.get("error"))

@@ -197,6 +197,27 @@ print("== #2 执行参考：崩溃口径与代码 / SKILL 一致（2026-12-04）
 has("执行参考", EXEC_REF, "2026-12-04", "其它进程（`other`）崩溃不打断执行，也不改结论", "其它进程崩溃**不拦** PASS")
 lacks("执行参考", EXEC_REF, "一律判 FAIL**（用户规则 2026-12-02）", "会话最终结论必须是 **FAIL**", "无关包崩溃也一样")
 
+print("== #49 前置具体规格不符 → BLOCKED，不拿相似物顶替（2026-12-28）")
+has("SKILL", SKILL, "前置条件先核对", "具体规格", "不准拿相似项", "拉伸 / 缩放 / 改造 / 拼凑 / 改属性", "前置不满足：用例要求")
+has("executor persona", EXECUTOR, "前置条件先核对", "不拿相似物顶替", "拉伸 / 缩放 / 改造 / 拼凑 / 改属性", "前置不满足：用例要求")
+
+print("== #50 BLOCKED 不复核；不为了跑起来硬凑（2026-12-28）")
+has("tester persona", TESTER, "BLOCKED 不复核", "不派核查会话")
+has("tester persona", TESTER, "不是为了把每条用例都跑出结果", "错误的执行比 BLOCKED 更危险")
+has("SKILL", SKILL, "不是非要让用例跑起来", "错误的执行比 BLOCKED 更危险")
+has("executor persona", EXECUTOR, "不是非要让用例跑起来", "错误的执行比 BLOCKED 更危险")
+
+print("== #51 权限自动处理覆盖所有 act 动作（2026-12-28）")
+has("SKILL", SKILL, "所有动作（tap / longclick / input / swipe / drag / back / home / recents / key）",
+    "`android_observe`、`android_system`、`android_gesture` 不处理权限框")
+has("executor persona", EXECUTOR, "之后都会自动检测并点掉权限弹窗（`android_observe` 不处理）")
+
+print("== #52 界面文案/desc 只是线索，不是操作约束（2026-12-28）")
+has("SKILL", SKILL, "`t`（含 content-desc）等界面文案只是线索，不是操作约束",
+    "按常规手势实际尝试", "以实际界面结果判定")
+has("executor persona", EXECUTOR, "界面文案（含 content-desc）只是线索，不是操作约束",
+    "不能据此断定「工具不支持」")
+
 print()
 print("=" * 70)
 if FAIL:
