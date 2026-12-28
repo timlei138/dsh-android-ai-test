@@ -461,8 +461,18 @@ select:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px var(--
 .test-box .meta { color: var(--muted); font-size: 12.5px; }
 
 /* ── 会话详情 ───────────────────────────────────────────────── */
-.back { margin-bottom: 12px; }
-.session-playback-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 16px; }
+/* 详情页右侧悬浮导航；右内边距给它让位，避免盖住内容 */
+#main:has(.float-nav) { padding-right: max(72px, calc((100% - 1200px) / 2)); }
+.float-nav { position: fixed; right: 14px; bottom: 24px; z-index: 50; display: flex; flex-direction: column; gap: 8px; }
+.float-nav button {
+  width: 48px; height: 48px; padding: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  font-size: 11px; line-height: 1.25; border-radius: 12px; background: var(--card); box-shadow: var(--shadow);
+}
+.float-nav b { font-size: 15px; font-weight: 600; }
+.detail-title { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.detail-title h1 { min-width: 0; overflow-wrap: anywhere; }
+.session-playback-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.detail-head .quote { max-height: 420px; }
 .detail-head { margin-bottom: 18px; }
 .detail-head h1 { margin-bottom: 8px; }
 .detail-head h1 .chip { vertical-align: middle; margin-left: 4px; }
@@ -487,13 +497,14 @@ select:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px var(--
 .ev-back button { font-size: 12px; padding: 3px 10px; color: var(--pass); font-weight: 600; }
 .finding-flash { animation: fflash 1.4s ease-out; }
 @keyframes fflash { 0%, 55% { background: var(--accent-soft); } 100% { background: transparent; } }
-.findings { display: flex; gap: 8px; flex-wrap: wrap; margin: 14px 0; }
+.findings { display: flex; flex-direction: column; gap: 8px; margin: 14px 0; }
 .finding {
   background: var(--card); border: 1px solid var(--border); border-radius: 10px;
-  padding: 9px 12px; font-size: 13px; max-width: 540px; box-shadow: var(--shadow);
+  padding: 12px 16px; font-size: 13px; box-shadow: var(--shadow);
 }
 .finding b { margin-right: 6px; font-weight: 600; }
-.finding .small { color: var(--muted); font-size: 12px; }
+.finding .small { color: var(--muted); font-size: 12px; margin-top: 6px; }
+.f-actual { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border); }
 .row-num {
   display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px;
   padding: 0 5px; margin-right: 6px; border-radius: 6px; background: var(--bg3); color: var(--muted);
@@ -709,3 +720,5 @@ select:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px var(--
   .kb-list .card { flex: none; }
   .kb-editor textarea { min-height: 50vh; }
 }
+@media (max-width: 820px) { .preset-hint { display: none; } }
+.preset-hint { white-space: nowrap; }

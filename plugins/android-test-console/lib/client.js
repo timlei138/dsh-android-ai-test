@@ -10,7 +10,7 @@
  *     同源的 `/android-test/`（host 插件的静态站点 + API）。
  *   - 在 `sidebar.panellist` 注册入口「测试控制台」，点它由 DSH 的 layout 切到
  *     我们的 main 面板（不需要自己调 ctx.layout.selectPanel）。
- *   - 面板工具条上的「以此模式新建会话」按钮：实时读取
+ *   - iframe 页面顶部导航里的「以此模式新建会话」按钮：实时读取
  *     `ctx.remote.agentPresets.list()`，找到运行时的默认 preset（isDefault 且
  *     未 broken），用 `ctx.uiWorkspace.startSession(undefined, { agentPreset })`
  *     新建一个使用该 preset 的空白会话。
@@ -121,170 +121,72 @@ window.__ModuleLoader__.load({
         );
       }
 
-      function Panel(props) {
-        const [busy, setBusy] = React.useState(false);
-        const [err, setErr] = React.useState("");
-        const [hover, setHover] = React.useState(false);
-        const [preset, setPreset] = React.useState(null);
-        const busyRef = React.useRef(false);
+      /**
+       * 把「默认模式 + 新建会话」挂进控制台页面（同源 iframe）的顶部导航右侧，
+       * 不在 iframe 外面另占一行。按钮样式沿用控制台自己的 button.ghost。
+       */
+      function mountTopbarButton(doc) {
+        const bar = doc && doc.querySelector(".topbar-inner");
+        if (!bar) return;
+        const make = (tag, props) => Object.assign(doc.createElement(tag), props);
+        const hint = make("span", { className: "small preset-hint" });
+        const err = make("span", { className: "small" });
+        err.setAttribute("role", "alert");
+        err.style.color = "var(--fail)";
+        const btn = make("button", {
+          type: "button",
+          className: "ghost sm",
+          textContent: "以此模式新建会话",
+          title: "用当前默认模式新建一个空白会话",
+        });
+        btn.style.whiteSpace = "nowrap";
 
-        // 应用加载时拉一次默认 preset，仅用于按钮 title 提示；失败静默。
-        React.useEffect(() => {
-          let alive = true;
-          (async () => {
-            const def = await resolveDefaultPreset();
-            if (alive && def) setPreset(def);
-          })();
-          return () => {
-            alive = false;
-          };
-        }, []);
+        const showPreset = (def) => {
+          if (!def) return;
+          const label = String(def.name || def.id);
+          hint.textContent = "默认模式：" + label;
+          btn.title = "用当前默认模式（" + label + "）新建一个空白会话";
+        };
 
-        const onStart = React.useCallback(async () => {
-          if (busyRef.current) return;
-          busyRef.current = true;
-          setBusy(true);
-          setErr("");
+        btn.onclick = async () => {
+          if (btn.disabled) return;
+          btn.disabled = true;
+          btn.textContent = "正在新建…";
+          err.textContent = "";
           try {
             const def = await resolveDefaultPreset();
-            if (def) setPreset(def);
+            showPreset(def);
             startDefaultSession(def);
           } catch (e) {
-            setErr("新建会话失败：" + errorText(e));
+            err.textContent = "新建会话失败：" + errorText(e);
           } finally {
-            busyRef.current = false;
-            setBusy(false);
+            btn.disabled = false;
+            btn.textContent = "以此模式新建会话";
           }
-        }, []);
+        };
 
-        const presetName =
-          preset && (preset.name || preset.id) ? String(preset.name || preset.id) : "";
-        const buttonTitle = presetName
-          ? "用当前默认模式「" + presetName + "」新建一个空白会话"
-          : "用当前默认模式新建一个空白会话";
+        const themeBtn = bar.querySelector("[data-theme-toggle]");
+        for (const el of [err, hint, btn]) bar.insertBefore(el, themeBtn);
+        // 默认模式只用于提示，取不到就不显示
+        resolveDefaultPreset().then(showPreset);
+      }
 
-        return h(
-          "div",
-          {
-            style: {
-              display: "flex",
-              flexDirection: "column",
-              flex: "1 1 auto",
-              width: "100%",
-              height: "100%",
-              minHeight: 0,
-              minWidth: 0,
-              overflow: "hidden",
-              boxSizing: "border-box",
-            },
+      function Panel() {
+        return h("iframe", {
+          src: FRAME_URL,
+          title: PANEL_TITLE,
+          onLoad: (e) => mountTopbarButton(e.target.contentDocument),
+          // 不加 sandbox：旧控制台需要同源 fetch / 存储 / 媒体播放 / 剪贴板。
+          allow: "clipboard-read; clipboard-write; autoplay; fullscreen",
+          style: {
+            flex: "1 1 auto",
+            width: "100%",
+            height: "100%",
+            minHeight: 0,
+            border: 0,
+            display: "block",
           },
-          h(
-            "div",
-            {
-              role: "toolbar",
-              "aria-label": PANEL_TITLE,
-              style: {
-                flex: "none",
-                display: "flex",
-                alignItems: "center",
-                flexWrap: "wrap",
-                gap: "10px 12px",
-                padding: "8px 14px",
-                borderBottom:
-                  "1px solid var(--dsw-alias-border-l2, rgba(128,128,128,.22))",
-                boxSizing: "border-box",
-              },
-            },
-            h(
-              "span",
-              {
-                style: {
-                  fontWeight: 600,
-                  fontSize: "13px",
-                  lineHeight: "20px",
-                  color: "var(--dsw-alias-label-primary, inherit)",
-                  marginRight: "2px",
-                  whiteSpace: "nowrap",
-                },
-              },
-              PANEL_TITLE
-            ),
-            h(
-              "button",
-              {
-                type: "button",
-                disabled: busy,
-                title: buttonTitle,
-                onClick: onStart,
-                onMouseEnter: () => setHover(true),
-                onMouseLeave: () => setHover(false),
-                style: {
-                  font: "inherit",
-                  fontSize: "13px",
-                  lineHeight: "20px",
-                  padding: "4px 12px",
-                  borderRadius: "var(--dsw-radius-md, 8px)",
-                  border: "1px solid var(--dsw-alias-border-l3, rgba(128,128,128,.32))",
-                  background:
-                    hover && !busy
-                      ? "var(--dsw-alias-fill-tsp-secondary, rgba(128,128,128,.12))"
-                      : "transparent",
-                  color: "var(--dsw-alias-label-primary, inherit)",
-                  cursor: busy ? "default" : "pointer",
-                  opacity: busy ? 0.6 : 1,
-                  whiteSpace: "nowrap",
-                },
-              },
-              busy ? "正在新建…" : "以此模式新建会话"
-            ),
-            presetName
-              ? h(
-                  "span",
-                  {
-                    title: "当前默认模式",
-                    style: {
-                      fontSize: "12px",
-                      lineHeight: "20px",
-                      color: "var(--dsw-alias-label-secondary, rgba(128,128,128,.85))",
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      whiteSpace: "nowrap",
-                      minWidth: 0,
-                    },
-                  },
-                  "默认模式：" + presetName
-                )
-              : null,
-            err
-              ? h(
-                  "span",
-                  {
-                    role: "alert",
-                    style: {
-                      fontSize: "12px",
-                      lineHeight: "20px",
-                      color: "var(--dsw-alias-state-error-primary, #d33)",
-                      overflowWrap: "anywhere",
-                    },
-                  },
-                  err
-                )
-              : null
-          ),
-          h("iframe", {
-            src: FRAME_URL,
-            title: PANEL_TITLE,
-            // 不加 sandbox：旧控制台需要同源 fetch / 存储 / 媒体播放 / 剪贴板。
-            allow: "clipboard-read; clipboard-write; autoplay; fullscreen",
-            style: {
-              flex: "1 1 auto",
-              width: "100%",
-              minHeight: 0,
-              border: 0,
-              display: "block",
-            },
-          })
-        );
+        });
       }
 
       const disposers = [];

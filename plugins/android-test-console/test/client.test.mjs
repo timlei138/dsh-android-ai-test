@@ -100,6 +100,18 @@ function find(tree, pred) {
   return null;
 }
 
+/** 模拟 iframe 加载完成，返回挂进顶部导航的节点。 */
+function loadFrame(iframe) {
+  const added = [];
+  const doc = {
+    createElement: (tag) => ({ tag, style: {}, textContent: "", disabled: false, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } }),
+    querySelector: () => ({ querySelector: () => null, insertBefore: (el) => added.push(el) }),
+  };
+  iframe.props.onLoad({ target: { contentDocument: doc } });
+  const [alert, hint, btn] = added;
+  return { alert, hint, btn };
+}
+
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 function setup({ remote, startSession } = {}) {
@@ -244,35 +256,20 @@ test("Panel：iframe 同源 /android-test/、无 sandbox；点击按钮按运行
   assert.equal(iframe.props.src, "/android-test/");
   assert.equal(iframe.props.title, "测试控制台");
   assert.equal("sandbox" in iframe.props, false, "iframe 不能加 sandbox");
-  const root = r.tree;
-  assert.equal(root.props.style.display, "flex");
-  assert.equal(root.props.style.flexDirection, "column");
-  assert.equal(root.props.style.minHeight, 0);
+  assert.equal(r.tree, iframe, "iframe 外不再有工具栏");
   assert.equal(iframe.props.style.flex, "1 1 auto");
   assert.equal(iframe.props.style.minHeight, 0);
   assert.equal(iframe.props.style.border, 0);
 
-  // 初次渲染触发的 effect：拉取默认 preset 用于提示（失败静默）
-  for (const fx of r.effects) fx();
+  const { btn, hint } = loadFrame(iframe);
   await flush();
+  assert.equal(btn.type, "button");
+  assert.equal(btn.textContent, "以此模式新建会话");
+  assert.equal(hint.textContent, "默认模式：标准");
+  assert.ok(btn.title.includes("标准"));
 
-  const btn = find(r.tree, (n) => n.type === "button");
-  assert.ok(btn);
-  assert.equal(btn.props.type, "button");
-  assert.equal(btn.props.children, "以此模式新建会话");
-  assert.equal(btn.props.disabled, false);
-
-  await btn.props.onClick();
-  await flush();
+  await btn.onclick();
   assert.equal(JSON.stringify(sessionArgs), JSON.stringify([null, { agentPreset: "standard" }]));
-
-  // 重渲染后出现默认模式提示
-  r = React.__render(Panel, {});
-  const hint = find(r.tree, (n) => typeof n.props?.children === "string" && n.props.children.startsWith("默认模式："));
-  assert.ok(hint, "解析到默认 preset 后应显示提示");
-  assert.equal(hint.props.children, "默认模式：标准");
-  const btn2 = find(r.tree, (n) => n.type === "button");
-  assert.ok(btn2.props.title.includes("标准"));
 });
 
 test("Panel：remote 缺失 / 列表失败时回退到宿主默认（不传 agentPreset）", async () => {
@@ -289,9 +286,8 @@ test("Panel：remote 缺失 / 列表失败时回退到宿主默认（不传 agen
     };
     mod.apply(ctx);
     const r = React.__render(reg.c, {});
-    const btn = find(r.tree, (n) => n.type === "button");
-    await btn.props.onClick();
-    await flush();
+    const { btn } = loadFrame(r.tree);
+    await btn.onclick();
     assert.deepEqual(args, [undefined, undefined]);
   }
 });
@@ -307,15 +303,11 @@ test("Panel：startSession 抛错时显示 role=alert 错误且按钮恢复可�
     effect: () => {},
   };
   mod.apply(ctx);
-  let r = React.__render(reg.c, {});
-  const btn = find(r.tree, (n) => n.type === "button");
-  await btn.props.onClick();
-  await flush();
-  r = React.__render(reg.c, {});
-  const alert = find(r.tree, (n) => n.props && n.props.role === "alert");
-  assert.ok(alert, "应显示 role=alert");
-  assert.ok(String(alert.props.children).includes("工作区不可用"));
-  const btn2 = find(r.tree, (n) => n.type === "button");
-  assert.equal(btn2.props.disabled, false);
-  assert.equal(btn2.props.children, "以此模式新建会话");
+  const r = React.__render(reg.c, {});
+  const { btn, alert } = loadFrame(r.tree);
+  await btn.onclick();
+  assert.equal(alert.attrs.role, "alert");
+  assert.ok(alert.textContent.includes("工作区不可用"));
+  assert.equal(btn.disabled, false);
+  assert.equal(btn.textContent, "以此模式新建会话");
 });

@@ -1304,7 +1304,9 @@ function renderCaseQuote(text) {
   }).join("");
   const otherText = blocks.filter(b => kindOf(b) === "other")
     .map(b => ((b.head ? b.head + "\n" : "") + b.body.filter(l => !CS_META_RE.test(l)).join("\n")).replace(/^\n+/, ""))
-    .join("\n").replace(/\n{3,}/g, "\n\n").trim();
+    .join("\n")
+    .replace(/^(?:#\s.*|-{3,}[ \t]*|[-*]\s*来源\s*[:：].*)$/gm, "")   // 页头已有标题
+    .replace(/\n{3,}/g, "\n\n").trim();
   return `<div class="quote cs-quote">用例口述：` +
     (otherText ? `<div class="cs-pre">${esc(otherText)}</div>` : "") +
     `<div class="cs-cols">` +
@@ -1379,15 +1381,20 @@ async function viewSession(id) {
   const hasEv = (s.events || []).some(e => e.evidence);
 
   main.innerHTML = `
-    <button class="ghost back">← 返回列表</button>
-    <div class="session-playback-actions">
-      <button class="ghost" data-replay="${s.id}" ${hasEv ? "" : "disabled"}
-        title="${hasEv ? "回放本次执行的轨迹（截图串播）" : "该记录没有可用的截图，无法回放"}">轨迹回放</button>
-      <button class="ghost" data-video-replay="${s.id}" ${s.has_video ? "" : "disabled"}
-        title="${s.has_video ? "播放本次执行录屏" : "该记录没有可用录屏"}">录屏回放</button>
-    </div>
+    <nav class="float-nav" aria-label="页面导航">
+      <button type="button" class="ghost back" title="返回测试记录列表"><b>←</b>列表</button>
+      <button type="button" class="ghost to-top" title="回到本页顶部"><b>↑</b>顶部</button>
+    </nav>
     <div class="detail-head">
-      <h1>${esc(s.title || `会话 #${s.id}`)} ${statusChip(s.status)} ${reversalChip(s)} ${anomChip(s)}</h1>
+      <div class="detail-title">
+        <h1>${esc(s.title || `会话 #${s.id}`)} ${statusChip(s.status)} ${reversalChip(s)} ${anomChip(s)}</h1>
+        <div class="session-playback-actions">
+          <button class="ghost" data-replay="${s.id}" ${hasEv ? "" : "disabled"}
+            title="${hasEv ? "回放本次执行的轨迹（截图串播）" : "该记录没有可用的截图，无法回放"}">轨迹回放</button>
+          <button class="ghost" data-video-replay="${s.id}" ${s.has_video ? "" : "disabled"}
+            title="${s.has_video ? "播放本次执行录屏" : "该记录没有可用录屏"}">录屏回放</button>
+        </div>
+      </div>
       <div class="meta">模块 ${esc(s.package || "—")} · 设备 ${esc(s.device || "—")} ·
         开始 ${esc(fmtTime(s.started_at))} → 结束 ${esc(fmtTime(s.finished_at))} · 耗时 ${fmtDuration(durationOf(s))}</div>
       ${s.user_input ? renderCaseQuote(s.user_input) : ""}
@@ -1395,7 +1402,7 @@ async function viewSession(id) {
         ${s.findings.map((f, fi) => `
           <div class="finding"><span class="row-num" title="断言第 ${fi + 1} 条">${fi + 1}</span>${statusChip(f.status)}
             ${f.expect ? `<b>期望</b>${csBreak(f.expect)}` : ""}
-            ${f.actual ? `<span class="small">　实际：${csBreak(f.actual)}</span>` : ""}
+            ${f.actual ? `<div class="f-actual"><b>实际</b>${csBreak(f.actual)}</div>` : ""}
             ${f.note ? `<div class="small">${esc(f.note)}</div>` : ""}
             ${evidenceLinks(s, f)}
           </div>`).join("") || "<span class='muted'>无断言记录</span>"}
@@ -1467,6 +1474,10 @@ async function viewSession(id) {
       }).join("") || "<span class='muted'>无事件</span>"}
     </div>`;
   $(".back", main).addEventListener("click", viewSessions);
+  $(".to-top", main).addEventListener("click", () => {
+    killJumpCtl();   // 证据跳转的校正循环还在跑的话，会把页面又拽回去
+    main.scrollTo({ top: 0 });
+  });
   const rpBtn = $("[data-replay]", main);
   if (rpBtn) rpBtn.addEventListener("click", () => replaySession(s.id));
   const videoBtn = $("[data-video-replay]", main);

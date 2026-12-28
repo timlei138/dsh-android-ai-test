@@ -26,7 +26,7 @@ preset 直接开一个空白会话。
 | 用例程序化描述 Case Specs | 列表 / 读取 YAML / 读取已渲染 `.md`；**只读**：`POST /api/case-specs/<title>` 恒 403 `{error, readonly:true}` |
 | 知识库 Knowledge | 列出 / 读取 / 保存 `<knowledge>/*.md`（名称白名单校验） |
 | 视觉配置 Vision | 读取（`api_key` 脱敏回显 `api_key_masked`）、保存（`api_key` 留空保留原值）、`POST /api/vision/test` 发一次最小 chat/completions 探活（错误带 hint） |
-| 新建会话 | 客户端面板工具条按钮：实时 `remote.agentPresets.list()` → 选 `isDefault && !broken` → `uiWorkspace.startSession(undefined,{agentPreset})` |
+| 新建会话 | 控制台页面顶部导航按钮：实时 `remote.agentPresets.list()` → 选 `isDefault && !broken` → `uiWorkspace.startSession(undefined,{agentPreset})` |
 
 ### 路由清单（均挂在 `/android-test` 前缀下）
 
@@ -122,13 +122,13 @@ export function apply(ctx, config = {}) {
   - `ctx.slots.inject("main", () => ctx.slots.register({name:"main", key:"android-test-console", inject:()=>({startDefaultSession})}, Panel))`
   - `ctx.slots.inject("sidebar.panellist", () => ctx.slots.register({name:"sidebar.panellist", id:"android-test-console", order:2, label:()=>"测试控制台"}, ConsoleIcon))`
   - 两个 `id`/`key` 相同，点击侧栏入口时 DSH 的 layout 用 `selectPanel("android-test-console")` 切到我们的 main 面板。
-- `Panel`：flex 纵向全高；工具条（标题「测试控制台」+ 按钮「以此模式新建会话」/ busy「正在新建…」+ 默认模式名提示 + `role=alert` 错误）；
+- `Panel`：只有一个全高的 `iframe src="/android-test/"`；iframe 加载后把默认模式名提示、按钮「以此模式新建会话」（busy「正在新建…」）和 `role=alert` 错误插进页面顶部导航（主题按钮左侧）；
   `iframe src="/android-test/"`（**无 sandbox**，同源 fetch / 剪贴板 / 媒体播放需要），`flex:1 1 auto; min-height:0`。
   样式只用 `--dsw-*` token（带 fallback），不引 CSS 文件。
 - 新建会话：点击时**实时**调 `remote.agentPresets.list()`，取 `res.ok && res.value.presets.find(p => p.isDefault && !p.broken)`；
   有 → `ctx.uiWorkspace.startSession(undefined, {agentPreset: def.id})`；无/失败 → `startSession(undefined, undefined)`（宿主默认）。
   `startSession` 是同步 void，成功后组件随导航卸载；抛错则显示错误并恢复按钮。
-  工具条提示「默认模式：<name>」来自加载时的一次同源查询，失败静默，仅用于提示。
+  顶部导航提示「默认模式：<name>」来自加载时的一次同源查询，失败静默，仅用于提示。
 
 ---
 
@@ -250,7 +250,7 @@ host 行 `android-test-console`。若返回 `restart-required`，需用户重启
 
 ### 验证
 
-1. 打开 `http://127.0.0.1:3080`，左侧栏出现「测试控制台」；点击 → 主区工具条 + iframe 显示旧测试台看板。
+1. 打开 `http://127.0.0.1:3080`，左侧栏出现「测试控制台」；点击 → iframe 显示旧测试台看板，顶部导航右侧有「以此模式新建会话」。
 2. 点「以此模式新建会话」→ 跳到新会话页，模式为运行时默认 preset（如「Android 用例执行」）。
 3. 浏览器 DevTools Network 里 `/android-test/api/*` 均为 200；未登录/匿名访问 `/android-test/api/dashboard` 应被 DSH 拒绝。
 
