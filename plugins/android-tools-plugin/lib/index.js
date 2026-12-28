@@ -778,14 +778,15 @@ export function apply(ctx, config = {}) {
       description:
         '通过命令查询或设定系统的状态。\n' +
         'clear / start / stop / grant / revoke 这些修改状态的动作只在用例明确要求时使用。查看系统输入法、软键盘的整体状态用 input_method_status。日常权限弹窗由 android_act 自动处理，权限查询由 android_perm 处理。\n' +
+        'set_datetime 修改设备系统时间（等待时间过长的验证——定时提醒/跨天/倒计时——用改时间等效替代，不必干等真实时间）；restore_datetime 恢复正确时间。改完跑完必须 restore，并在 summary 写明改过时间。user 版本命令行改不了，返回里会提示走设置页。\n' +
         'input_method_status 返回 input_method_shown（是否弹出）、current_input_method（输入法组件）、focused_view（焦点输入框或 null）和 hint。',
       parameters: {
         action: {
           type: 'string',
           required: true,
-          enum: ['input_method_status', 'clear', 'start', 'stop', 'grant', 'revoke'],
+          enum: ['input_method_status', 'clear', 'start', 'stop', 'grant', 'revoke', 'set_datetime', 'restore_datetime'],
           description:
-            'input_method_status 查看系统输入法、软键盘的整体状态；clear 清空应用数据；start 启动应用；stop 关闭应用；grant 授予应用权限；revoke 收回应用权限；',
+            'input_method_status 查看系统输入法、软键盘的整体状态；clear 清空应用数据；start 启动应用（传 intent 可打开系统设置页，如 android.settings.DATE_SETTINGS）；stop 关闭应用；grant 授予应用权限；revoke 收回应用权限；set_datetime 改系统时间（等待过长时等效替代等待）；restore_datetime 恢复正确时间；',
         },
         package: {
           type: 'string',
@@ -801,6 +802,26 @@ export function apply(ctx, config = {}) {
           type: 'string',
           description:
             'start 用，可选的相对 activity 名，如 .MainActivity',
+        },
+        intent: {
+          type: 'string',
+          description:
+            'start 用，与 package 二选一。要发的 intent action，如 android.settings.DATE_SETTINGS 打开系统【日期和时间】设置页（user 版本改时间走设置页的入口）',
+        },
+        shift_min: {
+          type: 'number',
+          description:
+            'set_datetime 用，优先。相对改前时间快进/回拨 N 分钟：等「N 分钟后才发生」的提醒直接 +N（如 shift_min=90 等效等了 90 分钟）。负数回拨',
+        },
+        time: {
+          type: 'string',
+          description:
+            'set_datetime 用，设备本地时刻 HH:MM[:SS]。--date 不给时必填',
+        },
+        date: {
+          type: 'string',
+          description:
+            'set_datetime 用，可选，YYYY-MM-DD；不给则用设备今天',
         },
         handle: {
           type: 'string',
@@ -831,6 +852,12 @@ export function apply(ctx, config = {}) {
         if (args.package) rest.push('--package', String(args.package))
         if (args.perm) rest.push('--perm', String(args.perm))
         if (args.activity) rest.push('--activity', String(args.activity))
+        if (args.intent) rest.push('--intent', String(args.intent))
+        if (args.action === 'set_datetime') {
+          if (args.shift_min != null) rest.push('--shift-min', String(args.shift_min))
+          if (args.time) rest.push('--time', String(args.time))
+          if (args.date) rest.push('--date', String(args.date))
+        }
 
         return runTool('state.py', rest, exec)
       },
