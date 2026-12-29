@@ -17,7 +17,7 @@ import urllib.request
 from datetime import datetime
 from pathlib import Path
 
-from common import apply_stdin_args, emit, fail, log_auto, rel
+from common import _handle_arg, apply_stdin_args, emit, fail, log_auto, rel
 from runtime import STORAGE_DIR
 
 try:
@@ -34,6 +34,9 @@ def main() -> None:
     # completion_tokens 全被 reasoning 吃光、正文是空字符串的情况 ——
     # 看起来"调用成功"，实际什么都没答，比报错更坑。
     p.add_argument("--max-tokens", type=int, default=4000)
+    # 多设备：事件归属靠 handle 注入 env 短路 current_session（本工具不碰设备，
+    # 没有 serial 语境，多份会话指针时只有 handle 能指明落到哪个会话）
+    _handle_arg(p)
     apply_stdin_args()   # 支持 --stdin-json（插件统一走 stdin 传参）
     args = p.parse_args()
 

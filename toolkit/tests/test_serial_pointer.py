@@ -9,6 +9,8 @@
   5. 一份都没有 → 回退旧 `current_session`（单设备路径不变）。
   6. ANDROID_TEST_SESSION_ID 环境变量短路最优先（--handle 注入的并行主路）。
   7. clear_current(expected, serial) 只清指定设备，不碰另一台。
+  8. 不碰设备但要落事件的 vision.py / layout_check.py 必须定义 --handle
+     （多设备下事件归属靠它短路指针歧义；2026-12-29 执行者上报）。
 
 全部在临时 ANDROID_TEST_STORAGE 里跑，不碰真库、不碰 adb。
 """
@@ -87,11 +89,20 @@ def test_env_short_circuit():
         os.environ.pop("ANDROID_TEST_SESSION_ID", None)
 
 
+def test_recording_only_tools_accept_handle():
+    # vision / layout_check 不碰设备，但末尾 log_auto 要归属会话；
+    # 多设备多份指针时没带 handle 会在 resolve_session 阶段 fail-closed。
+    for name in ("vision.py", "layout_check.py"):
+        src = (TOOLS / name).read_text(encoding="utf-8")
+        check(f"{name} 定义 --handle（env 短路多份指针歧义）", "_handle_arg(" in src)
+
+
 def main():
     test_per_device_pointers()
     test_single_pointer_fallback_and_legacy()
     test_clear_is_per_device()
     test_env_short_circuit()
+    test_recording_only_tools_accept_handle()
     print(f"{len(FAILS)} failed" if FAILS else "all passed")
     return 1 if FAILS else 0
 

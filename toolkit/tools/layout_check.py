@@ -237,7 +237,7 @@ def _mark_boxes(step_dir: Path, overlaps: list[dict]) -> None:
 
 
 def main() -> None:
-    from common import (CALL_ID, apply_stdin_args, emit, fail,
+    from common import (CALL_ID, _handle_arg, apply_stdin_args, emit, fail,
                         log_auto, rel)  # 延迟导入：scan 保持零依赖可测
     p = argparse.ArgumentParser(description="layout_check：视图树堆叠检测（确定性事实）")
     p.add_argument("--xml", help="dump.xml 路径")
@@ -246,6 +246,9 @@ def main() -> None:
     p.add_argument("--iou", type=float, default=DEFAULT_IOU)
     p.add_argument("--contain", type=float, default=DEFAULT_CONTAIN)
     p.add_argument("--max", type=int, default=_MAX_OUT)
+    # 多设备：被测包解析与事件归属都走 current_session，多份会话指针时
+    # 只有 handle 注入的 env 短路能指明是哪个会话（本工具不碰设备，无 serial 语境）
+    _handle_arg(p)
     apply_stdin_args()   # --stdin-json：参数走 stdin，避开 Windows 引号问题
     args = p.parse_args()
 

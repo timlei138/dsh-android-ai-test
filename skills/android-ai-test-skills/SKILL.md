@@ -841,6 +841,8 @@ android_vision(image="<上一次 act/observe 返回的 evidence.png>",
 - 它返回 `{text, usage, hint}`。**空回答 ≠ 画面里没有**：工具起步预算 4000，回答为空会自动加到 8000 再问一次，仍为空才报失败 ——
   这时把问题问短，或显式传更大的 `max_tokens`。别把空白当成否定证据。
 - 它只是辅助判据，PASS/FAIL 结论仍要结合 nodes / OCR 证据。
+- **多设备（两台以上在线）时，`android_vision` / `android_layout_check` 要带 `handle`**
+  （start 返回的整串）：两者不碰设备，但事件要归属会话，不带会在落库时被拒；单设备可不带。
 
 > **布局类结论要双证**（重叠 / 遮挡 / 截断 / 错位 / 挤压 / 自适应）：
 > 先 `android_layout_check` 拿坐标事实（谁压谁、压多少、bounds），再用 `android_vision`

@@ -639,6 +639,11 @@ export function apply(ctx, config = {}) {
           type: 'number',
           description: '回答长度上限，起步 4000（传小了会被抬到 4000；回答为空时工具自动加到 8000 重试一次）',
         },
+        handle: {
+          type: 'string',
+          description:
+            '会话归属句柄：session.py start 返回的 handle 整串（形如 sid:owner_token，原样照抄）。带上它，本次问图的事件与证据只认这个会话；多设备下不带会在事件落库阶段被拒（多份会话指针不猜）',
+        },
       },
       output: {
         schema: {
@@ -661,6 +666,7 @@ export function apply(ctx, config = {}) {
         if (args.max_tokens) {
           rest.push('--max-tokens', String(args.max_tokens))
         }
+        if (args.handle) rest.push('--handle', String(args.handle))
         return runTool('vision.py', rest, exec)
       },
     }),
@@ -689,6 +695,11 @@ export function apply(ctx, config = {}) {
         iou: { type: 'number', description: '非语义叶子的 IoU 阈值，默认 0.3（strict 对不受此限：1px 相交即报）' },
         contain: { type: 'number', description: '被吞面积比阈值，默认 0.8' },
         max: { type: 'number', description: '最多返回条数，默认 10（按严重度截断）' },
+        handle: {
+          type: 'string',
+          description:
+            '会话归属句柄：session.py start 返回的 handle 整串（形如 sid:owner_token，原样照抄）。带上它，检测结果回填与事件只认这个会话，被测包也对准该会话登记的 App；多设备下不带会在事件落库阶段被拒（多份会话指针不猜）',
+        },
       },
       output: {
         schema: {
@@ -717,6 +728,7 @@ export function apply(ctx, config = {}) {
         if (args.iou != null) rest.push('--iou', String(args.iou))
         if (args.contain != null) rest.push('--contain', String(args.contain))
         if (args.max != null) rest.push('--max', String(args.max))
+        if (args.handle) rest.push('--handle', String(args.handle))
         return runTool('layout_check.py', rest, exec)
       },
     }),
