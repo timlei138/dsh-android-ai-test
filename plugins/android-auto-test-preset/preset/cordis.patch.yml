@@ -530,11 +530,18 @@
             #    Host 设置里配了 subagent.defaultModel 时以它为准。
             #    写 "inherit" 会被当成字面量模型名去路由，然后报找不到。
             toolName: subagent
-            # 执行子 Agent 用 medium 思考档（主 Agent 不受影响）。
-            # 前提：所用模型声明了 reasoningEfforts 且含 medium，否则派发报
-            # UNSUPPORTED_REASONING_EFFORT。
-            agentOptions:
-              reasoningEffort: medium
+            # ⚠️ 子 Agent 的思考档**不在这里写死**。
+            #
+            #    写 `agentOptions.reasoningEffort: <档>` 的前提是所用模型声明了
+            #    reasoningEfforts 且含该档——`dsh-llm` 对它是硬校验（`resolveCallWithInfo`）：
+            #    模型没声明或档位不在清单里，派发直接抛
+            #    UNSUPPORTED_REASONING_EFFORT，**没有回退开关**。写死一档 = 换个
+            #    不支持的模型整套机制就派不出子 Agent。
+            #
+            #    不写的实际行为（dsh-tool-subagent 的 preflightChildLlmRoute）：
+            #    子 Agent 继承主 Agent 当前的思考档；主 Agent 本身没设档时用模型默认。
+            #    想给执行子 Agent 压 token 可以按本机模型加回来（如
+            #    agentOptions: { reasoningEffort: medium }），前提见上。
             # 子 Agent 固定用执行者 preset
             agentPreset: android-executor
             # 只列这一个 —— 别的 preset 进不来。
