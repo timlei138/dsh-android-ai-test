@@ -218,16 +218,19 @@ has("SKILL", SKILL, "`t`（含 content-desc）等界面文案只是线索，不�
 has("executor persona", EXECUTOR, "界面文案（含 content-desc）只是线索，不是操作约束",
     "不能据此断定「工具不支持」")
 
-print("== #53 子 Agent 不写死思考档（2026-12-29）")
+print("== #53 子 Agent 固定 medium、主 Agent 默认（2026-12-29）")
 ts_start = YML.index("- id: tool-subagent")
 ts_end = YML.index("- id: android-tools", ts_start)
 ts_block = YML[ts_start:ts_end]
 ts_cfg = "\n".join(line for line in ts_block.splitlines()
                    if not line.strip().startswith("#"))
-ck("tool-subagent 配置没有写死 reasoningEffort（模型不声明就派发即挂，"
-   "dsh-llm 硬校验无回退）", "reasoningEffort" not in ts_cfg)
-ck("注释写明硬校验后果与继承行为（UNSUPPORTED_REASONING_EFFORT / 继承主 Agent 档位）",
-   "UNSUPPORTED_REASONING_EFFORT" in ts_block and "继承主 Agent" in ts_block)
+ck("tool-subagent 配置显式设 agentOptions.reasoningEffort: medium",
+   "reasoningEffort: medium" in ts_cfg and "agentOptions:" in ts_cfg)
+ck("注释写明前提与硬校验后果（profile 声明含 medium / "
+   "UNSUPPORTED_REASONING_EFFORT / 无回退开关）",
+   "UNSUPPORTED_REASONING_EFFORT" in ts_block
+   and "没有" in ts_block and "回退" in ts_block
+   and "安装说明.md「模型思考档」" in ts_block)
 
 print()
 print("=" * 70)
