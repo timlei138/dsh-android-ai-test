@@ -13,6 +13,7 @@ import subprocess
 import sys
 import threading
 import time
+import uuid
 from datetime import datetime
 from pathlib import Path
 
@@ -123,14 +124,9 @@ def reconcile_recording(video_dir: Path) -> dict:
     status = recording_status(video_dir)
     if status.get("state") not in ("recording", "partial"):
         return status
-    pid = status.get("worker_pid")
-    if not pid:
+    if not status.get("worker_pid") and not status.get("unit"):
         return status
-    try:
-        alive = _pid_alive(int(pid))
-    except (TypeError, ValueError):
-        alive = False
-    if alive:
+    if _worker_alive(status):
         return status
     _finalize_orphaned_worker(video_dir, status)
     return recording_status(video_dir)
@@ -150,6 +146,131 @@ def _find_scrcpy() -> str | None:
     return None
 
 
+def _launch_detached_worker(cmd: list[str], log_path: Path) -> dict:
+    """Start the recording worker so it survives its launcher's death.
+
+    直接 spawn 的 worker 活在调用方的 PID 命名空间里。平时没问题，但测试
+    Agent 的 bash 在 DSH 沙箱里跑（bwrap --unshare-pid --die-with-parent）：
+    `session.py start` 一返回、那次 bash 命令一结束，整个命名空间连同
+    "detached" worker 一起被内核回收，只留下一个 48 字节的空 MP4 和一份
+    state=recording 的僵尸 manifest（Windows 的 ACL 后端不做进程隔离，
+    所以那边录屏一直正常）。
+
+    Linux 上优先把 worker 委托给 systemd 用户实例跑 transient service：
+    进程由宿主命名空间的 systemd 直接 fork，调用方沙箱回收影响不到它。
+    启动方式走 DBus 用户总线调 Manager.StartTransientUnit：systemd-run
+    /systemctl 走 systemd 私有套接字，握手要求对端 pid 在 /proc 里可见，
+    在沙箱的 PID 命名空间里直接失败（实测 "No data available"），而用户
+    总线经 dbus-daemon 认证、只看 uid，沙箱内外都通。busctl 不可用、
+    用户实例不在或起服务失败时，回退直接 spawn（沙箱内该回退会随调用方
+    一同被回收——保持与历史行为一致，不再更糟）。
+    """
+    if os.name != "nt":
+        unit = _start_transient_unit(cmd)
+        if unit:
+            return {"method": "systemd", "unit": unit, "proc": None}
+    flags = 0
+    if os.name == "nt":
+        # CREATE_NO_WINDOW is ignored when combined with DETACHED_PROCESS.
+        flags = subprocess.CREATE_NO_WINDOW
+    proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL,
+                            stdout=log_path.open("ab"), stderr=log_path.open("ab"),
+                            creationflags=flags,
+                            start_new_session=(os.name != "nt"))
+    return {"method": "direct", "proc": proc}
+
+
+def _build_transient_unit_argv(cmd: list[str], unit: str, *, full: bool = True) -> list[str]:
+    """busctl CLI argv for Manager.StartTransientUnit（纯函数，便于单测）。
+
+    传输层签名 ssa(sv)a(sa(sv))：单元名 / 启动模式 / 属性数组 / aux。
+    full=False 去掉 CollectMode（老 systemd 没有）和 Environment（个别老
+    busctl 对 a(sv) 里嵌 as 编不过时）两组属性，保住 ExecStart 主干。
+    """
+    props: list[str] = ["Description", "s", "DSH android-test 录屏 worker"]
+    if full:
+        props += ["CollectMode", "s", "inactive-or-failed"]
+        envs = [f"DSH_AT_WORKER_UNIT={unit}",
+                # 用户服务拿到的是干净的 PATH/语言环境，显式补齐：
+                f"PATH={os.environ.get('PATH', '')}",
+                "PYTHONUTF8=1", "PYTHONIOENCODING=utf-8"]
+        props += ["Environment", "as", str(len(envs)), *envs]
+    props += ["ExecStart", "a(sasb)",
+              # ExecStart 条目：(argv0, argv..., ignore_failure)，全路径。
+              "1", cmd[0], str(len(cmd)), *cmd, "0"]
+    return ["busctl", "--user", "call",
+            "org.freedesktop.systemd1", "/org/freedesktop/systemd1",
+            "org.freedesktop.systemd1.Manager", "StartTransientUnit",
+            "ssa(sv)a(sa(sv))",
+            # "--" 必不可少：busctl 用 getopt 重排参数，worker argv 里的
+            # -u/--worker 会被当成 busctl 自己的选项（invalid option -- 'u'）。
+            "--",
+            f"{unit}.service", "fail",
+            # 属性条数 = Description (+CollectMode +Environment) + ExecStart
+            str(2 + (2 if full else 0)), *props, "0"]
+
+
+def _start_transient_unit(cmd: list[str]) -> str | None:
+    """在 systemd 用户实例里起 transient service；成功返回单元名。"""
+    if not shutil.which("busctl"):
+        return None
+    # 单元名要求全局唯一；uuid 片段即可（CollectMode 负责事后清理）。
+    unit = f"dsh-at-video-{uuid.uuid4().hex[:12]}"
+    for full in (True, False):
+        argv = _build_transient_unit_argv(cmd, unit, full=full)
+        try:
+            result = subprocess.run(argv, stdin=subprocess.DEVNULL,
+                                     stdout=subprocess.DEVNULL,
+                                     stderr=subprocess.DEVNULL, timeout=15)
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        # 返回 0 = 单元已排队启动；worker 自己的 pid 由它写进 manifest。
+        if result.returncode == 0:
+            return unit
+    return None
+
+
+def _unit_lifecycle_state(unit: str) -> str | None:
+    """经用户总线查询单元的 ActiveState（沙箱内也可达）；查不到返回 None。"""
+    busctl = shutil.which("busctl")
+    if not busctl:
+        return None
+    name = unit if unit.endswith(".service") else f"{unit}.service"
+    argv = [busctl, "--user", "call", "org.freedesktop.systemd1",
+            "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager",
+            "ListUnitsByNames", "as", "1", name]
+    try:
+        result = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if result.returncode != 0:
+        return None
+    # a(ssssssouso) 1 "name" "描述" "load" "active" "running" ...，
+    # 取 name 后第三个引号字段 = ActiveState。
+    match = re.search(rf'"{re.escape(name)}"\s+"[^"]*"\s+"[^"]*"\s+"([^"]*)"',
+                      result.stdout.decode("utf-8", "replace"))
+    return match.group(1) if match else None
+
+
+def _worker_alive(status: dict) -> bool:
+    """判断录屏 worker 是否仍在运行。
+
+    systemd 托管的 worker 是宿主进程：从别的 PID 命名空间（DSH 沙箱）
+    里 os.kill(pid, 0) 必然查无此 pid。有 unit 时先走用户总线查单元
+    ActiveState（沙箱内可达），没有 unit 再退回 pid 检查。
+    """
+    unit = status.get("unit")
+    if unit:
+        state = _unit_lifecycle_state(str(unit))
+        if state is not None:
+            return state in ("activating", "active", "reloading")
+    try:
+        return _pid_alive(int(status.get("worker_pid")))
+    except (TypeError, ValueError):
+        return False
+
+
 def start_video_recording(serial: str | None, record_dir: Path,
                           screen_size: tuple[int, int] | None = None) -> dict:
     """Start a detached host worker; recording failures do not block tests."""
@@ -166,33 +287,35 @@ def start_video_recording(serial: str | None, record_dir: Path,
         return {"started": True, "already_running": True, "note": "本会话录屏已在运行"}
     video_dir.mkdir(parents=True, exist_ok=True)
     (video_dir / "stop.flag").unlink(missing_ok=True)
-    cmd = [sys.executable, str(Path(__file__).resolve()), "--worker",
+    cmd = [sys.executable, "-u", str(Path(__file__).resolve()), "--worker",
            "--serial", serial, "--video-dir", str(video_dir), "--scrcpy", scrcpy]
-    flags = 0
-    if os.name == "nt":
-        # CREATE_NO_WINDOW is ignored when combined with DETACHED_PROCESS.
-        flags = subprocess.CREATE_NO_WINDOW
     try:
-        with (video_dir / "worker.log").open("ab") as log:
-            proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
-                                    creationflags=flags,
-                                    start_new_session=(os.name != "nt"))
+        launch = _launch_detached_worker(cmd, video_dir / "worker.log")
     except OSError as exc:
         return {"started": False, "reason": f"录屏进程启动失败：{exc}"}
     deadline = time.monotonic() + 25
     while time.monotonic() < deadline:
         status = recording_status(video_dir)
         if status.get("state") == "recording":
-            return {"started": True, "serial": serial, "bit_rate": BIT_RATE,
-                    "max_size": MAX_SIZE, "pid": proc.pid, "method": "scrcpy"}
+            out = {"started": True, "serial": serial, "bit_rate": BIT_RATE,
+                   "max_size": MAX_SIZE, "method": "scrcpy", "detach": launch["method"]}
+            if launch["method"] == "systemd":
+                # systemd-run 的 pid 是短命的启动器；worker 自己的 pid
+                # 由它写进 manifest，从这里读才对得上 _pid_alive 的口径。
+                out["unit"] = launch["unit"]
+                if status.get("worker_pid"):
+                    out["pid"] = status["worker_pid"]
+            else:
+                out["pid"] = launch["proc"].pid
+            return out
         if status.get("state") == "error":
             return {"started": False, "reason": status.get("error") or "scrcpy 启动失败"}
-        if proc.poll() is not None:
+        if launch["method"] == "direct" and launch["proc"].poll() is not None:
             break
         time.sleep(0.2)
     return {"started": False,
             "reason": recording_status(video_dir).get("error") or "等待 scrcpy 录屏启动超时",
-            "pid": proc.pid}
+            "detach": launch["method"]}
 
 
 def _stop_result(video_dir: Path, status: dict) -> dict:
@@ -243,7 +366,7 @@ def stop_video_recording(record_dir: Path, timeout: float = 45) -> dict:
         status = recording_status(video_dir)
         if status.get("state") in ("complete", "error", "partial"):
             return _stop_result(video_dir, status)
-        if status.get("worker_pid") and not _pid_alive(int(status["worker_pid"])):
+        if (status.get("worker_pid") or status.get("unit")) and not _worker_alive(status):
             break
         time.sleep(0.25)
     _finalize_orphaned_worker(video_dir)
@@ -377,6 +500,16 @@ def _launch_segment(scrcpy: str, serial: str, current_file: Path, video_dir: Pat
 def _run_worker(serial: str, video_dir: Path, scrcpy: str) -> int:
     video_dir = video_dir.resolve()
     video_dir.mkdir(parents=True, exist_ok=True)
+    # systemd 托管时 stdout/stderr 默认进 journal；worker 在这里自己把
+    # 输出接管到 worker.log，让所有启动路径的取证口径一致。
+    try:
+        log_fd = os.open(str(video_dir / "worker.log"),
+                         os.O_WRONLY | os.O_CREAT | os.O_APPEND)
+        os.dup2(log_fd, 1)
+        os.dup2(log_fd, 2)
+        os.close(log_fd)
+    except OSError:
+        pass
     manifest = {"version": 2, "method": "scrcpy", "serial": serial,
                 "max_size": MAX_SIZE, "bit_rate": BIT_RATE, "segments": []}
     proc: subprocess.Popen | None = None
@@ -404,12 +537,17 @@ def _run_worker(serial: str, video_dir: Path, scrcpy: str) -> int:
                     current_file = None
                     break
                 raise
-            _write_json(video_dir / "recording.json", {
+            state_doc = {
                 "state": "recording", "method": "scrcpy", "serial": serial,
                 "worker_pid": os.getpid(), "scrcpy_pid": proc.pid,
                 "segment": segment_no, "started_at": segment_started,
                 "max_size": MAX_SIZE, "bit_rate": BIT_RATE,
-            })
+            }
+            # unit 名是沙箱外（宿主命名空间）判断 worker 存活的唯一可靠凭据。
+            unit = os.environ.get("DSH_AT_WORKER_UNIT")
+            if unit:
+                state_doc["unit"] = unit
+            _write_json(video_dir / "recording.json", state_doc)
             rotate_at = time.monotonic() + ROTATE_AFTER_SECONDS
             self_exit: int | None = None
             while time.monotonic() < rotate_at and not (video_dir / "stop.flag").exists():

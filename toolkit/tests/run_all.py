@@ -68,6 +68,7 @@ MODULES = [
     "test_session_stats_cli.py",
     "test_start_guards.py",
     "test_state_datetime.py",
+    "test_transient_unit.py",
     "test_steps_hint.py",
     "test_pointer_dangling.py",
     "test_suspect_timeliness.py",
