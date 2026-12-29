@@ -232,6 +232,28 @@ ck("注释写明硬校验后果与继承行为（UNSUPPORTED_REASONING_EFFORT / 
 ck("安装说明不再要求 profile 声明 reasoningEfforts",
    "reasoningEfforts" not in INSTALL)
 
+print("== #54 安装说明 / 插件 README 与现行代码一致（2026-12-29）")
+CONSOLE_README = (REPO / "plugins" / "android-test-console" / "README.md").read_text(encoding="utf-8")
+LINK_PS1 = (REPO / "scripts" / "link-dsh-deps.ps1").read_text(encoding="utf-8")
+has("安装说明", INSTALL, "11 个 `android_*`")
+lacks("安装说明", INSTALL, "8 个 `android_*`", "9 个 `android_*`")
+lacks("安装说明", INSTALL, "## 1.5 ", "§1.5")
+has("安装说明", INSTALL, "## 1.2 ", "§1.2")
+lacks("安装说明", INSTALL, "`--check` 的输出里会列出每一处")
+has("安装说明", INSTALL, "`--check` 只做落点/工作区可写性判定", "不写文件、不改 target、也不列 target")
+has("安装说明", INSTALL, "装完还差两步", "把两个 SKILL 装到 `~/.agents/skills`")
+has("安装说明", INSTALL, "22.13+", "node:sqlite")
+lacks("安装说明", INSTALL, "| **Node.js** | 20+")
+has("环境与工具", ENV_DOC, "11 个 `android_*`")
+lacks("环境与工具", ENV_DOC, "9 个 `android_*`", "8 个 `android_*`")
+has("link-dsh-deps.ps1", LINK_PS1, "11 个 android_*")
+lacks("link-dsh-deps.ps1", LINK_PS1, "8 个 android_*", "9 个 android_*")
+has("preset README 部署段", README, "dsh.bundle.patch", "dsh plugin --profile web add", "install.py --to <新层> --wire")
+lacks("preset README", README, "Copy-Item <包根>", "cp <包根>/plugins/android-auto-test-preset")
+has("控制台 README", CONSOLE_README, "46 项全部通过", "`<落点>/toolkit`")
+lacks("控制台 README", CONSOLE_README, "44 项", "leichao4", "D:/dsh/share_v2", "share_v2/toolkit")
+lacks("安装说明", INSTALL, "leichao4", "D:/dsh/share_v2", "D:\\dsh\\")
+
 print()
 print("=" * 70)
 if FAIL:

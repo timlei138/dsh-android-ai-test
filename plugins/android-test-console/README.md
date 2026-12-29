@@ -7,8 +7,9 @@ preset 直接开一个空白会话。
 
 - 插件包名：`@local/dsh-android-test-console`
 - 路由前缀：`/android-test`（DSH `webServer` 的 `prefix` 路由，默认 **auth required**）
-- 运行依赖：**零 npm 依赖**。host 只用 Node 24 内置（`node:http`/`node:sqlite`/`node:fs`/
-  `node:path`/`node:url`/`node:child_process`），client 只 `require("react")`（loader 提供）。
+- 运行依赖：**零 npm 依赖**。host 只用 Node 内置（`node:http`/`node:sqlite`/`node:fs`/
+  `node:path`/`node:url`/`node:child_process`；`node:sqlite` 需 Node 22.13+，DSH 0.4.x 自身要求 Node 24.22.3+），
+  client 只 `require("react")`（loader 提供）。
 - 旧代码只读参照：`toolkit/webui.py`、`toolkit/tools/{db,common,video_recording}.py` 原样保留、
   未改；本插件是它们的 **Node 移植**（行为 parity，见下）。
 
@@ -86,7 +87,7 @@ plugins/android-test-console/
 │   ├── video.mjs         录屏 manifest 校验 / video_file_info / ffprobe 探测（video_recording.py 移植）
 │   ├── media.mjs         /files Range 服务、/video 分片列表、敏感文件拦截
 │   └── client.js         **浏览器端**入口：window.__ModuleLoader__.load({id, factory})
-├── test/*.test.mjs       node:test 单测（44 项）
+├── test/*.test.mjs       node:test 单测（46 项）
 └── README.md
 ```
 
@@ -148,8 +149,8 @@ export function apply(ctx, config = {}) {
 
 - 缺 `test.db` 或缺表：读路径按旧 webui 的降级行为返回空数据/404，**不会**新建空库。
 - 写操作（kind、删除、用例/知识库保存、vision 保存）走短连接，`busy_timeout` 与旧实现一致。
-- 默认 `target` 就是「插件目录上两级的 `toolkit`」：在仓库布局 `share_v2/plugins/android-test-console` 下
-  即 `share_v2/toolkit`；若把插件与 toolkit 分开放，请在 profile 的 `cordis.patch.yml` 写 `config.target`。
+- 默认 `target` 就是「插件目录上两级的 `toolkit`」：在标准层布局 `<落点>/plugins/android-test-console` 下
+  即 `<落点>/toolkit`；若把插件与 toolkit 分开放，请在 profile 的 `cordis.patch.yml` 写 `config.target`。
 
 ---
 
@@ -210,7 +211,7 @@ cd ..\..
 python toolkit\tests\test_install_layout.py
 ```
 
-当前：**44 项全部通过**（routes 9 / sessions 7 / cases 8 / dashboard 5 / media 5 / client 6 / delete-fk 4）。
+当前：**46 项全部通过**（routes 9 / sessions 8 / cases 8 / dashboard 5 / media 5 / client 6 / delete-fk 4 / token 1）。
 测试全部用临时目录 fixture（`test/helpers.mjs`：临时 target + 最小 schema 的 sqlite + 临时 HTTP 服务），
 不读真实 storage、不写仓库内文件；`test/video` 的 ffprobe 用例在无 ffprobe 时跳过真实探测断言。
 
@@ -233,24 +234,27 @@ host 行 `android-test-console`。若返回 `restart-required`，需用户重启
 
 ### 方式 B：手工（等价）
 
-在 profile 的 `package.json`（如 `C:\Users\leichao4\.dsh\profiles\web\package.json`）：
+在 profile 的 `package.json`（`~/.dsh/profiles/<profile>/package.json`，Windows 为
+`C:\Users\<你>\.dsh\profiles\<profile>\package.json`）：
 
 ```jsonc
 {
   "dependencies": {
-    "@local/dsh-android-test-console": "link:D:/dsh/share_v2/plugins/android-test-console"
+    "@local/dsh-android-test-console": "link:<落点>/plugins/android-test-console"
   },
   "dsh": { "profile": { "bundles": [ ..., "@local/dsh-android-test-console" ] } }
 }
 ```
 
+`<落点>` 是安装说明里的层根目录（本仓库根，或 `install.py --to` 装出来的新层；JSON 里用 `/` 或 `\\`）。
 再让 `node_modules/@local/dsh-android-test-console` 指向该目录（pnpm/link 或 junction），然后重启/重载 DSH。
-`cordis.patch.yml` 的 `config.target` 留空即默认 `share_v2/toolkit`；若插件被拷到别处，改成你的 toolkit 绝对路径。
-`install.py --wire` 会把 4 处 `config.target`（tools 插件 1 + preset 2 + 本插件 1）统一改到落点。
+`cordis.patch.yml` 的 `config.target` 留空时默认回退到「插件目录上两级」的 `toolkit`；若插件不在层根目录的
+`plugins/` 下，改成你的 toolkit 绝对路径。`install.py --wire` 会把 4 处 `config.target`
+（tools 插件 1 + preset 2 + 本插件 1）统一改到落点。
 
 ### 验证
 
-1. 打开 `http://127.0.0.1:3080`，左侧栏出现「测试控制台」；点击 → iframe 显示旧测试台看板，顶部导航右侧有「以此模式新建会话」。
+1. 打开 DSH Web（默认 `http://127.0.0.1:3080`），左侧栏出现「测试控制台」；点击 → iframe 显示旧测试台看板，顶部导航右侧有「以此模式新建会话」。
 2. 点「以此模式新建会话」→ 跳到新会话页，模式为运行时默认 preset（如「Android 用例执行」）。
 3. 浏览器 DevTools Network 里 `/android-test/api/*` 均为 200；未登录/匿名访问 `/android-test/api/dashboard` 应被 DSH 拒绝。
 

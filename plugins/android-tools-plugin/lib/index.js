@@ -69,7 +69,7 @@ export const Config = z.object({
   target: z
     .string()
     .description(
-      '工具层根目录（含 .venv / tools / assets / storage），如 D:\\dsh\\android-ai-test',
+      '工具层根目录（含 .venv / tools / assets / storage），如 <落点>/toolkit',
     ),
   timeoutMs: z
     .number()

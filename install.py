@@ -44,7 +44,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 IS_WIN = os.name == "nt"
 DEFAULT_NAME = "dsh-ai-auto-test"
-DOC_FILES = ("安装说明.md", "README.md", "install.py")
+DOC_FILES = ("安装说明.md", "install.py")
 # ★ 清单 #7：这里原来还跳过 "webui" 和 "docs"，注释写「源码树里的附属」。
 #   实际 `toolkit/webui/` 就是 webui.py 要服务的前端（index.html / app.js），
 #   装出来的测试台首页恒 404；`toolkit/docs/` 是 SKILL 开头「碰到再读」的那几份
@@ -334,7 +334,7 @@ def wire(to: Path) -> None:
         prof = next((c for c in cand if (c / "package.json").is_file()), cand[0])
     pj = prof / "package.json"
     if pj.is_file():
-        warn(f"profile 里这两个 link: 要指到新层（这文件在工作区外，我不动）：{pj}")
+        warn(f"profile 里这三个 link: 要指到新层（这文件在工作区外，我不动）：{pj}")
         print(f'    "@local/dsh-android-tools": "link:{to / "plugins" / "android-tools-plugin"}"')
         print(f'    "@local/dsh-android-auto-test-preset": '
               f'"link:{to / "plugins" / "android-auto-test-preset"}"')
@@ -409,7 +409,7 @@ def main() -> int:
     ap.add_argument("--to", default=None, help=f"落点，默认 <cwd>/{DEFAULT_NAME}")
     ap.add_argument("--from", dest="frm", default=None, help="源（仓库或 Share 包根），默认脚本所在目录")
     ap.add_argument("--wire", action="store_true", help="改新层里 4 处 config.target + 补插件的 DSH 依赖链接")
-    ap.add_argument("--reuse-venv", default=None, metavar="VENV", help="离线：从已有 POSIX venv 拷包")
+    ap.add_argument("--reuse-venv", default=None, metavar="VENV", help="离线：从已有 venv 拷包（不能跨系统）")
     ap.add_argument("--check", action="store_true", help="只判定落点/工作区/可写性，不写任何东西")
     ap.add_argument("--setup-args", nargs="*", default=None,
                     help=argparse.SUPPRESS)     # 由 -- 后面的裸参数填
@@ -493,7 +493,7 @@ def main() -> int:
     if args.wire:
         wire(to)
     else:
-        say("4/4 未挂接 DSH（没给 --wire）—— 插件/skills 仍指你原来那份工具层")
+        say("4/4 未挂接 DSH（没给 --wire）—— 新层里的 target 还是空值，profile 也不动")
 
     manifest = {
         "ts": time.strftime("%Y-%m-%dT%H:%M:%S"),
@@ -520,7 +520,8 @@ def main() -> int:
     print(f"   开会话：cd {to / 'toolkit'} && {session_py} "
           "tools/session.py start --package <包名> ...")
     print(f"   产物：{to / 'toolkit' / 'storage'}（在工作区内，沙箱写得住；用例历史与证据都在这）")
-    print(f"   还没挂 DSH 的话：python3 install.py --to {to} --wire，然后重启 harness")
+    print("   还没挂 DSH 的话：把 4 处 target 指到新层 toolkit（下次装带 --wire 可自动改），"
+          "两个 SKILL 装到 ~/.agents/skills，profile 里 link 三个插件并加进 bundles，然后重启 DSH")
     print("   整套搬家：venv 搬完要修 bin/ 里的 shebang，插件 node_modules 的 link 要重跑 "
           "link-dsh-deps.mjs；会话文件策略是 workspace-write 时脚本删/搬不了工作区外的旧层")
     return 0

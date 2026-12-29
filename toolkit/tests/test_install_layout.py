@@ -38,8 +38,13 @@ def check(name, cond, note=""):
 
 with tempfile.TemporaryDirectory() as td:
     to = Path(td) / "layer"
-    with redirect_stdout(io.StringIO()):
+    buf = io.StringIO()
+    with redirect_stdout(buf):
         inst.lay_code(REPO, to)
+    lay_out = buf.getvalue()
+    check("DOC_FILES 里的文件在仓库根都存在", all((REPO / f).is_file() for f in inst.DOC_FILES),
+          str(inst.DOC_FILES))
+    check("铺代码不报「文档没拷全」", "文档没拷全" not in lay_out, lay_out)
     tk = to / "toolkit"
     check("装出来的层有 webui 前端（index.html）", (tk / "webui" / "index.html").is_file())
     check("装出来的层有 webui/app.js", (tk / "webui" / "app.js").is_file())

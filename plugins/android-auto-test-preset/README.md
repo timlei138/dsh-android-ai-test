@@ -61,20 +61,26 @@
 
 ## 部署
 
-```
-# 1. 同步到 DSH 真实加载位置（<包根> = 本仓库根目录）
-cp <包根>/plugins/android-auto-test-preset/preset/cordis.patch.yml  <plugins目录>/android-auto-test-preset/cordis.patch.yml
-# Windows PowerShell:
-#   Copy-Item <包根>\plugins\android-auto-test-preset\preset\cordis.patch.yml <plugins目录>\android-auto-test-preset\cordis.patch.yml
+用 `link:` 挂载本插件目录，**不要**把 `preset/cordis.patch.yml` 复制到别的目录：
+本包 `package.json` 的 `dsh.bundle.patch` 已经指向 `./preset/cordis.patch.yml`，DSH 从插件目录直接读它。
+完整安装步骤（含两个 SKILL、`link-dsh-deps`、验证）见仓库根 `安装说明.md` 第 2 节。
 
-# 2. 在 profile 的 package.json 里挂上这个 bundle
-#    ~/.dsh/profiles/<profile>/package.json（Windows: C:\Users\<你>\.dsh\profiles\...）
-#    "dsh": { "profile": { "bundles": [ ..., "@local/dsh-android-auto-test-preset" ] } }
+```bash
+# <落点> = 安装说明里的层根目录（本仓库根，或 install.py --to 装出来的新层）
+# 1. 以 link: 挂进 profile（写进 dependencies）
+dsh plugin --profile web add "link:<落点>/plugins/android-auto-test-preset"
+# 等价手工做法：在 ~/.dsh/profiles/<profile>/package.json 的 dependencies 加
+#   "@local/dsh-android-auto-test-preset": "link:<落点>/plugins/android-auto-test-preset"
+# 然后登记进 dsh.profile.bundles（只加依赖不登记，DSH 不会加载它）：
+#   在 dsh.profile.bundles 数组里加上 "@local/dsh-android-auto-test-preset"
 
-# 3. 把 config.target 指到本机 toolkit：python3 install.py --wire
-#    （preset 里默认留空；留空时工具返回「config.target 未配置」，不会静默乱猜路径）
+# 2. 把 4 处 config.target 指到本机 toolkit：
+#    一键装 / 新层：
+python3 install.py --to <新层> --wire   # 改新层里的 4 处 target（preset 2 处 + tools 1 处 + console 1 处）
+#    本仓库直接当运行层用：手工改本包 preset/cordis.patch.yml 里两处 target: ''
+#    （出厂留空；留空时调用工具返回「config.target 未配置」，不会静默乱猜路径）
 
-# 4. 重启 DSH（preset 与 config.target 都是启动时加载的）
+# 3. 重启 DSH（preset 与 config.target 都是启动时加载的）
 ```
 
 ## 测试

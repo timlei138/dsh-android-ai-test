@@ -149,7 +149,7 @@ test("resolveTarget：显式 target 优先；空则回退 ../../toolkit", () => 
   assert.equal(resolveTarget(pluginDir, { target: "" }), path.resolve(pluginDir, "../../toolkit"));
   assert.equal(resolveTarget(pluginDir, {}), path.resolve(pluginDir, "../../toolkit"));
   assert.equal(resolveTarget(pluginDir, { target: "   " }), path.resolve(pluginDir, "../../toolkit"));
-  // 本仓库插件目录回退到 share_v2/toolkit（真实存在且有效）
+  // 本仓库插件目录回退到上一层 toolkit（真实存在且有效）
   const here = path.resolve(import.meta.dirname, "..");
   const fallback = resolveTarget(here, {});
   assert.equal(fallback, path.resolve(here, "../../toolkit"));

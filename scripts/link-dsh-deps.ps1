@@ -19,7 +19,7 @@
 #     failed to import Error {ERR_MODULE_NOT_FOUND}:
 #     Cannot find package '@deepseek-ai/schemastery'
 #
-# 表现就是 DSH 启动时报 `1 entry did not activate`，8 个 android_* 工具全都不出现。
+# 表现就是 DSH 启动时报 `1 entry did not activate`，11 个 android_* 工具全都不出现。
 #
 # 本脚本在插件目录里补两个 junction 指向 DSH 自己的那两个包，让裸导入能解析。
 #
@@ -192,7 +192,7 @@ $line = ($raw -split "`n" | Where-Object { $_.Trim() } | Select-Object -First 1)
 if ($line -like 'OK|*') {
     Write-Ok "插件可以正常导入（导出：$($line.Substring(3))）"
     Write-Host ""
-    Write-Host "搞定。重启 DSH（或热重载 android-tools）后，8 个 android_* 工具就应该出现了。" -ForegroundColor Green
+    Write-Host "搞定。重启 DSH（或热重载 android-tools）后，11 个 android_* 工具就应该出现了。" -ForegroundColor Green
     Write-Host "验证：dsh --profile $Profile --dump-config 不应再有 'did not activate' 警告。" -ForegroundColor Green
 } else {
     Write-Host "    插件仍无法导入：$line" -ForegroundColor Red
