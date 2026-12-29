@@ -21,6 +21,9 @@ let caseQuery = "";        // 用例库标题搜索词（局部模糊，不区�
 let recReversalOnly = false; // 只看「上次 FAIL/BLOCKED → 这次 PASS」的翻转记录
 let recAnomOnly = false; // 只看带 ⚠ 异常标注（crash/flip/ack…）的会话
 let recSn = "";          // 测试记录按设备序列号（SN = sessions.device）筛选；空=全部设备
+let recListScroll = 0;   // 进入详情前的列表滚动位置（返回时恢复）
+let recListSelected = ""; // 进入详情时点击的记录 id（返回时整行高亮）
+let recRestoreList = false; // 下一次渲染测试记录页时是否恢复滚动位置与选中行
 let viewSeq = 0;         // 导航令牌：迟到响应不覆盖当前视图
 
 // ── 主题（浅色 / 深色）──
@@ -293,8 +296,9 @@ function activateNav(view) {
 }
 $$(".nav-item").forEach(el =>
   el.addEventListener("click", () => {
-    if (el.dataset.view !== "sessions" && recSearchTimer) {
-      clearTimeout(recSearchTimer); recSearchTimer = null;
+    if (el.dataset.view !== "sessions") {
+      if (recSearchTimer) { clearTimeout(recSearchTimer); recSearchTimer = null; }
+      recRestoreList = false;
     }
     activateNav(el.dataset.view);
     (VIEWS[el.dataset.view] || viewDashboard)();
@@ -532,6 +536,11 @@ const STATUS_FILTERS = ["PASS", "FAIL", "BLOCKED", "ERROR"];
 async function viewSessions() {
   const seq = ++viewSeq;
   activateNav("sessions");
+  const restore = recRestoreList;
+  recRestoreList = false;
+  const restoreScroll = restore ? recListScroll : 0;
+  const selectedId = restore ? recListSelected : "";
+  if (!restore) { recListScroll = 0; recListSelected = ""; }
   main.innerHTML = "<div class='sub'>加载中…</div>";
   let url = "/api/sessions" + (showDiag ? "?all=1" : "");
   const push = kv => { url += (url.includes("?") ? "&" : "?") + kv; };
@@ -604,7 +613,7 @@ async function viewSessions() {
         <span class="c-act">操作</span>
       </div>
       ${matched.map(s => `
-        <div class="lt-row${s.kind === "diag" ? " diag" : ""}" data-id="${esc(s.id)}">
+        <div class="lt-row${s.kind === "diag" ? " diag" : ""}${String(s.id) === selectedId ? " row-selected" : ""}" data-id="${esc(s.id)}">
           <span class="c-chk"><input type="checkbox" class="rec-check" data-id="${esc(s.id)}" title="勾选后可批量删除"></span>
           <div class="c-main">
             <div class="c-title" title="${esc(s.title || `会话 #${s.id}`)}">
@@ -717,8 +726,20 @@ async function viewSessions() {
   if (anomBtn) anomBtn.addEventListener("click", () => { recAnomOnly = !recAnomOnly; recPage = 1; viewSessions(); });
   const clr = $("#rec-flt-clear");
   if (clr) clr.addEventListener("click", () => { recStatusFilter = []; recReversalOnly = false; recAnomOnly = false; recSn = ""; recPage = 1; viewSessions(); });
+  if (restore) {
+    // 关闭平滑滚动，避免返回列表时从顶部慢慢滚过去
+    const prevBehavior = main.style.scrollBehavior;
+    main.style.scrollBehavior = "auto";
+    main.scrollTop = restoreScroll;
+    main.style.scrollBehavior = prevBehavior;
+  }
   $$(".row-link", main).forEach(el =>
-    el.addEventListener("click", () => viewSession(el.dataset.id)));
+    el.addEventListener("click", () => {
+      recListScroll = main.scrollTop;
+      recListSelected = el.dataset.id;
+      recRestoreList = true;
+      viewSession(el.dataset.id);
+    }));
   $$("[data-del]", main).forEach(el =>
     el.addEventListener("click", ev => {
       ev.stopPropagation();

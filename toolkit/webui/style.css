@@ -421,6 +421,12 @@ select:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px var(--
 .recs .c-act button { padding: 4px 7px; font-size: 12px; border-radius: 6px; }
 .recs .lt-row.diag { background: color-mix(in srgb, var(--bg3) 55%, transparent); }
 .recs .lt-row.diag:hover { background: var(--bg3); }
+.recs .lt-row.row-selected,
+.recs .lt-row.diag.row-selected,
+.recs .lt-row.row-selected:hover {
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
 .recs .lt-empty { padding: 46px 16px; text-align: center; }
 .rec-pager { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 14px; color: var(--muted); font-size: 12.5px; }
 .rec-pager label { display: inline-flex; align-items: center; gap: 6px; }
