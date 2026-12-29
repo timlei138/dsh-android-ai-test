@@ -25,6 +25,7 @@ SKILL = (skills_dir() / "android-ai-test-skills" / "SKILL.md").read_text(encodin
 CHECK = (skills_dir() / "android-case-check" / "SKILL.md").read_text(encoding="utf-8")
 DOCS = REPO / "toolkit" / "docs"
 README = (ROOT / "README.md").read_text(encoding="utf-8")
+INSTALL = (REPO / "安装说明.md").read_text(encoding="utf-8")
 
 
 def doc(name: str) -> str:
@@ -218,19 +219,23 @@ has("SKILL", SKILL, "`t`（含 content-desc）等界面文案只是线索，不�
 has("executor persona", EXECUTOR, "界面文案（含 content-desc）只是线索，不是操作约束",
     "不能据此断定「工具不支持」")
 
-print("== #53 子 Agent 固定 medium、主 Agent 默认（2026-12-29）")
+print("== #53 子 Agent 思考档：默认 medium、可按说明切换（2026-12-29）")
 ts_start = YML.index("- id: tool-subagent")
 ts_end = YML.index("- id: android-tools", ts_start)
 ts_block = YML[ts_start:ts_end]
 ts_cfg = "\n".join(line for line in ts_block.splitlines()
                    if not line.strip().startswith("#"))
-ck("tool-subagent 配置显式设 agentOptions.reasoningEffort: medium",
-   "reasoningEffort: medium" in ts_cfg and "agentOptions:" in ts_cfg)
-ck("注释写明前提与硬校验后果（profile 声明含 medium / "
-   "UNSUPPORTED_REASONING_EFFORT / 无回退开关）",
+eff_lines = [ln.strip() for ln in ts_cfg.splitlines()
+             if ln.strip().startswith("reasoningEffort:")]
+ck("tool-subagent 的 reasoningEffort 若设置则值非空（默认可切档）",
+   all(ln.split(":", 1)[1].strip() for ln in eff_lines))
+ck("注释写明前提与硬校验后果（profile 声明 / "
+   "UNSUPPORTED_REASONING_EFFORT / 无回退开关 / 指向安装说明 1.2 切换）",
    "UNSUPPORTED_REASONING_EFFORT" in ts_block
    and "没有" in ts_block and "回退" in ts_block
-   and "安装说明.md「模型思考档」" in ts_block)
+   and "安装说明.md 1.2" in ts_block)
+ck("安装说明 1.2 有「怎么切换子 Agent 的思考档」步骤",
+   "怎么切换子 Agent 的思考档" in INSTALL)
 
 print()
 print("=" * 70)
