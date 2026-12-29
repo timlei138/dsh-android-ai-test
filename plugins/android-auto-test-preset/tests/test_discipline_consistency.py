@@ -219,23 +219,18 @@ has("SKILL", SKILL, "`t`（含 content-desc）等界面文案只是线索，不�
 has("executor persona", EXECUTOR, "界面文案（含 content-desc）只是线索，不是操作约束",
     "不能据此断定「工具不支持」")
 
-print("== #53 子 Agent 思考档：默认 medium、可按说明切换（2026-12-29）")
+print("== #53 子 Agent 不写死思考档（2026-12-29）")
 ts_start = YML.index("- id: tool-subagent")
 ts_end = YML.index("- id: android-tools", ts_start)
 ts_block = YML[ts_start:ts_end]
 ts_cfg = "\n".join(line for line in ts_block.splitlines()
                    if not line.strip().startswith("#"))
-eff_lines = [ln.strip() for ln in ts_cfg.splitlines()
-             if ln.strip().startswith("reasoningEffort:")]
-ck("tool-subagent 的 reasoningEffort 若设置则值非空（默认可切档）",
-   all(ln.split(":", 1)[1].strip() for ln in eff_lines))
-ck("注释写明前提与硬校验后果（profile 声明 / "
-   "UNSUPPORTED_REASONING_EFFORT / 无回退开关 / 指向安装说明 1.2 切换）",
-   "UNSUPPORTED_REASONING_EFFORT" in ts_block
-   and "没有" in ts_block and "回退" in ts_block
-   and "安装说明.md 1.2" in ts_block)
-ck("安装说明 1.2 有「怎么切换子 Agent 的思考档」步骤",
-   "怎么切换子 Agent 的思考档" in INSTALL)
+ck("tool-subagent 配置没有写死 reasoningEffort（模型不声明就派发即挂，"
+   "dsh-llm 硬校验无回退）", "reasoningEffort" not in ts_cfg)
+ck("注释写明硬校验后果与继承行为（UNSUPPORTED_REASONING_EFFORT / 继承主 Agent）",
+   "UNSUPPORTED_REASONING_EFFORT" in ts_block and "继承主 Agent" in ts_block)
+ck("安装说明不再要求 profile 声明 reasoningEfforts",
+   "reasoningEfforts" not in INSTALL)
 
 print()
 print("=" * 70)
